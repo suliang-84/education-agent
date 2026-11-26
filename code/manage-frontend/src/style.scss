@@ -2847,7 +2847,7 @@ html[data-theme="dark"] .el-table.is-scrolling-none .el-table__header {
 
 // 无云晕的普通 .surface 模块（如测试题录入/编辑页「基础信息」）：保留底色与描边，去掉径向光晕
 html[data-theme="dark"] .surface.surface--no-glow {
-  background: rgba(14, 17, 22, 0.60) !important;
+  background: linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
 }
 html[data-theme="light"] .surface.surface--no-glow {
   background: rgba(255, 255, 255, 0.74) !important;
@@ -3316,4 +3316,34 @@ html[data-theme="light"] :is(.inner-toolbar, .filter-bar) {
     &:hover { border-color: rgba(94, 141, 249, 0.55) !important; }
     &.is-focus, &.is-focused { border-color: #5e8df9 !important; }
   }
+}
+
+
+// ── 15. 二级页面（录入 / 编辑 / 审核 / 详情 / 分析）统一 ──
+// 各页面此前自带写死的暗色灰底（#1a1a1a / #202020）和旧蓝色边框，已清掉；这里把子模块边框、标题、横幅收口到当前风格：
+//   · 子模块边框：暗色淡薰衣草、亮色淡蓝（页面里 scoped 的 border 带 !important，需更高优先级才压得住）
+//   · 子模块标题：统一字号 / 字重 / 颜色
+//   · 流程横幅：渐变底 + 1px 细边（取代 1.5px 实边），与选中项同一语言
+html[data-theme="dark"] .content-area .page-root .section-block { border: 1px solid rgba(210, 216, 255, 0.10) !important; }
+html[data-theme="light"] .content-area .page-root .section-block { border: 1px solid rgba(94, 141, 249, 0.18) !important; }
+
+html[data-theme] .content-area .page-root {
+  .section-title, .block-hd__left, .sub-section-title { color: var(--text-1); font-weight: 600; font-size: 13.5px; letter-spacing: 0.01em; }
+  .section-hint { color: var(--text-3); line-height: 1.6; }
+  .flow-banner { border: 1px solid rgba(var(--hl), 0.22) !important; background: linear-gradient(90deg, rgba(var(--hl), 0.14), rgba(var(--hl), 0.04)) !important; border-radius: 4px !important; }
+}
+
+
+// ── 16. 亮色：输入 / 选择组件内部的图标（搜索、下拉箭头、日期、清除）不用黑色 ──
+// 原因：搜索图标是页面里内联的 svg（stroke: currentColor），继承到的是正文黑；下拉箭头 / 日期图标走 Element 默认的深灰。
+// 处理：统一成偏蓝的灰（#8b9ac0），悬停 / 聚焦时变主色；暗色沿用 --text-3，不受影响。
+html[data-theme="light"] {
+  .el-input__prefix, .el-input__prefix-inner, .el-input__prefix-inner svg,
+  .el-input__suffix, .el-input__suffix-inner, .el-input__icon, .el-select__caret, .el-select__suffix .el-icon,
+  .el-date-editor .el-range__icon, .el-date-editor .el-range-separator, .el-input__clear, .el-select__icon { color: #8b9ac0 !important; }
+  .el-input__wrapper:hover :is(.el-input__prefix-inner, .el-input__icon, .el-select__caret, .el-input__clear),
+  .el-select__wrapper:hover .el-select__caret,
+  .el-input__wrapper.is-focus :is(.el-input__prefix-inner, .el-input__icon),
+  .el-select__wrapper.is-focused .el-select__caret { color: #5e8df9 !important; }
+  .el-input__prefix-inner svg { stroke: currentColor; }
 }

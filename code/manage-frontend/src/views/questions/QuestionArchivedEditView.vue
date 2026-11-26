@@ -529,10 +529,6 @@ async function handleSaveAndActivate() {
   box-shadow: none !important;
   border: 1px solid rgba(96, 141, 248, 0.15) !important;
 
-  [data-theme="dark"] & {
-    background: #1a1a1a !important;
-    border-color: #202020 !important;
-  }
 }
 
 .sub-section-title {
@@ -706,14 +702,14 @@ async function handleSaveAndActivate() {
    不加 scoped：选择器要从 html / .content-area 开头，才压得过 style.scss 里的全局玻璃面板规则。 */
 html[data-theme="dark"] .content-area .page-root.archived-edit .section-block.detail-block {
   background:
-    radial-gradient(ellipse 480px 260px at 100% 0%, rgba(94, 141, 249, 0.26), transparent 72%),
-    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(124, 112, 255, 0.15), transparent 72%),
-    rgba(14, 17, 22, 0.60) !important;
+    radial-gradient(ellipse 480px 260px at 100% 0%, rgba(214, 220, 255, 0.14), transparent 72%),
+    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(150, 160, 240, 0.11), transparent 72%),
+    linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
 }
 html[data-theme="light"] .content-area .page-root.archived-edit .section-block.detail-block {
   background:
     radial-gradient(ellipse 480px 260px at 100% 0%, rgba(94, 141, 249, 0.17), transparent 72%),
-    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(124, 112, 255, 0.10), transparent 72%),
+    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(94, 141, 249, 0.08), transparent 72%),
     rgba(255, 255, 255, 0.74) !important;
 }
 </style>

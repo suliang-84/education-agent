@@ -670,9 +670,4 @@ async function handleSave(action: 'save' | 'enable') {
 }
 </style>
 
-<style>
-[data-theme="dark"] .form-section {
-  background: #1a1a1a !important;
-  border-color: #202020 !important;
-}
-</style>
+

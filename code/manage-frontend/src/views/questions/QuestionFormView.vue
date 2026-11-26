@@ -390,21 +390,15 @@ async function handleSave(mode: 'draft' | 'analyze') {
 
 <style>
 /* 暗主题 form-section 全局覆盖（不加 scoped，确保选择器生效） */
-[data-theme="dark"] .form-section,
-[data-theme="dark"] .analysis-preview {
-  background: #1a1a1a !important;
-  border: 1px solid #202020 !important;
-}
-
 
 [data-theme="dark"] .form-section .section-hint,
 [data-theme="dark"] .analysis-preview .section-hint {
-  color: #6d7278 !important;
+  color: var(--text-3) !important;
 }
 
 [data-theme="dark"] .analysis-tip {
-  color: #6d7278 !important;
-  border-top-color: #3a3a3a !important;
+  color: var(--text-3) !important;
+  border-top-color: var(--border-hover) !important;
 }
 
 /* 背景同「保存草稿」按钮（无边框、无外发光）：渐变按按钮的宽度（约 90px）走完，其后保持末端色，不随盒子宽度拉伸 */
@@ -415,7 +409,7 @@ async function handleSave(mode: 'draft' | 'analyze') {
 }
 
 [data-theme="dark"] .preview-item {
-  background: linear-gradient(90deg, rgba(94, 141, 249, 0.24) 0, rgba(94, 141, 249, 0.07) 90px, rgba(94, 141, 249, 0.07)) !important;
+  background: linear-gradient(90deg, rgba(120, 132, 214, 0.26) 0, rgba(120, 132, 214, 0.08) 90px, rgba(120, 132, 214, 0.08)) !important;
   border: none !important;
   box-shadow: none !important;
 }

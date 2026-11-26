@@ -433,7 +433,7 @@ async function confirmDelete(row: CognitiveQuestion) {
 }
 
 [data-theme="dark"] .expand-answer {
-  background: linear-gradient(90deg, rgba(94, 141, 249, 0.24) 0, rgba(94, 141, 249, 0.07) 90px, rgba(94, 141, 249, 0.07));
+  background: linear-gradient(90deg, rgba(120, 132, 214, 0.26) 0, rgba(120, 132, 214, 0.08) 90px, rgba(120, 132, 214, 0.08));
 }
 
 .expand-key {

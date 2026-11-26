@@ -131,10 +131,6 @@ onMounted(loadAll)
   box-shadow: none !important;
   border: 1px solid rgba(96, 141, 248, 0.15) !important;
 
-  [data-theme="dark"] & {
-    background: #1a1a1a !important;
-    border-color: #202020 !important;
-  }
 }
 
 .block-hd__left {

@@ -553,11 +553,7 @@ onMounted(() => { loadData(); loadKnowledgeTree(); loadTotalAll() })
   flex-direction: column;
   overflow: hidden;
   border-radius: 4px !important;
-  background: #ffffff !important;
 
-  [data-theme="dark"] & {
-    background: #1a1a1a !important;
-  }
 
   &__title {
     display: flex;
@@ -705,7 +701,7 @@ html[data-theme="dark"] .tree-node.active::before {
   box-shadow: 0 0 8px rgba(120, 132, 214, 0.55);
 }
 html[data-theme="dark"] .tree-node.active {
-  background: linear-gradient(90deg, rgba(94, 141, 249, 0.24), rgba(94, 141, 249, 0.07));
+  background: linear-gradient(90deg, rgba(120, 132, 214, 0.26), rgba(120, 132, 214, 0.08));
   color: #ffffff;
 }
 

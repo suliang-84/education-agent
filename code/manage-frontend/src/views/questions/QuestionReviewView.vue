@@ -783,10 +783,6 @@ async function handleReject() {
   box-shadow: none !important;
   border: 1px solid rgba(96, 141, 248, 0.15) !important;
 
-  [data-theme="dark"] & {
-    background: #1a1a1a !important;
-    border-color: #202020 !important;
-  }
 }
 
 .stem-display {
@@ -1249,14 +1245,14 @@ async function handleReject() {
 /* 「题目详情」子模块（详情态）：左上角云晕（右下角保留一团）；暗色下恢复定时反光（二级页面默认去掉了反光，这里单独打开） */
 html[data-theme="dark"] .content-area .page-root.is-detail .section-block.detail-block {
   background:
-    radial-gradient(ellipse 480px 260px at 0% 0%, rgba(94, 141, 249, 0.26), transparent 72%),
-    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(124, 112, 255, 0.15), transparent 72%),
-    rgba(14, 17, 22, 0.60) !important;
+    radial-gradient(ellipse 480px 260px at 0% 0%, rgba(214, 220, 255, 0.14), transparent 72%),
+    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(150, 160, 240, 0.11), transparent 72%),
+    linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
 }
 html[data-theme="light"] .content-area .page-root.is-detail .section-block.detail-block {
   background:
     radial-gradient(ellipse 480px 260px at 0% 0%, rgba(94, 141, 249, 0.17), transparent 72%),
-    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(124, 112, 255, 0.10), transparent 72%),
+    radial-gradient(ellipse 480px 260px at 104% 106%, rgba(94, 141, 249, 0.08), transparent 72%),
     rgba(255, 255, 255, 0.74) !important;
 }
 @media (prefers-reduced-motion: no-preference) {
