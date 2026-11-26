@@ -1520,7 +1520,7 @@ html[data-theme="light"] .page-root .chart-card {
   --edge-a: rgba(94, 141, 249, 0.42); --edge-b: rgba(94, 141, 249, 0.10); --edge-c: rgba(94, 141, 249, 0.26);
   box-shadow: 0 6px 18px rgba(94, 141, 249, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   background: radial-gradient(260px circle at 6% 0%, rgba(94, 141, 249, 0.10), transparent 72%), linear-gradient(165deg, rgba(244, 247, 255, 0.96), rgba(252, 253, 255, 0.92));
-  border-color: rgba(94, 141, 249, 0.18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9); }
+  border-color: rgba(94, 141, 249, 0.18); box-shadow: 0 6px 20px rgba(94, 141, 249, 0.09), 0 1px 3px rgba(30, 41, 59, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9); }
 
 html[data-theme="light"] .page-root .kpi.kpi--active { --edge-a: rgba(94, 141, 249, 0.95); --edge-b: rgba(94, 141, 249, 0.4); --edge-c: rgba(94, 141, 249, 0.7); }
 html[data-theme="light"] .page-root .kpi {
@@ -1528,7 +1528,20 @@ html[data-theme="light"] .page-root .kpi {
   background:
     radial-gradient(180px circle at 6% 0%, rgba(94, 141, 249, 0.14), transparent 72%),
     linear-gradient(165deg, rgba(244, 247, 255, 0.96), rgba(252, 253, 255, 0.92));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9); }
+  box-shadow: 0 6px 20px rgba(94, 141, 249, 0.09), 0 1px 3px rgba(30, 41, 59, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: box-shadow 0.2s ease, transform 0.2s ease; }
+html[data-theme="light"] .page-root .kpi:hover, html[data-theme="light"] .page-root .chart-card:hover { box-shadow: 0 10px 26px rgba(94, 141, 249, 0.14), 0 1px 3px rgba(30, 41, 59, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9); }
+
+// 亮色：标签页与暗色同一语言（胶囊轨道 + 选中白底蓝字），分区卡片与统计卡同款描边阴影
+html[data-theme="light"] .page-root {
+  .section-block.tabs-block { border-radius: 14px !important; background: linear-gradient(165deg, rgba(244, 247, 255, 0.96), rgba(252, 253, 255, 0.92)) !important; border-color: rgba(94, 141, 249, 0.18) !important; box-shadow: 0 6px 20px rgba(94, 141, 249, 0.08) !important; }
+  .tabs-block .el-tabs__nav-wrap::after, .tabs-block .el-tabs__active-bar { display: none; }
+  .tabs-block .el-tabs__nav { padding: 4px; border: 1px solid rgba(94, 141, 249, 0.16); border-radius: 999px; background: rgba(94, 141, 249, 0.06); }
+  .tabs-block .el-tabs__item { height: 30px; line-height: 30px; padding: 0 16px !important; margin-right: 2px; border-radius: 999px; border: 1px solid transparent; transition: background .2s, color .2s, box-shadow .2s;
+    &:hover { color: var(--color-primary); }
+    &.is-active { background: #fff; border-color: rgba(94, 141, 249, 0.22); color: #2f5fd6; font-weight: 600; box-shadow: 0 2px 8px rgba(94, 141, 249, 0.16); } }
+  .el-table th.el-table__cell { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+}
 
 html[data-theme="dark"] .page-root {
   .section-block.tabs-block {

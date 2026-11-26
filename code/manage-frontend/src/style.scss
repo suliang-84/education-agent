@@ -2301,7 +2301,7 @@ html[data-theme="light"] {
   .content-area .section-block {
     background:
       radial-gradient(360px circle at 8% -25%, rgba(94, 141, 249, 0.12), transparent 62%),
-      radial-gradient(420px circle at 104% 125%, rgba(124, 112, 255, 0.07), transparent 62%),
+      radial-gradient(420px circle at 104% 125%, rgba(94, 141, 249, 0.07), transparent 62%),
       rgba(255, 255, 255, 0.74) !important;
     -webkit-backdrop-filter: blur(16px) saturate(160%);
     backdrop-filter: blur(16px) saturate(160%);
@@ -2940,3 +2940,255 @@ html[data-theme] .el-message-box {
   &--TRUE_FALSE      { --qt-color: var(--qt-judge); }
   &--APPLICATION     { --qt-color: var(--qt-application); }
 }
+
+
+// ═══════════════════════════════════════════════════════════════
+// 视觉精修层（放在文件最后，统一收口；亮 / 暗两套共用同一套结构，只换色）
+//   设计原则
+//   1. 一套语言：选中 = 渐变底 + 左侧竖线；悬停 = 极淡底色；聚焦 = 描边 + 3px 柔光圈
+//   2. 层级靠明度与留白，不靠描边：线条一律极淡，信息密度靠行高与字重拉开
+//   3. 数字等宽、间距 4 的倍数、动效 150ms 内、不位移（除卡片悬停 1~2px）
+//   色板：亮 #5e8df9 蓝；暗 #9aa4ef 薰衣草蓝紫（同目标画像）
+// ═══════════════════════════════════════════════════════════════
+html[data-theme="light"] { --hl: 94, 141, 249; --hl-text: #2f5fd6; --hl-bar-a: #8fb0ff; --hl-bar-b: #4a77f0; }
+html[data-theme="dark"]  { --hl: 120, 132, 214; --hl-text: #ffffff; --hl-bar-a: #b6bdf5; --hl-bar-b: #7884d6; }
+
+// ── 1. 侧边导航栏 ───────────────────────────────────────────
+html[data-theme] .admin-shell .sidebar {
+  .sidebar-nav { padding: 14px 12px; gap: 20px; }
+  .nav-section { gap: 3px; }
+  .nav-section__label { font-size: 10.5px; letter-spacing: 0.12em; padding: 0 12px 8px; opacity: 0.9; }
+
+  .nav-item {
+    padding: 10px 12px; gap: 12px; border-radius: 4px; font-size: 13.5px;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    .nav-item__icon { opacity: 0.72; transition: opacity 0.15s ease, transform 0.15s ease; }
+    &:not(.active):hover { background: transparent; color: var(--color-primary); .nav-item__icon { opacity: 1; } }
+    &:focus-visible { outline: 2px solid rgba(var(--hl), 0.55); outline-offset: -2px; }
+    &.active {
+      background: linear-gradient(90deg, rgba(var(--hl), 0.22), rgba(var(--hl), 0.04));
+      color: var(--hl-text);
+      box-shadow: none;
+      .nav-item__icon { opacity: 1; }
+      &::before { top: 22%; bottom: 22%; width: 3px; background: linear-gradient(180deg, var(--hl-bar-a), var(--hl-bar-b)); }
+    }
+  }
+  .sidebar-user { padding-top: 12px; }
+}
+
+// ── 2. 知识体系树 ───────────────────────────────────────────
+html[data-theme] .content-area .tree-panel {
+  .tree-scroll { padding: 8px 0 10px; }
+  .tree-node {
+    margin: 1px 10px; padding: 6px 8px; border-radius: 4px; min-height: 30px;
+    transition: background 0.15s ease, color 0.15s ease;
+    &:not(.active):hover { background: transparent; color: var(--color-primary); }
+    &.active { background: linear-gradient(90deg, rgba(var(--hl), 0.22), rgba(var(--hl), 0.04)); color: var(--hl-text); box-shadow: none; }
+    &.active::before { top: 24%; bottom: 24%; background: linear-gradient(180deg, var(--hl-bar-a), var(--hl-bar-b)); }
+  }
+  .tree-toggle { width: 20px; height: 20px; border-radius: 6px; font-size: 8px; opacity: 0.8; transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease; &:hover { opacity: 1; } }
+  .tree-node__count {
+    min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; font-family: var(--font-mono);
+    font-size: 10.5px; line-height: 17px; padding: 0 7px; border-radius: 999px;
+    color: var(--color-primary); background: rgba(var(--hl), 0.12);
+  }
+  .tree-node.active .tree-node__count { background: rgba(var(--hl), 0.22); }
+}
+
+// ── 3. 表格 ─────────────────────────────────────────────────
+html[data-theme] .el-table {
+  th.el-table__cell { height: 42px; > .cell { font-size: 12px; font-weight: 600; letter-spacing: 0.03em; } }
+  td.el-table__cell { height: 46px; > .cell { font-size: 13px; line-height: 1.5; } }
+  .num, .cell .num { font-variant-numeric: tabular-nums; }
+}
+html[data-theme="light"] .el-table {
+  --el-table-header-bg-color:    rgba(94, 141, 249, 0.045);
+  --el-table-header-text-color:  #66708c;
+  --el-table-row-hover-bg-color: rgba(94, 141, 249, 0.05);
+  --el-table-border-color:       rgba(30, 41, 59, 0.06);
+  th.el-table__cell { background: rgba(94, 141, 249, 0.045) !important; border-bottom: 1px solid rgba(94, 141, 249, 0.14) !important; color: #66708c; }
+  td.el-table__cell { border-bottom: 1px solid rgba(30, 41, 59, 0.05) !important; }
+  .el-table__body tr:last-child td.el-table__cell { border-bottom-color: transparent !important; }
+}
+html[data-theme="dark"] .el-table {
+  th.el-table__cell { color: #9aa2c4; border-bottom: 1px solid rgba(210, 216, 255, 0.10) !important; background: rgba(210, 216, 255, 0.035) !important; }
+  td.el-table__cell { border-bottom: 1px solid rgba(210, 216, 255, 0.05) !important; }
+}
+// 分页：与表格同一语言（选中页码用渐变底，无粗边框）
+html[data-theme] .el-pagination {
+  .el-pager li { border-radius: 8px; min-width: 30px; font-variant-numeric: tabular-nums; transition: background 0.15s ease, color 0.15s ease; }
+  .el-pager li:not(.is-active):hover { color: var(--color-primary); background: rgba(var(--hl), 0.08); }
+  .el-pager li.is-active { background: linear-gradient(90deg, rgba(var(--hl), 0.22), rgba(var(--hl), 0.06)); color: var(--hl-text); font-weight: 600; }
+  .btn-prev, .btn-next { border-radius: 8px; background: transparent; }
+}
+
+// ── 4. 二级页面表单（录入 / 编辑 / 配置）──────────────────────
+html[data-theme] .content-area {
+  .el-form-item { margin-bottom: 18px; }
+  .el-form-item__label { font-weight: 500; letter-spacing: 0.01em; padding-right: 14px; }
+  .el-form-item.is-required:not(.is-no-asterisk) > .el-form-item__label::before { color: var(--red); margin-right: 3px; }
+  .el-form-item__error { font-size: 12px; padding-top: 3px; }
+  .el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-input-number .el-input__wrapper { transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease; }
+  .el-textarea__inner { padding: 8px 12px; line-height: 1.65; }
+  .el-input__inner::placeholder, .el-textarea__inner::placeholder { opacity: 0.7; }
+  .el-input.is-disabled .el-input__wrapper, .el-select.is-disabled .el-select__wrapper, .el-textarea.is-disabled .el-textarea__inner { opacity: 0.6; cursor: not-allowed; }
+}
+// 聚焦：描边 + 3px 柔光圈（取代此前的「无反馈」）
+html[data-theme="light"] .content-area {
+  .el-input__wrapper:hover, .el-select__wrapper:hover, .el-textarea__inner:hover { border-color: rgba(94, 141, 249, 0.45) !important; }
+  .el-input__wrapper.is-focus, .el-select__wrapper.is-focused, .el-select__wrapper.is-focus, .el-textarea__inner:focus, .el-input-number .el-input__wrapper.is-focus {
+    border-color: #5e8df9 !important; box-shadow: 0 0 0 3px rgba(94, 141, 249, 0.14) !important; background: #ffffff !important;
+  }
+}
+html[data-theme="dark"] .content-area {
+  .el-input__wrapper:hover, .el-select__wrapper:hover, .el-textarea__inner:hover { border-color: rgba(154, 164, 239, 0.40) !important; }
+  .el-input__wrapper.is-focus, .el-select__wrapper.is-focused, .el-select__wrapper.is-focus, .el-textarea__inner:focus, .el-input-number .el-input__wrapper.is-focus {
+    border-color: rgba(154, 164, 239, 0.70) !important; box-shadow: 0 0 0 3px rgba(120, 132, 214, 0.22) !important; background: rgba(255, 255, 255, 0.08) !important;
+  }
+}
+// 下拉弹层：悬停淡底 + 选中渐变，圆角 8
+html[data-theme] .el-select-dropdown__item { border-radius: 8px; margin: 2px 6px; transition: background 0.12s ease, color 0.12s ease; }
+html[data-theme] .el-select-dropdown__item:hover:not(.is-selected) { background: rgba(var(--hl), 0.08); }
+
+// ── 5. 侧栏与内容区的衔接 ────────────────────────────────────
+// 侧栏不再自带不透明底：半透明 + 磨砂，透出外壳（.admin-shell）的环境光，与右侧连成一整张背景；
+// 分隔只留一条渐变的极淡细线（上下渐隐），去掉硬描边和侧向阴影。
+html[data-theme="dark"] .admin-shell .sidebar {
+  position: relative;
+  background: linear-gradient(180deg, rgba(20, 24, 46, 0.34), rgba(11, 13, 26, 0.22)) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(120%); backdrop-filter: blur(20px) saturate(120%);
+  border-right: none !important; box-shadow: none !important;
+  &::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 1px; pointer-events: none;
+    background: linear-gradient(180deg, transparent, rgba(210, 216, 255, 0.14) 18%, rgba(210, 216, 255, 0.08) 82%, transparent); }
+  .sidebar-logo, .sidebar-user { border-color: rgba(210, 216, 255, 0.06) !important; }
+}
+html[data-theme="light"] .admin-shell .sidebar {
+  background:
+    radial-gradient(260px circle at var(--sx, 50%) var(--sy, 50%), rgba(94, 141, 249, calc(0.12 * var(--sa))), rgba(94, 141, 249, calc(0.04 * var(--sa))) 45%, transparent 70%),
+    rgba(255, 255, 255, 0.62) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+  border-right: none !important; box-shadow: none !important;
+  &::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 1px; pointer-events: none;
+    background: linear-gradient(180deg, transparent, rgba(94, 141, 249, 0.20) 18%, rgba(94, 141, 249, 0.12) 82%, transparent); }
+  .sidebar-logo, .sidebar-user { border-color: rgba(94, 141, 249, 0.10) !important; }
+}
+
+
+// ── 6. 输入 / 选择 / 弹层 / loading / 表格：全局统一（含弹窗、抽屉、浮层等 body 下的挂载点）──
+// 此前输入类样式只作用在 .content-area 内，弹窗 / 抽屉里的控件走的是 Element 默认样式，所以和页面里的不是一套。
+// 这里去掉 .content-area 限定，所有控件共用同一份底色、描边、圆角、悬停与聚焦反馈。
+html[data-theme] {
+  .el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-cascader .el-input__wrapper,
+  .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-input-number .el-input__wrapper {
+    border-radius: 4px !important; box-shadow: none !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+  .el-input__inner, .el-select__selected-item, .el-textarea__inner { font-size: 13px; }
+  .el-select__placeholder.is-transparent, .el-input__inner::placeholder { opacity: 0.7; }
+  .el-input__prefix, .el-input__suffix, .el-select__caret { color: var(--text-3); }
+  .el-select__tags .el-tag { border-radius: 4px; height: 22px; }
+}
+html[data-theme="light"] {
+  .el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-cascader .el-input__wrapper,
+  .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-input-number .el-input__wrapper {
+    background: #ffffff !important; border: 1px solid rgba(94, 141, 249, 0.22) !important;
+    &:hover { border-color: rgba(94, 141, 249, 0.50) !important; }
+    &.is-focus, &.is-focused { border-color: #5e8df9 !important; box-shadow: 0 0 0 3px rgba(94, 141, 249, 0.14) !important; }
+  }
+  .el-textarea__inner:hover { border-color: rgba(94, 141, 249, 0.50) !important; }
+  .el-textarea__inner:focus { border-color: #5e8df9 !important; box-shadow: 0 0 0 3px rgba(94, 141, 249, 0.14) !important; }
+}
+html[data-theme="dark"] {
+  .el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-cascader .el-input__wrapper,
+  .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-input-number .el-input__wrapper {
+    background: rgba(210, 216, 255, 0.05) !important; border: 1px solid rgba(210, 216, 255, 0.14) !important;
+    &:hover { border-color: rgba(154, 164, 239, 0.42) !important; }
+    &.is-focus, &.is-focused { border-color: rgba(154, 164, 239, 0.72) !important; background: rgba(210, 216, 255, 0.08) !important; box-shadow: 0 0 0 3px rgba(120, 132, 214, 0.22) !important; }
+  }
+  .el-textarea__inner:hover { border-color: rgba(154, 164, 239, 0.42) !important; }
+  .el-textarea__inner:focus { border-color: rgba(154, 164, 239, 0.72) !important; box-shadow: 0 0 0 3px rgba(120, 132, 214, 0.22) !important; }
+}
+
+// 弹层（下拉 / 选择器 / 日期面板 / 气泡 / 下拉菜单）：同一块「玻璃」
+html[data-theme] {
+  .el-select-dropdown__item { border-radius: 4px; margin: 2px 6px; }
+  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper {
+    border-radius: 6px !important;
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  }
+  .el-date-table td.today .el-date-table-cell__text { color: var(--color-primary); }
+  .el-date-table td.current:not(.disabled) .el-date-table-cell { background: var(--color-primary); }
+  .el-date-table td.in-range .el-date-table-cell { background: rgba(var(--hl), 0.12); }
+  .el-date-table td.start-date .el-date-table-cell, .el-date-table td.end-date .el-date-table-cell { background: var(--color-primary); }
+}
+html[data-theme="light"] {
+  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper {
+    background: rgba(255, 255, 255, 0.92) !important; border: 1px solid rgba(94, 141, 249, 0.18) !important;
+    box-shadow: 0 12px 32px rgba(40, 70, 140, 0.14) !important;
+  }
+  .el-date-table td.start-date .el-date-table-cell, .el-date-table td.end-date .el-date-table-cell, .el-date-table td.current:not(.disabled) .el-date-table-cell { color: #fff; }
+}
+html[data-theme="dark"] {
+  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper {
+    background: linear-gradient(160deg, rgba(24, 28, 52, 0.96), rgba(12, 14, 28, 0.97)) !important; border: 1px solid rgba(210, 216, 255, 0.12) !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5) !important;
+    --el-bg-color-overlay: transparent; --el-fill-color-light: rgba(var(--hl), 0.10);
+  }
+  .el-date-table td.start-date .el-date-table-cell, .el-date-table td.end-date .el-date-table-cell, .el-date-table td.current:not(.disabled) .el-date-table-cell { color: #0b0d18; }
+}
+
+// loading：半透明 + 轻磨砂，转圈与文字用主色（不再是一块灰白 / 纯黑板子）
+html[data-theme] .el-loading-mask { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); border-radius: inherit; }
+html[data-theme="light"] .el-loading-mask { background-color: rgba(246, 248, 255, 0.62) !important; }
+html[data-theme="dark"]  .el-loading-mask { background-color: rgba(11, 13, 26, 0.55) !important; }
+html[data-theme] .el-loading-spinner {
+  .circular .path { stroke: var(--color-primary) !important; stroke-width: 2.5; }
+  .el-loading-text { color: var(--color-primary) !important; font-size: 13px; letter-spacing: 0.04em; }
+  i { color: var(--color-primary) !important; }
+}
+
+// 表格：弹窗 / 抽屉里的表格同样走统一配色（此前暗色底写死 #1a1a1a 灰，与深蓝面板割裂）
+html[data-theme="dark"] .el-table {
+  --el-table-bg-color: transparent; --el-table-tr-bg-color: transparent; --el-table-expanded-cell-bg-color: transparent;
+  --el-table-header-bg-color: rgba(210, 216, 255, 0.035); --el-table-header-text-color: #9aa2c4;
+  --el-table-text-color: #e3e7f6; --el-table-border-color: rgba(210, 216, 255, 0.06); --el-table-border: 1px solid rgba(210, 216, 255, 0.06);
+  --el-table-row-hover-bg-color: rgba(120, 132, 214, 0.08);
+  .el-table__inner-wrapper { border-color: transparent !important; }
+  .el-table__inner-wrapper::before { background-color: transparent; }
+  .el-table__empty-text { color: #9aa2c4; }
+}
+html[data-theme="dark"] { --fixed-col-bg: #11142a; }
+html[data-theme="light"] .el-table {
+  --el-table-bg-color: transparent; --el-table-tr-bg-color: transparent;
+  --el-table-text-color: #2d3550;
+  .el-table__inner-wrapper::before { background-color: transparent; }
+  .el-table__empty-text { color: #66708c; }
+}
+
+
+// ── 7. 底色阶梯：面板 > 控件 / 表头 > 行（统一由三个变量派生，表格、输入、选择同一档）──
+//   暗色：控件与表头比面板「更深一档」（凹陷感，与玻璃面板融为一体，而不是浮出一块更亮的灰）
+//   亮色：控件是面板的「更白一档」，表头是面板的「淡蓝一档」，行透明
+html[data-theme="light"] { --fld-bg: rgba(255, 255, 255, 0.88); --fld-bg-hover: #ffffff; --th-bg: rgba(94, 141, 249, 0.06); --row-hover: rgba(94, 141, 249, 0.06); }
+html[data-theme="dark"]  { --fld-bg: rgba(7, 9, 20, 0.40);      --fld-bg-hover: rgba(7, 9, 20, 0.52); --th-bg: rgba(7, 9, 20, 0.30);       --row-hover: rgba(120, 132, 214, 0.09); }
+
+html[data-theme] {
+  .el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-cascader .el-input__wrapper,
+  .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-input-number .el-input__wrapper { background: var(--fld-bg) !important;
+    &:hover, &.is-focus, &.is-focused { background: var(--fld-bg-hover) !important; } }
+  .el-textarea__inner:hover, .el-textarea__inner:focus { background: var(--fld-bg-hover) !important; }
+  .el-input.is-disabled .el-input__wrapper, .el-select.is-disabled .el-select__wrapper, .el-textarea.is-disabled .el-textarea__inner { background: var(--fld-bg) !important; }
+  .el-input-number__decrease, .el-input-number__increase { background: transparent !important; color: var(--text-3); }
+
+  .el-table {
+    --el-table-header-bg-color: var(--th-bg); --el-table-row-hover-bg-color: var(--row-hover);
+    background: transparent !important;
+    th.el-table__cell, th.el-table__cell.is-leaf { background: var(--th-bg) !important; }
+    tr, td.el-table__cell { background-color: transparent; }
+    .el-table__body tr.el-table__row--striped td.el-table__cell { background: transparent !important; }
+  }
+  // 分页里的下拉 / 跳转输入同一档
+  .el-pagination { .el-select__wrapper, .el-input__wrapper { min-height: 28px; } }
+}
+// 行悬停：亮色用淡蓝底；暗色保留原有的跟随鼠标的光带（画在整行 tr 上），这里不再叠加整块底色
+html[data-theme="light"] .el-table .el-table__body tr:hover > td.el-table__cell { background-color: var(--row-hover); }
