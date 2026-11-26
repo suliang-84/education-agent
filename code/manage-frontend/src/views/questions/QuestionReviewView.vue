@@ -711,8 +711,12 @@ async function handleSaveReview() {
   } finally { saving.value = false }
 }
 
-// 返回：待审核题目属于「训练题录入」流程，返回录入列表；已发布/归档的查看页返回训练题管理
+// 返回：以进入时的来源（?from=entry|list）为准，侧栏高亮也用同一个来源；
+//   没有来源（直接打开链接）时：待审核题目属于「训练题录入」流程，其余属于训练题管理
 function goBack() {
+  const from = route.query.from
+  if (from === 'entry') return router.push('/questions/entry')
+  if (from === 'list') return router.push('/questions')
   router.push(question.value?.status === 'pending_review' ? '/questions/entry' : '/questions')
 }
 
@@ -756,7 +760,7 @@ async function handleReject() {
     await questionApi.reject(Number(route.params.id), { rejection_reason: rejectReason.value })
     rejectDialogVisible.value = false
     ElMessage.success('驳回成功，题目已回到草稿状态，请返回列表手动触发重新分析')
-    router.push('/questions')
+    router.push('/questions/entry')   // 草稿属于「训练题录入」流程
   } finally { saving.value = false }
 }
 </script>

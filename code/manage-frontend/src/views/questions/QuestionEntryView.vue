@@ -107,7 +107,7 @@
                 </el-button>
               </template>
               <template v-else-if="row.status === 'pending_review'">
-                <el-button text size="small" style="color:var(--indigo)" @click="$router.push(`/questions/${row.id}/review`)">
+                <el-button text size="small" style="color:var(--indigo)" @click="$router.push({ path: `/questions/${row.id}/review`, query: { from: 'entry' } })">
                   <SvgIcon name="audit" :size="18" color="#aa9afb" title="审核结果" />
                 </el-button>
                 <el-button text size="small" style="color:var(--green)" :loading="publishingId === row.id" @click="handlePublish(row)">
