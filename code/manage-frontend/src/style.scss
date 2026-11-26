@@ -3197,16 +3197,123 @@ html[data-theme="light"] .el-table .el-table__body tr:hover > td.el-table__cell 
 // ── 8. 表格面板的云晕加强（比普通面板更明显：左上偏白 + 右下薰衣草 / 亮色蓝，面板较大，云晕半径同步放大）──
 html[data-theme="dark"] .surface.surface--table {
   background:
-    radial-gradient(620px circle at 4% -18%, rgba(222, 226, 255, 0.19), transparent 66%),
-    radial-gradient(680px circle at 102% 112%, rgba(150, 160, 240, 0.17), transparent 64%),
-    radial-gradient(420px circle at 100% -10%, rgba(120, 132, 214, 0.08), transparent 62%),
+    radial-gradient(620px circle at 4% -18%, rgba(222, 226, 255, 0.12), transparent 66%),
+    radial-gradient(680px circle at 102% 112%, rgba(150, 160, 240, 0.11), transparent 64%),
+    radial-gradient(420px circle at 100% -10%, rgba(120, 132, 214, 0.05), transparent 62%),
     linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
 }
 html[data-theme="light"] .surface.surface--table {
   background:
-    radial-gradient(620px circle at 4% -18%, rgba(94, 141, 249, 0.16), transparent 66%),
-    radial-gradient(680px circle at 102% 112%, rgba(94, 141, 249, 0.12), transparent 64%),
-    radial-gradient(420px circle at 100% -10%, rgba(130, 170, 255, 0.07), transparent 62%),
+    radial-gradient(620px circle at 4% -18%, rgba(94, 141, 249, 0.10), transparent 66%),
+    radial-gradient(680px circle at 102% 112%, rgba(94, 141, 249, 0.08), transparent 64%),
+    radial-gradient(420px circle at 100% -10%, rgba(130, 170, 255, 0.04), transparent 62%),
     rgba(255, 255, 255, 0.74) !important;
 }
 // 有横向滚动的表格面板用纯色底（避免固定列色差），不加云晕，保持原行为
+
+
+// ── 9. 列表上方的筛选项（.inner-toolbar / .filter-bar）：与表格、面板同一套色 ──
+//   底色、描边直接取全局变量（--fld-bg / 主色描边），与下方表格面板、表头、表单控件同一档；
+//   筛选行排得密，聚焦只变描边，不加 3px 光圈，避免相邻控件的光圈互相叠到一起。
+html[data-theme="dark"] :is(.inner-toolbar, .filter-bar) {
+  .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
+    background: var(--fld-bg) !important; border: 1px solid rgba(210, 216, 255, 0.16) !important; box-shadow: none !important;
+    &:hover { background: var(--fld-bg-hover) !important; border-color: rgba(190, 198, 255, 0.38) !important; }
+    &.is-focus, &.is-focused { background: var(--fld-bg-hover) !important; border-color: rgba(190, 198, 255, 0.68) !important; box-shadow: none !important; }
+  }
+}
+html[data-theme="light"] :is(.inner-toolbar, .filter-bar) {
+  .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
+    background: var(--fld-bg) !important; border: 1px solid rgba(94, 141, 249, 0.24) !important; box-shadow: none !important;
+    &:hover { background: var(--fld-bg-hover) !important; border-color: rgba(94, 141, 249, 0.52) !important; }
+    &.is-focus, &.is-focused { background: var(--fld-bg-hover) !important; border-color: #5e8df9 !important; box-shadow: none !important; }
+  }
+}
+
+
+// ── 11. Tooltip（表格悬停提示等）：高亮色底 + 主色文字 ──
+//   底色同「选中项」的高亮渐变（亮色蓝 / 暗色薰衣草），叠在实色底上保证不透；文字用主色；带一圈同色细边。
+//   只作用于文字提示，不影响下拉框、日期面板、下拉菜单、气泡卡片。
+html[data-theme="light"] .el-popper:is(.is-dark, .is-light):not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-cascader__dropdown):not(.el-popover) {
+  background: linear-gradient(90deg, rgba(94, 141, 249, 0.24), rgba(94, 141, 249, 0.10)), #f3f7ff !important;
+  color: var(--color-primary) !important; border: 1px solid rgba(94, 141, 249, 0.40) !important;
+  box-shadow: 0 6px 18px rgba(94, 141, 249, 0.20) !important;
+  -webkit-backdrop-filter: none; backdrop-filter: none; font-weight: 500;
+  .el-popper__arrow::before { background: #e6eeff !important; border-color: rgba(94, 141, 249, 0.40) !important; }
+}
+html[data-theme="dark"] .el-popper:is(.is-dark, .is-light):not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-cascader__dropdown):not(.el-popover) {
+  background: linear-gradient(90deg, rgba(120, 132, 214, 0.40), rgba(120, 132, 214, 0.20)), #161a36 !important;
+  color: var(--color-primary) !important; border: 1px solid rgba(154, 164, 239, 0.45) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45) !important;
+  -webkit-backdrop-filter: none; backdrop-filter: none; font-weight: 500;
+  .el-popper__arrow::before { background: #232a58 !important; border-color: rgba(154, 164, 239, 0.45) !important; }
+}
+
+
+// ── 10. 弹层小箭头：保留朝外的小三角，去掉伸进弹窗内容里的那一半 ──
+// 原因：Element 的箭头是一个旋转 45° 的方块（::before），方块的一半在弹窗外（小三角），另一半压在弹窗内容下面；
+//       弹窗是半透明 / 渐变底，里面那一半就透出来，成了一块高亮的菱形。
+// 处理：按弹出方向用 clip-path 只留朝外的三角；填充色取弹窗底色，描边同弹窗。
+html[data-theme] .el-popper[data-popper-placement^="top"]    > .el-popper__arrow::before { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+html[data-theme] .el-popper[data-popper-placement^="bottom"] > .el-popper__arrow::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
+html[data-theme] .el-popper[data-popper-placement^="left"]   > .el-popper__arrow::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
+html[data-theme] .el-popper[data-popper-placement^="right"]  > .el-popper__arrow::before { clip-path: polygon(0 0, 0 100%, 100% 100%); }
+// 下拉 / 日期 / 菜单 / 级联 / 气泡卡片的箭头：填充为弹窗底色，描边同弹窗
+html[data-theme="light"] :is(.el-select__popper, .el-picker__popper, .el-dropdown__popper, .el-cascader__dropdown, .el-popover.el-popper) > .el-popper__arrow::before {
+  background: #fbfcff !important; border-color: rgba(94, 141, 249, 0.18) !important;
+}
+html[data-theme="dark"] :is(.el-select__popper, .el-picker__popper, .el-dropdown__popper, .el-cascader__dropdown, .el-popover.el-popper) > .el-popper__arrow::before {
+  background: #151932 !important; border-color: rgba(210, 216, 255, 0.12) !important;
+}
+
+
+// ── 12. 表格操作列左侧的竖线（亮色）──
+// 固定列（sticky）比左邻列多压住约 2px，表头底色是半透明的（淡蓝 6%），重叠处两层叠加变深，
+// 看起来像操作列左侧的一条竖线（暗色已在上方处理过，亮色同理）。
+// 不滚动时固定列无需遮挡内容：表头单元格全部透明，底色只在表头行（tr）上画一次，就不会叠加。
+html[data-theme] .el-table.is-scrolling-none .el-table__header {
+  tr { background-color: var(--th-bg); }
+  th.el-table__cell, th.el-table__cell.is-leaf { background: transparent !important; }
+}
+// 滚动时固定列是实色底（见上方），其左缘与相邻单元格仍可能留 1px 色差：去掉固定列自身的左边线与阴影
+html[data-theme] .el-table .el-table-fixed-column--right { border-left: none !important; box-shadow: none !important; }
+
+
+// ── 13. 表格面板的边框：加强，尤其是顶边 ──
+// 原因：第 8 节给表格面板加了云晕（左上角偏蓝 / 偏白较浓），而面板的边框本来就很淡（亮色蓝 14%、暗色白 8%），
+//       落在云晕上对比度不够，上边框就像「没有了」；再加上表头底色（淡蓝）紧贴上边，两者融成一片。
+// 处理：表格面板的边框单独加深；顶边再深一档，作为表头的上沿。
+html[data-theme="light"] .surface.surface--table {
+  border-color: rgba(94, 141, 249, 0.30) !important;
+  border-top-color: rgba(94, 141, 249, 0.46) !important;
+}
+html[data-theme="dark"] .surface.surface--table {
+  border-color: rgba(210, 216, 255, 0.20) !important;
+  border-top-color: rgba(222, 226, 255, 0.34) !important;
+}
+
+
+// ── 14. 筛选项与表格面板同一块「材质」 ──
+// 原因：筛选行直接坐在页面底上，控件是近透明的薄雾底 + 灰白描边；下方表格面板却是带云晕的深蓝紫渐变 + 加深后的边框，
+//       两者明度、色相、边框强度都对不上，看起来像两套组件。
+// 处理：筛选控件用与表格面板同一套底（同款渐变 + 左上偏白云晕）和同一档边框（第 13 节），悬停 / 聚焦逐步加亮。
+html[data-theme="dark"] :is(.inner-toolbar, .filter-bar) {
+  .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
+    background:
+      radial-gradient(180px circle at 0% 0%, rgba(222, 226, 255, 0.14), transparent 70%),
+      linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
+    border: 1px solid rgba(210, 216, 255, 0.20) !important;
+    &:hover { border-color: rgba(214, 220, 255, 0.42) !important; }
+    &.is-focus, &.is-focused { border-color: rgba(222, 226, 255, 0.70) !important; }
+  }
+}
+html[data-theme="light"] :is(.inner-toolbar, .filter-bar) {
+  .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
+    background:
+      radial-gradient(180px circle at 0% 0%, rgba(94, 141, 249, 0.14), transparent 70%),
+      rgba(255, 255, 255, 0.80) !important;
+    border: 1px solid rgba(94, 141, 249, 0.30) !important;
+    &:hover { border-color: rgba(94, 141, 249, 0.55) !important; }
+    &.is-focus, &.is-focused { border-color: #5e8df9 !important; }
+  }
+}
