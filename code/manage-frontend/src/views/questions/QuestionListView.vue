@@ -700,6 +700,10 @@ onMounted(() => { loadData(); loadKnowledgeTree(); loadTotalAll() })
   .tree-node:hover & { color: var(--color-primary); }
 }
 
+html[data-theme="dark"] .tree-node.active::before {
+  background: linear-gradient(180deg, #b6bdf5, #7884d6);
+  box-shadow: 0 0 8px rgba(120, 132, 214, 0.55);
+}
 html[data-theme="dark"] .tree-node.active {
   background: linear-gradient(90deg, rgba(94, 141, 249, 0.24), rgba(94, 141, 249, 0.07));
   color: #ffffff;

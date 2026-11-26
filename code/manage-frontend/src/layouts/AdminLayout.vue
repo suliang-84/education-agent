@@ -341,6 +341,12 @@ async function handleCommand(cmd: string) {
   }
 }
 
+// 暗色：选中竖线用薰衣草蓝紫（同目标画像配色）
+html[data-theme="dark"] .nav-item.active::before {
+  background: linear-gradient(180deg, #b6bdf5, #7884d6);
+  box-shadow: 0 0 8px rgba(120, 132, 214, 0.55);
+}
+
 .nav-badge {
   background: var(--pink-light);
   color: var(--pink);
