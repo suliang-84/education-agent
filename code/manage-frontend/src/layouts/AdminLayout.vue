@@ -1,5 +1,7 @@
 <template>
   <div class="admin-shell" :class="{ collapsed: isCollapsed }">
+    <!-- 暗色：背景光尘 -->
+    <AmbientDust :active="particlesActive" />
 
     <!-- ── Sidebar ── -->
     <aside
@@ -7,6 +9,8 @@
       @mousemove="onSidebarMove"
       @mouseleave="onSidebarLeave"
     >
+      <!-- 暗色：鼠标跟随的光点 -->
+      <SidebarSparks ref="sparksRef" :active="particlesActive" />
       <!-- Logo -->
       <div class="sidebar-logo">
         <span class="sidebar-logo__name">MESH Admin</span>
@@ -92,6 +96,9 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/>
           </svg>
         </button>
+        <button v-if="isDark" class="theme-btn particles-btn" :class="{ 'is-off': !particlesOn }" @click="toggleParticles" :title="particlesOn ? '关闭粒子特效' : '开启粒子特效'">
+          <SvgIcon name="sparkle" :size="15" />
+        </button>
         <button class="collapse-btn" @click="isCollapsed = !isCollapsed">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path stroke-linecap="round" stroke-linejoin="round" :d="isCollapsed ? 'M13 5l7 7-7 7' : 'M11 5l-7 7 7 7'"/>
@@ -134,6 +141,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import AmbientDust from '@/components/AmbientDust.vue'
+import SidebarSparks from '@/components/SidebarSparks.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { authApi } from '@/api'
@@ -165,6 +174,7 @@ function onSidebarMove(e: MouseEvent) {
     el.style.setProperty('--sx', `${clientX - r.left}px`)
     el.style.setProperty('--sy', `${clientY - r.top}px`)
     el.style.setProperty('--sa', '1')
+    sparksRef.value?.burst(clientX - r.left, clientY - r.top)
   })
 }
 function onSidebarLeave(e: MouseEvent) {
@@ -173,8 +183,18 @@ function onSidebarLeave(e: MouseEvent) {
   ;(e.currentTarget as HTMLElement).style.setProperty('--sa', '0')
 }
 
+// ── 粒子特效（仅暗色）：侧栏光点 + 背景光尘；开关记在 localStorage，默认开 ──
+const sparksRef = ref<InstanceType<typeof SidebarSparks>>()
+const particlesOn = ref(true)
+try { particlesOn.value = localStorage.getItem('mesh-particles') !== 'off' } catch { /* 隐私模式等：保持默认 */ }
+function toggleParticles() {
+  particlesOn.value = !particlesOn.value
+  try { localStorage.setItem('mesh-particles', particlesOn.value ? 'on' : 'off') } catch { /* ignore */ }
+}
+
 // ── 主题切换 ─────────────────────────────────────────────────
 const isDark = ref(false)
+const particlesActive = computed(() => isDark.value && particlesOn.value)
 
 function applyTheme(dark: boolean) {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
@@ -208,6 +228,7 @@ async function handleCommand(cmd: string) {
 <style lang="scss" scoped>
 // ── Shell ──────────────────────────────────────────────────
 .admin-shell {
+  position: relative;
   display: flex;
   height: 100dvh;
   overflow: hidden;
@@ -226,6 +247,8 @@ async function handleCommand(cmd: string) {
 
 // ── Sidebar ─────────────────────────────────────────────────
 .sidebar {
+  position: relative;
+  z-index: 1;
   width: var(--sidebar-w);
   height: 100%;
   background: var(--bg-surface);
@@ -369,6 +392,8 @@ html[data-theme="dark"] .nav-item.active::before {
   flex-shrink: 0;
 }
 
+.particles-btn.is-off { opacity: 0.45; }
+
 .theme-btn,
 .collapse-btn {
   flex: 1;
@@ -463,6 +488,8 @@ html[data-theme="dark"] .nav-item.active::before {
 
 // ── Main ────────────────────────────────────────────────────
 .main-wrap {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;   // 允许 flex 子元素在垂直方向收缩
   min-width: 0;
