@@ -1877,8 +1877,8 @@ $form-height:       30px;
     background:
       radial-gradient(
         420px circle at 50% -10%,
-        rgba(120, 132, 214, 0.18),
-        rgba(120, 132, 214, 0.04) 40%,
+        rgba(196, 204, 255, 0.17),
+        rgba(150, 160, 240, 0.04) 40%,
         transparent 65%
       ),
       linear-gradient(160deg, rgba(22, 26, 50, 0.95), rgba(11, 13, 26, 0.96)) !important;
@@ -2019,8 +2019,8 @@ html[data-theme="dark"] {
   // 页面底：近黑 + 右上/左下蓝色环境光
   .admin-shell {
     background:
-      radial-gradient(900px circle at 100% -8%, rgba(120, 132, 214, 0.20), transparent 62%),
-      radial-gradient(700px circle at 0% 112%, rgba(80, 90, 170, 0.10), transparent 60%),
+      radial-gradient(900px circle at 100% -8%, rgba(176, 186, 244, 0.22), transparent 62%),
+      radial-gradient(700px circle at 0% 112%, rgba(96, 108, 190, 0.12), transparent 60%),
       #0b0d18 !important;
   }
   .content-area { background: transparent !important; }
@@ -2104,7 +2104,7 @@ html[data-theme="dark"] {
     border-radius: 4px !important;
     color: #1a2a3a !important;
     font-weight: 600;
-    background: linear-gradient(to right, #b6bdf5 0%, #9aa4ef 50%, #9aa4ef 100%) !important;
+    background: linear-gradient(to right, #eef0ff 0%, #b6bdf5 45%, #9aa4ef 100%) !important;
     background-size: 200% 100% !important;
     background-position: 0% 0% !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
@@ -2267,12 +2267,12 @@ html[data-theme="dark"] {
   .content-area .tree-panel,
   .content-area .section-block {
     background:
-      radial-gradient(360px circle at 8% -25%, rgba(120, 132, 214, 0.20), transparent 62%),
-      radial-gradient(420px circle at 104% 125%, rgba(124, 112, 255, 0.13), transparent 62%),
-      rgba(14, 17, 22, 0.60) !important;
+      radial-gradient(360px circle at 6% -22%, rgba(214, 220, 255, 0.15), transparent 64%),
+      radial-gradient(420px circle at 104% 125%, rgba(150, 160, 240, 0.13), transparent 62%),
+      linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
     -webkit-backdrop-filter: blur(20px) saturate(150%);
     backdrop-filter: blur(20px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid rgba(210, 216, 255, 0.08) !important;
     // 阴影收紧：大范围投影会在相邻模块的窄缝里叠加，把缝隙压得发黑
     box-shadow:
       0 2px 8px rgba(0, 0, 0, 0.16),
@@ -2281,11 +2281,11 @@ html[data-theme="dark"] {
   .surface, .surface-elevated, .filter-bar, .surface--table,
   .content-area .info-block, .content-area .summary-block, .content-area .tree-panel {
     border-radius: 4px !important;
-    @include glass-fx(4px, rgba(120, 132, 214, 0.85), 0.10);
+    @include glass-fx(4px, rgba(222, 226, 255, 0.62), 0.10);
   }
   .content-area .section-block {
     border-radius: 4px !important;
-    @include glass-fx(4px, rgba(120, 132, 214, 0.75), 0.08);
+    @include glass-fx(4px, rgba(222, 226, 255, 0.55), 0.08);
   }
   // 表格：反光间隔 15s
   .surface--table::after { animation: panel-shine-slow 15s ease-in-out infinite; }
@@ -2340,9 +2340,9 @@ html[data-theme] .content-area .tree-panel::after {
 
 html[data-theme="dark"] .content-area .tree-panel {
   background:
-    radial-gradient(320px circle at 100% 100%, rgba(120, 132, 214, 0.20), transparent 62%),
-    radial-gradient(360px circle at 8% -25%, rgba(120, 132, 214, 0.20), transparent 62%),
-    rgba(14, 17, 22, 0.60) !important;
+    radial-gradient(320px circle at 100% 100%, rgba(150, 160, 240, 0.15), transparent 62%),
+    radial-gradient(360px circle at 6% -22%, rgba(214, 220, 255, 0.15), transparent 64%),
+    linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
 }
 
 html[data-theme="light"] .content-area .tree-panel {
@@ -2425,8 +2425,8 @@ html[data-theme] .el-table:not(.is-scrolling-none) .el-table__body-wrapper tr.ho
 
 html[data-theme="dark"] .el-table .row-spot {
   background-image:
-    linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(154, 164, 239, 0.70) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
-    linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(154, 164, 239, 0.70) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
+    linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(214, 220, 255, 0.60) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
+    linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(214, 220, 255, 0.60) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
     linear-gradient(90deg, rgba(120, 132, 214, 0.04), rgba(120, 132, 214, 0.04) calc(var(--mx, 50%) - 360px), rgba(120, 132, 214, 0.22) var(--mx, 50%), rgba(120, 132, 214, 0.04) calc(var(--mx, 50%) + 360px), rgba(120, 132, 214, 0.04));
 }
 html[data-theme="light"] .el-table .row-spot {
@@ -2521,7 +2521,7 @@ html[data-theme="dark"] .admin-shell .sidebar {
   box-shadow:
     8px 0 32px rgba(0, 0, 0, 0.45),
     inset -1px 0 0 rgba(255, 255, 255, 0.05) !important;
-  @include sidebar-fx(rgba(120, 132, 214, 0.90), rgba(154, 164, 239, 0.28));
+  @include sidebar-fx(rgba(222, 226, 255, 0.80), rgba(190, 198, 255, 0.26));
 
   .sidebar-logo { border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
   .sidebar-logo__name {
@@ -2721,8 +2721,8 @@ html[data-theme="dark"] .el-table {
   .el-table__body-wrapper tr:hover,
   .el-table__body-wrapper tr.hover-row {
     background-image:
-      linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(154, 164, 239, 0.70) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
-      linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(154, 164, 239, 0.70) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
+      linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(214, 220, 255, 0.60) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
+      linear-gradient(90deg, rgba(154, 164, 239, 0.11), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) - 300px), rgba(214, 220, 255, 0.60) var(--mx, 50%), rgba(154, 164, 239, 0.11) calc(var(--mx, 50%) + 300px), rgba(154, 164, 239, 0.11)),
       linear-gradient(90deg, rgba(120, 132, 214, 0.04), rgba(120, 132, 214, 0.04) calc(var(--mx, 50%) - 360px), rgba(120, 132, 214, 0.22) var(--mx, 50%), rgba(120, 132, 214, 0.04) calc(var(--mx, 50%) + 360px), rgba(120, 132, 214, 0.04));
     background-size: 100% 1px, 100% 1px, 100% 100%;
     background-position: 0 0, 0 100%, 0 0;
@@ -2951,7 +2951,7 @@ html[data-theme] .el-message-box {
 //   色板：亮 #5e8df9 蓝；暗 #9aa4ef 薰衣草蓝紫（同目标画像）
 // ═══════════════════════════════════════════════════════════════
 html[data-theme="light"] { --hl: 94, 141, 249; --hl-text: #2f5fd6; --hl-bar-a: #8fb0ff; --hl-bar-b: #4a77f0; }
-html[data-theme="dark"]  { --hl: 120, 132, 214; --hl-text: #ffffff; --hl-bar-a: #b6bdf5; --hl-bar-b: #7884d6; }
+html[data-theme="dark"]  { --hl: 120, 132, 214; --hl-text: #ffffff; --hl-bar-a: #eef0ff; --hl-bar-b: #8a96e6; }
 
 // ── 1. 侧边导航栏 ───────────────────────────────────────────
 html[data-theme] .admin-shell .sidebar {
@@ -3167,10 +3167,10 @@ html[data-theme="light"] .el-table {
 
 
 // ── 7. 底色阶梯：面板 > 控件 / 表头 > 行（统一由三个变量派生，表格、输入、选择同一档）──
-//   暗色：控件与表头比面板「更深一档」（凹陷感，与玻璃面板融为一体，而不是浮出一块更亮的灰）
+//   暗色：控件与表头是面板上一层偏白的薰衣草薄雾（同目标画像：薰衣草紫渐变 + 偏白云晕）
 //   亮色：控件是面板的「更白一档」，表头是面板的「淡蓝一档」，行透明
 html[data-theme="light"] { --fld-bg: rgba(255, 255, 255, 0.88); --fld-bg-hover: #ffffff; --th-bg: rgba(94, 141, 249, 0.06); --row-hover: rgba(94, 141, 249, 0.06); }
-html[data-theme="dark"]  { --fld-bg: rgba(7, 9, 20, 0.40);      --fld-bg-hover: rgba(7, 9, 20, 0.52); --th-bg: rgba(7, 9, 20, 0.30);       --row-hover: rgba(120, 132, 214, 0.09); }
+html[data-theme="dark"]  { --fld-bg: rgba(210, 216, 255, 0.05);  --fld-bg-hover: rgba(210, 216, 255, 0.085); --th-bg: rgba(210, 216, 255, 0.04);       --row-hover: rgba(120, 132, 214, 0.09); }
 
 html[data-theme] {
   .el-input__wrapper, .el-select__wrapper, .el-textarea__inner, .el-cascader .el-input__wrapper,
@@ -3192,3 +3192,21 @@ html[data-theme] {
 }
 // 行悬停：亮色用淡蓝底；暗色保留原有的跟随鼠标的光带（画在整行 tr 上），这里不再叠加整块底色
 html[data-theme="light"] .el-table .el-table__body tr:hover > td.el-table__cell { background-color: var(--row-hover); }
+
+
+// ── 8. 表格面板的云晕加强（比普通面板更明显：左上偏白 + 右下薰衣草 / 亮色蓝，面板较大，云晕半径同步放大）──
+html[data-theme="dark"] .surface.surface--table {
+  background:
+    radial-gradient(620px circle at 4% -18%, rgba(222, 226, 255, 0.19), transparent 66%),
+    radial-gradient(680px circle at 102% 112%, rgba(150, 160, 240, 0.17), transparent 64%),
+    radial-gradient(420px circle at 100% -10%, rgba(120, 132, 214, 0.08), transparent 62%),
+    linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
+}
+html[data-theme="light"] .surface.surface--table {
+  background:
+    radial-gradient(620px circle at 4% -18%, rgba(94, 141, 249, 0.16), transparent 66%),
+    radial-gradient(680px circle at 102% 112%, rgba(94, 141, 249, 0.12), transparent 64%),
+    radial-gradient(420px circle at 100% -10%, rgba(130, 170, 255, 0.07), transparent 62%),
+    rgba(255, 255, 255, 0.74) !important;
+}
+// 有横向滚动的表格面板用纯色底（避免固定列色差），不加云晕，保持原行为
