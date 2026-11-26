@@ -3347,3 +3347,15 @@ html[data-theme="light"] {
   .el-select__wrapper.is-focused .el-select__caret { color: #5e8df9 !important; }
   .el-input__prefix-inner svg { stroke: currentColor; }
 }
+
+
+// ── 17. 二级页面子模块标题：左侧渐变竖线（同目标画像卡片标题） ──
+// 竖线 3×13px、圆角，由主色渐变到 35% 透明；标题左缩进 10px。仅二级页面（.content-area.no-shine）。
+// 一级标题左侧已有图标（标题里含 svg），不再加竖线；只给没有图标的子标题加。
+html[data-theme] .content-area.no-shine :is(.section-title, .block-hd__left, .sub-section-title):not(:has(svg)) {
+  position: relative; padding-left: 10px;
+  &::before {
+    content: ''; position: absolute; left: 0; top: 50%; width: 3px; height: 13px; margin-top: -6.5px; border-radius: 2px;
+    background: linear-gradient(180deg, var(--color-primary), color-mix(in srgb, var(--color-primary) 35%, transparent));
+  }
+}
