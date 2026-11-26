@@ -16,10 +16,10 @@
         :shortcuts="rangeShortcuts" :disabled-date="disableFuture"
         style="width:300px;flex:none" @change="onRangeChange"
       />
-      <el-button class="btn-back" @click="$router.push(`/students/${studentId}/ai-prompt`)">
+      <el-button @click="$router.push(`/students/${studentId}/ai-prompt`)">
         <SvgIcon name="summary" :size="14" style="margin-right:4px" />摘要
       </el-button>
-      <el-button class="btn-back" @click="load">
+      <el-button @click="load">
         <SvgIcon name="analyse" :size="14" style="margin-right:4px" />刷新
       </el-button>
     </div>
@@ -696,7 +696,7 @@ const heroStats = computed(() => {
     { label: '累计答题', ico: 'edit', c: '#38bdf8', trend: 'answered', unit2: '题', soft: 8, env: 2, value: String(q.cognitive.training_info?.total_question_count ?? q.mastery.answered), unit: '题', sub: `覆盖 ${q.mastery.kp_total_practiced} 个知识点` },
     { label: '连续学习', ico: 'sparkle', c: '#f59e0b', value: String(q.behavior.streak_days), unit: '天', sub: q.behavior.streak_days ? '保持中' : '今天还没开始' },
     { label: '近 30 天学习', ico: 'analyse', c: '#10b981', value: String(q.basic.active_days_30), unit: '天', bar: Math.round((q.basic.active_days_30 / 30) * 100), sub: `占 ${Math.round((q.basic.active_days_30 / 30) * 100)}%` },
-    { label: '本学期知识点', ico: 'detail', c: '#8b5cf6', value: `${sp.practiced}/${sp.total}`, unit: '', bar: sp.rate ?? 0, sub: sp.rate != null ? `已练 ${sp.rate}%` : '' },
+    { label: '本学期知识点', ico: 'detail', c: '#5e8df9', value: `${sp.practiced}/${sp.total}`, unit: '', bar: sp.rate ?? 0, sub: sp.rate != null ? `已练 ${sp.rate}%` : '' },
     { label: '待攻克错题', ico: 'slot_weak', c: '#ef4444', value: String(wp), unit: '题', bar: wp + wm ? Math.round((wm / (wp + wm)) * 100) : 0, sub: `已攻克 ${wm} 道` },
   ] as { label: string; ico: string; c: string; trend?: 'sessions' | 'answered'; unit2?: string; soft?: number; env?: number; value: string; unit: string; sub: string; bar?: number }[]
 })
@@ -988,7 +988,15 @@ function renderSessionType() {
 // 画布里的颜色要写成 rgba（不认 CSS 的 color-mix）
 const hexAlpha = (hex: string, a: number) => { const n = parseInt(hex.replace('#', ''), 16); return `rgba(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}, ${a})` }
 
-// 横向排行条（科目答题数 / 答题类型分布 / 题型正确率）：每项一根圆头的细条，浅色轨道托底，由该科目的颜色渐变为白色 + 柔光；
+// 渐变色标：暗色由主色渐变到白（发光感）；亮色底本身就是白，渐变到白会「消失」，
+// 改为由主色的浅调（55% 不透明）渐变到加深的主色，越到末端越饱和，在白底上依然有层次
+const shade = (hex: string, k: number) => { const n = parseInt(hex.replace('#', ''), 16); const f = (v: number) => Math.round(v * k).toString(16).padStart(2, '0'); return `#${f(n >> 16 & 255)}${f(n >> 8 & 255)}${f(n & 255)}` }
+const gradStops = (hex: string): { offset: number; color: string }[] =>
+  document.documentElement.dataset.theme === 'dark'
+    ? [{ offset: 0, color: hex }, { offset: 1, color: '#ffffff' }]
+    : [{ offset: 0, color: hexAlpha(hex, 0.5) }, { offset: 1, color: shade(hex, 0.86) }]
+
+// 横向排行条（科目答题数 / 答题类型分布 / 题型正确率）：每项一根圆头的细条，浅色轨道托底，暗色由该科目的颜色渐变为白色 + 柔光（亮色见 gradStops）；
 // 数值统一排在轨道右侧一列，左边是名称，一眼能横向比较。百分比类的轨道固定 0~100%，次数类的轨道以最大值为满格。
 function renderRankBars(el: HTMLElement | undefined, o: { labels: string[]; values: number[]; colors: string[]; valueText: (i: number) => string; tooltip: (i: number) => string; percent?: boolean; labelW?: number }) {
   const c = initDimChart(el)
@@ -1009,7 +1017,7 @@ function renderRankBars(el: HTMLElement | undefined, o: { labels: string[]; valu
         label: { show: true, position: 'right', distance: 10, color: txt1, fontSize: 12.5, fontWeight: 500, formatter: (x: { dataIndex: number }) => o.valueText(x.dataIndex) } },
       { type: 'bar', z: 2, barWidth: BAR, data: o.values.map((v, i) => ({ value: v, itemStyle: {
           borderRadius: 999,
-          color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: o.colors[i] }, { offset: 1, color: '#ffffff' }] },
+          color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: gradStops(o.colors[i]) },
           shadowBlur: 10, shadowColor: hexAlpha(o.colors[i], 0.4), shadowOffsetY: 2 } })) },
     ],
   })
@@ -1030,7 +1038,7 @@ function renderRingGauges(el: HTMLElement | undefined, o: { items: { name: strin
     series: o.items.map((x, i) => ({
       type: 'gauge', center: [`${((i + 0.5) / n) * 100}%`, cy], radius: r, startAngle: 90, endAngle: -270, min: 0, max: 100, pointer: { show: false }, animationDuration: 900,
       axisLine: { lineStyle: { width: W, color: [[1, 'rgba(128, 128, 128, 0.16)']] }, roundCap: true },
-      progress: { show: x.value != null, width: W, roundCap: true, itemStyle: { color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: [{ offset: 0, color: o.color }, { offset: 1, color: '#ffffff' }] }, shadowBlur: 10, shadowColor: hexAlpha(o.color, 0.4) } },
+      progress: { show: x.value != null, width: W, roundCap: true, itemStyle: { color: { type: 'linear', x: 0, y: 0, x2: 1, y2: 1, colorStops: gradStops(o.color) }, shadowBlur: 10, shadowColor: hexAlpha(o.color, 0.4) } },
       axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false }, anchor: { show: false },
       title: { offsetCenter: [0, '34%'], fontSize: 12, color: txt3 },
       detail: { offsetCenter: [0, '-8%'], fontSize: Math.max(16, Math.round(r * 0.36)), fontWeight: 600, color: txt1, valueAnimation: true, formatter: (v: number) => (x.value == null ? '—' : `${Math.round(v)}%`) },
@@ -1510,15 +1518,15 @@ html[data-theme="light"] .page-root { --text-3: #64708a; --text-2: #46506b; }
 
 html[data-theme="light"] .page-root .chart-card {
   --edge-a: rgba(94, 141, 249, 0.42); --edge-b: rgba(94, 141, 249, 0.10); --edge-c: rgba(94, 141, 249, 0.26);
-  box-shadow: 0 6px 18px rgba(94, 100, 200, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  background: radial-gradient(260px circle at 6% 0%, rgba(124, 112, 255, 0.10), transparent 72%), linear-gradient(165deg, rgba(244, 247, 255, 0.96), rgba(252, 253, 255, 0.92));
+  box-shadow: 0 6px 18px rgba(94, 141, 249, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: radial-gradient(260px circle at 6% 0%, rgba(94, 141, 249, 0.10), transparent 72%), linear-gradient(165deg, rgba(244, 247, 255, 0.96), rgba(252, 253, 255, 0.92));
   border-color: rgba(94, 141, 249, 0.18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9); }
 
 html[data-theme="light"] .page-root .kpi.kpi--active { --edge-a: rgba(94, 141, 249, 0.95); --edge-b: rgba(94, 141, 249, 0.4); --edge-c: rgba(94, 141, 249, 0.7); }
 html[data-theme="light"] .page-root .kpi {
   --spark: var(--color-primary); --spark-shadow: #5e8df9; --spark-shadow-o: 0.35; --spark-accent: #4f7cf5; --spark-ln: #9db8ff; --spark-hi: #cdd9ff; --grid: rgba(94, 141, 249, 0.16); --edge-a: rgba(94, 141, 249, 0.42); --edge-b: rgba(94, 141, 249, 0.10);
   background:
-    radial-gradient(180px circle at 6% 0%, rgba(124, 112, 255, 0.14), transparent 72%),
+    radial-gradient(180px circle at 6% 0%, rgba(94, 141, 249, 0.14), transparent 72%),
     linear-gradient(165deg, rgba(244, 247, 255, 0.96), rgba(252, 253, 255, 0.92));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9); }
 
@@ -1536,9 +1544,6 @@ html[data-theme="dark"] .page-root {
   .tabs-block .el-tabs__item { height: 30px; line-height: 30px; padding: 0 16px !important; margin-right: 2px; border-radius: 999px; border: 1px solid transparent; transition: background .2s, color .2s;
     &:hover { color: var(--text-1); }
     &.is-active { background: rgba(120, 132, 214, 0.20); border-color: rgba(210, 216, 255, 0.14); color: #fff; font-weight: 600; } }
-  // 顶部按钮用 .btn-back（返回按钮同款玻璃胶囊），避开全局普通按钮的 !important 圆角 / 底色规则
-  .form-topbar .el-button, .form-topbar .el-date-editor, .form-topbar .el-date-editor.el-input__wrapper { border-radius: 999px !important; }
-  .form-topbar .el-date-editor { padding-left: 14px; padding-right: 14px; }
   .el-table th.el-table__cell { font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
 }
 
@@ -1596,6 +1601,8 @@ html[data-theme="dark"] .page-root .kpi.kpi--active::after { box-shadow: 0 0 12p
   .kp-row { display: contents; }
   .kp-row__val { white-space: nowrap; } }   // 行高收紧；行距 10px，整体靠上排
 .page-root .kp-row .bar__fill { background-image: linear-gradient(90deg, var(--bar-c), #fff); background-blend-mode: normal; }
+// 亮色：白底上渐变到白会消失，改为浅调 → 加深的主色（与 ECharts 排行条的 gradStops 一致）
+html[data-theme="light"] .page-root .kp-row .bar__fill { background-image: linear-gradient(90deg, color-mix(in srgb, var(--bar-c) 50%, transparent), color-mix(in srgb, var(--bar-c) 86%, #000)); }
 // 知识点榜单：前三名序号用主色
 .page-root .kp-row:nth-child(-n+3) .kp-row__no { color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 18%, transparent); font-weight: 600; }
 .page-root .kp-row__val { font-variant-numeric: tabular-nums; }
@@ -1710,6 +1717,8 @@ html[data-theme="dark"] .page-root .kpi__val { background: linear-gradient(180de
 .page-root .advice-card .chart-card__title { display: flex; align-items: center; line-height: 1.4; }
 .page-root .ai-badge svg { flex: none; display: block; }
 .page-root .advice-card::before { background: linear-gradient(120deg, var(--color-primary), transparent 30%, transparent 70%, #a78bfa, var(--color-primary)); background-size: 220% 220%; animation: pf-flow 8s linear infinite; opacity: 0.8; }
+html[data-theme="light"] .page-root .ai-badge { background: linear-gradient(135deg, var(--color-primary), #4a77f0); }
+html[data-theme="light"] .page-root .advice-card::before { background: linear-gradient(120deg, var(--color-primary), transparent 30%, transparent 70%, #7fb0ff, var(--color-primary)); background-size: 220% 220%; }
 @keyframes pf-flow { to { background-position: 220% 220%; } }
 
 // ── 表格（.mini-table）：和卡片融成一体，不分层 ──

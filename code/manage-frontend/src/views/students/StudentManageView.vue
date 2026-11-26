@@ -20,7 +20,7 @@
         <el-option label="无预警" value="false" />
       </el-select>
       <div style="flex:1" />
-      <el-button size="small" text :loading="scanning" class="scan-btn" style="color:var(--color-primary)" @click="scanWarnings">
+      <el-button size="small" :loading="scanning" @click="scanWarnings">
         <SvgIcon v-if="!scanning" name="reset_default" :size="16" color="var(--color-primary)" style="margin-right:4px" />刷新预警
       </el-button>
     </div>
@@ -230,11 +230,6 @@ onMounted(loadData)
 </script>
 
 <style lang="scss" scoped>
-.scan-btn.el-button {
-  margin-left: 0 !important; padding: 0 !important; height: auto !important;
-  background: transparent !important; border-color: transparent !important;
-  &:hover, &:focus, &:active { background: transparent !important; border-color: transparent !important; }
-}
 .warn-badge {
   display: inline-block; min-width: 54px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
   &--notice    { background: color-mix(in srgb, var(--color-primary) 16%, transparent); color: var(--color-primary); }

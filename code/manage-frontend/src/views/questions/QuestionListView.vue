@@ -25,15 +25,20 @@
         <div class="tree-scroll">
         <!-- 全部节点 -->
         <div
-          class="tree-node tree-node--all"
+          class="tree-node tree-node--l1 tree-node--all"
           :class="{ active: !treeFilter.subject_id }"
           @click="clearTreeFilter"
         >
-          全部题目
+          <span class="tree-toggle" @click.stop="treeOpen = !treeOpen" :title="treeOpen ? '收起全部' : '展开全部'">
+            {{ treeOpen ? '▼' : '▶' }}
+          </span>
+          <SvgIcon name="all" :size="20" color="var(--color-primary)" style="flex-shrink:0;margin-right:2px;vertical-align:middle" />
+          <span class="tree-node__label">全部</span>
           <span class="tree-node__count">{{ allCount }}</span>
         </div>
 
         <!-- 科目树 -->
+        <template v-if="treeOpen">
         <div v-for="subject in filteredTree" :key="subject.id">
           <!-- 科目 -->
           <div class="tree-node tree-node--l1" :class="{ active: treeFilter.subject_id === subject.id && !treeFilter.grade_id }">
@@ -98,6 +103,7 @@
             </div>
           </template>
         </div>
+        </template>
         </div>
       </div>
 
@@ -346,6 +352,8 @@ function gradeName(id: number | null | undefined)   { return id ? (nodeNameByTyp
 function semesterName(id: number | null | undefined){ return id ? (nodeNameByTypeId.value[`semester_${id}`]?? '') : '' }
 
 // ── 树选择操作（传 node 对象，记录 id 和 name）───────────────
+const treeOpen = ref(true)   // 「全部」总开关：收起 / 展开所有学科
+
 function clearTreeFilter() {
   Object.assign(treeFilter, { subject_id: null, grade_id: null, semester_id: null, chapter_id: null, knowledge_point_id: null })
   Object.assign(treeFilterNames, { subject: '', grade: '', semester: '', chapter: '', knowledge_point: '' })
@@ -603,14 +611,30 @@ onMounted(() => { loadData(); loadKnowledgeTree(); loadTotalAll() })
 
   &:hover { color: var(--color-primary); }
 
-  // 同侧栏选中项：蓝色渐变底
+  position: relative;
+
+  // 同侧栏选中项：蓝色渐变底 + 外发光（无描边）+ 左侧渐变圆角竖线
   &.active {
     background: linear-gradient(90deg, rgba(94, 141, 249, 0.20), rgba(94, 141, 249, 0.05));
-    color: var(--color-primary);
+    color: #2f5fd6;
     font-weight: 600;
+    box-shadow: 0 0 18px rgba(94, 141, 249, 0.14);
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 20%;
+      bottom: 20%;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: linear-gradient(180deg, #8fb0ff, #4a77f0);
+      box-shadow: 0 0 8px rgba(94, 141, 249, 0.45);
+    }
+    .tree-node__label, .tree-leaf-dot { color: inherit; }
   }
 
-  &--all { font-weight: 600; color: var(--text-1); cursor: pointer; }
+  &--all { cursor: pointer; }
   &--l1  { padding-left: 6px; color: var(--text-1); }
   &--l2  { padding-left: 16px; color: var(--text-2); }
   &--l3  { padding-left: 26px; font-size: 12.5px; color: var(--text-2); }
@@ -674,6 +698,11 @@ onMounted(() => { loadData(); loadKnowledgeTree(); loadTotalAll() })
 
   .tree-node.active &,
   .tree-node:hover & { color: var(--color-primary); }
+}
+
+html[data-theme="dark"] .tree-node.active {
+  background: linear-gradient(90deg, rgba(94, 141, 249, 0.24), rgba(94, 141, 249, 0.07));
+  color: #ffffff;
 }
 
 // ── 右侧表格区 ───────────────────────────────────────────────

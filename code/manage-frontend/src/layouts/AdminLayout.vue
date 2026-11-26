@@ -311,6 +311,19 @@ async function handleCommand(cmd: string) {
     background: var(--indigo-light);
     color: var(--indigo);
     font-weight: 600;
+
+    // 选中指示条：左侧渐变圆角竖线（无描边）
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 20%;
+      bottom: 20%;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: linear-gradient(180deg, #8fb0ff, #4a77f0);
+      box-shadow: 0 0 8px rgba(94, 141, 249, 0.45);
+    }
   }
 
   &__icon {
