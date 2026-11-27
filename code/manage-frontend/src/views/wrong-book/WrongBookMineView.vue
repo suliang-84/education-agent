@@ -2,38 +2,36 @@
   <div class="page-root wb-stack">
     <StudentPickerBar @change="reloadAll" />
 
-    <!-- 横幅：问候 + 核心动作 + 三个数据块 + 掌握之路 -->
-    <div v-if="overview" class="surface wb-pad hero">
-      <div class="hero__top">
-        <div>
-          <h1 class="hero__h1">{{ greeting }}，{{ who }}</h1>
-          <p class="hero__p">{{ heroSub }}</p>
-          <div class="wb-row" style="margin-top: 14px">
-            <el-button type="primary" @click="router.push('/wrong-book/review')">开始今日复习</el-button>
-            <el-button @click="router.push('/wrong-book/entry')"><SvgIcon name="add" :size="13" style="margin-right: 4px" />录入错题</el-button>
-          </div>
+    <!-- 概览：一块紧凑的面板——第一行「问候 / 关键数字 / 操作」，第二行「掌握之路」是一条分段进度条（不再是大柱状图） -->
+    <div v-if="overview" class="surface wb-pad ov">
+      <div class="ov__top">
+        <div class="ov__who">
+          <h1 class="ov__h1">{{ greeting }}，{{ who }}</h1>
+          <p class="ov__p">{{ heroSub }}</p>
         </div>
-        <div class="hero__tiles">
-          <div class="tile" style="--c: var(--amber)"><b class="wb-mono">{{ overview.pending_count }}</b><span>待攻克</span></div>
-          <div class="tile" style="--c: var(--green)"><b class="wb-mono">{{ overview.mastered_count }}</b><span>已攻克</span></div>
-          <div class="tile" style="--c: var(--indigo)"><b class="wb-mono">{{ overview.today_review_count }}</b><span>今日复习</span></div>
-          <div v-if="overview.to_confirm_count + overview.parsing_count" class="tile tile--link" style="--c: var(--purple)" @click="router.push('/wrong-book/entry')">
-            <b class="wb-mono">{{ overview.to_confirm_count + overview.parsing_count }}</b><span>待确认 ›</span>
-          </div>
+        <div class="ov__stats">
+          <div class="ov__stat" style="--c: var(--amber)"><b class="wb-mono">{{ overview.pending_count }}</b><span>待攻克</span></div>
+          <div class="ov__stat" style="--c: var(--green)"><b class="wb-mono">{{ overview.mastered_count }}</b><span>已攻克</span></div>
+          <div class="ov__stat" style="--c: var(--indigo)"><b class="wb-mono">{{ overview.today_review_count }}</b><span>今日复习</span></div>
+          <button v-if="unconfirmed" type="button" class="ov__stat ov__stat--link" style="--c: var(--purple)" @click="router.push('/wrong-book/entry')">
+            <b class="wb-mono">{{ unconfirmed }}</b><span>待确认 ›</span>
+          </button>
+        </div>
+        <div class="ov__actions">
+          <el-button type="primary" @click="router.push('/wrong-book/review')">开始今日复习</el-button>
+          <el-button @click="router.push('/wrong-book/entry')"><SvgIcon name="add" :size="13" style="margin-right: 4px" />录入错题</el-button>
         </div>
       </div>
 
-      <div class="road">
-        <div class="road__head"><b><SvgIcon name="wb_steps" :size="15" />掌握之路</b><span>每道错题按 1 · 2 · 4 · 7 · 15 · 30 天复习，做对进下一轮，做错回第 1 轮</span></div>
-        <div class="road__grid">
-          <div v-for="(st, i) in ROAD_STEPS" :key="st.label" class="step" :style="{ '--s': st.color }">
-            <div class="step__bar" :style="{ height: barH(overview.stages[i]) }">{{ overview.stages[i] || '' }}</div>
-            <div class="step__lb">{{ st.label }}</div><div class="step__dy">{{ st.days }}</div>
-          </div>
-          <div class="step" style="--s: var(--green)">
-            <div class="step__bar" :style="{ height: barH(overview.mastered_count) }">{{ overview.mastered_count || '' }}</div>
-            <div class="step__lb">已掌握 ✓</div><div class="step__dy">≥ {{ Math.round(overview.mastery_threshold * 100) }}%</div>
-          </div>
+      <div class="ov__road">
+        <div class="ov__bar" role="img" :aria-label="roadLabel">
+          <i v-for="g in roadSegments" :key="g.label" :style="{ flexGrow: g.count, background: g.color, minWidth: g.count ? '6px' : '0' }" :title="g.tip" />
+        </div>
+        <div class="ov__legend">
+          <span class="ov__legend-t"><SvgIcon name="wb_steps" :size="13" />掌握之路</span>
+          <span v-for="g in roadSegments" :key="g.label" class="ov__lg" :class="{ 'is-zero': !g.count }" :title="g.tip">
+            <i :style="{ background: g.color }" />{{ g.label }}<b class="wb-mono">{{ g.count }}</b>
+          </span>
         </div>
       </div>
     </div>
@@ -196,11 +194,15 @@ const heroSub = computed(() => {
   return n > 0 ? `今天有 ${n} 道题到期，大约 ${Math.max(1, Math.round(n * 1.25))} 分钟能复习完。` : '今天没有到期的题，可以录入新的错题，或看看已有的错题。'
 })
 
-/** 「掌握之路」柱高：按题数在 14~76px 之间缩放，没有题的轮次保留一小截底座 */
-function barH(n: number) {
-  const max = Math.max(1, ...(overview.value?.stages ?? []), overview.value?.mastered_count ?? 0)
-  return `${n ? 20 + Math.round(56 * (n / max)) : 8}px`
-}
+/** 「掌握之路」：1~6 轮 + 已掌握，一条分段进度条（分段宽度 = 题数占比）+ 一行图例 */
+const roadSegments = computed(() => {
+  const o = overview.value
+  if (!o) return []
+  const stages = ROAD_STEPS.map((st, i) => ({ label: st.label, color: st.color, count: o.stages[i] ?? 0, tip: `${st.label} · 复习间隔 ${st.days} · ${o.stages[i] ?? 0} 道` }))
+  return [...stages, { label: '已掌握', color: 'var(--green)', count: o.mastered_count, tip: `已掌握（掌握概率 ≥ ${Math.round(o.mastery_threshold * 100)}%）· ${o.mastered_count} 道` }]
+})
+const roadLabel = computed(() => '掌握之路：' + roadSegments.value.map((g) => `${g.label} ${g.count} 道`).join('，'))
+const unconfirmed = computed(() => (overview.value?.to_confirm_count ?? 0) + (overview.value?.parsing_count ?? 0))
 
 /** 复习状态标签：已逾期（橙）/ 今天复习（琥珀）/ 明天 · N 天后复习（天蓝）/ 已掌握（绿） */
 function reviewState(it: Pick<WrongItem, 'status' | 'overdue_days' | 'next_review_at'>) {
@@ -263,29 +265,33 @@ onMounted(reloadAll)
 </script>
 
 <style scoped>
-.hero { flex-shrink: 0; }
-.hero__top { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-.hero__h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.025em; color: var(--text-1); }
-.hero__p { margin: 4px 0 0; color: var(--text-2); }
-.hero__tiles { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
-.tile { min-width: 104px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--c) 8%, transparent); border: 1px solid color-mix(in srgb, var(--c) 24%, transparent); }
-.tile--link { cursor: pointer; }
-.tile b { display: block; font-size: 24px; line-height: 1.15; font-weight: 700; color: var(--c); }
-.tile span { font-size: 12px; color: var(--text-2); }
+/* 概览面板：两行。第一行 问候 | 关键数字（竖线分隔，不套框）| 操作；第二行 掌握之路 = 一条 8px 的分段进度条 + 一行图例 */
+.ov__top { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.ov__who { flex: 1 1 220px; min-width: 0; }
+.ov__h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-1); }
+.ov__p { margin: 3px 0 0; font-size: 12.5px; color: var(--text-2); }
+.ov__stats { display: flex; align-items: center; }
+.ov__stat { display: flex; align-items: baseline; gap: 6px; padding: 0 18px; border: 0; border-left: 1px solid var(--border-hover); background: transparent; font: inherit; }
+.ov__stat:first-child { border-left: 0; padding-left: 0; }
+.ov__stat b { font-size: 22px; line-height: 1.1; font-weight: 700; color: var(--c); }
+.ov__stat span { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.ov__stat--link { cursor: pointer; }
+.ov__stat--link:hover span { color: var(--text-1); }
+.ov__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.ov__actions .el-button + .el-button { margin-left: 0; }
 
-/* 掌握之路 */
-.road { margin-top: 12px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--bg-surface) 40%, transparent); border: 1px solid var(--border-hover); }
-.road__head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.road__head b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-1); }
-.road__head b :deep(.svg-icon) { color: var(--indigo); align-self: center; }
-.road__head span { font-size: 12px; color: var(--text-3); }
-.road__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 12px; align-items: end; }
-.step { text-align: center; }
-.step__bar { display: flex; align-items: flex-start; justify-content: center; width: 100%; max-width: 70px; margin: 0 auto 6px; padding-top: 4px; border-radius: 3px 3px 2px 2px;
-  font-weight: 700; font-size: 13px; color: #0b0d18; background: linear-gradient(180deg, var(--s), color-mix(in srgb, var(--s) 70%, #000)); transition: height 0.6s ease; }
-html[data-theme='light'] .step__bar { color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--s) 88%, #fff), var(--s)); }
-.step__lb { font-size: 12px; font-weight: 600; color: var(--text-1); }
-.step__dy { font-size: 11px; color: var(--text-3); }
+.ov__road { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ov__bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text-3) 22%, transparent); }
+.ov__bar i { display: block; flex-basis: 0; height: 100%; transition: flex-grow 0.6s ease; }
+.ov__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 8px; font-size: 12px; color: var(--text-2); }
+.ov__legend-t { display: inline-flex; align-items: center; gap: 5px; margin-right: 4px; font-weight: 600; color: var(--text-1); }
+.ov__legend-t :deep(.svg-icon) { color: var(--indigo); }
+.ov__lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ov__lg i { width: 7px; height: 7px; border-radius: 50%; }
+.ov__lg b { font-weight: 600; color: var(--text-1); }
+.ov__lg.is-zero { opacity: 0.45; }
+
+@media (max-width: 900px) { .ov__stats { width: 100%; } .ov__actions { width: 100%; } }
 
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
 
@@ -324,5 +330,4 @@ html[data-theme='light'] .step__bar { color: #fff; background: linear-gradient(1
 .dt__why { margin-top: 8px; font-size: 12.5px; line-height: 1.6; }
 .dt__log { display: flex; align-items: center; gap: 14px; padding: 5px 0; font-size: 12.5px; }
 
-@media (max-width: 860px) { .road__grid { gap: 4px; } }
 </style>
