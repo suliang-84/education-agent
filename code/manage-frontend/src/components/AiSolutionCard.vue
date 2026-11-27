@@ -6,7 +6,7 @@
       <span v-if="solution?.power_view" class="ai__view">按「{{ POWER_NAMES[solution.power_view] }}」的思路讲</span>
       <div v-if="canRegenerate" class="ai__chips">
         <button v-for="(name, key) in POWER_NAMES" :key="key" type="button" class="ai__chip" :class="{ on: isOn(key) }"
-                :style="{ '--c': POWER_COLORS[key] }" :disabled="regenerating" @click="pick(key)">{{ name }}</button>
+                :style="{ '--c': POWER_COLORS[key] }" :disabled="regenerating" @click="pick(key)"><SvgIcon :name="POWER_ICONS[key]" :size="12" />{{ name }}</button>
       </div>
     </div>
 
@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { AiSolution } from '@/api/wrongBook'
-import { POWER_COLORS, POWER_NAMES } from '@/views/wrong-book/constants'
+import { POWER_COLORS, POWER_ICONS, POWER_NAMES } from '@/views/wrong-book/constants'
 import '@/views/wrong-book/wrongBook.css'
 
 const props = defineProps<{ solution: AiSolution | null; canRegenerate?: boolean; regenerating?: boolean }>()
@@ -51,7 +51,7 @@ function pick(key: string) {
 .ai__title { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--indigo); }
 .ai__view { font-size: 12px; color: var(--text-3); }
 .ai__chips { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
-.ai__chip { height: 24px; padding: 0 10px; border-radius: 9999px; font: inherit; font-size: 12px; cursor: pointer; color: var(--c);
+.ai__chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 9999px; font: inherit; font-size: 12px; cursor: pointer; color: var(--c);
   background: color-mix(in srgb, var(--c) 10%, transparent); border: 1.5px solid color-mix(in srgb, var(--c) 28%, transparent); }
 /* 选中：实心五力色底 + 深色字 + 外圈 + 对勾，一眼能看出当前是按哪一力在讲 */
 .ai__chip.on { color: #0b0d18; background: var(--c); border-color: var(--c); font-weight: 700; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 28%, transparent); }

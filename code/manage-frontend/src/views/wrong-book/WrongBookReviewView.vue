@@ -1,5 +1,5 @@
 <template>
-  <div class="page-root">
+  <div class="page-root wb-stack">
     <StudentPickerBar @change="load" />
 
     <div class="wb-row wb-wrap rv-head">
@@ -32,7 +32,7 @@
       <div class="wb-row wb-wrap">
         <WbTag>{{ cur.subject }}</WbTag>
         <WbTag v-for="k in cur.knowledge_points.slice(0, 3)" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
-        <WbTag v-if="cur.power" :color="powerColor(cur.power)">{{ POWER_NAMES[cur.power] }}</WbTag>
+        <WbTag v-if="cur.power" :color="powerColor(cur.power)"><SvgIcon :name="POWER_ICONS[cur.power]" :size="12" />{{ POWER_NAMES[cur.power] }}</WbTag>
         <span class="wb-sp wb-row" style="gap: 8px">
           <span class="wb-muted" style="font-size: 12px">第 {{ cur.review_stage }} 轮复习</span>
           <ReviewLadder :stage="cur.review_stage" :overdue="cur.overdue_days > 0" />
@@ -91,7 +91,7 @@ import MasteryBar from '@/components/wrong-book/MasteryBar.vue'
 import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
 import { wrongBookApi, type ReviewItem, type ReviewResult } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
-import { POWER_NAMES, powerColor } from './constants'
+import { POWER_ICONS, POWER_NAMES, powerColor } from './constants'
 import './wrongBook.css'
 
 const router = useRouter()

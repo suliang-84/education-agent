@@ -22,6 +22,11 @@ export const POWER_COLORS: Record<string, string> = {
   INSIGHT: 'var(--power-insight)', CONSTRUCT: 'var(--power-construct)', DEDUCE: 'var(--power-deduce)',
   ADAPT: 'var(--power-adapt)', MIGRATE: 'var(--power-migrate)',
 }
+/** 五力图标（系统 icons 目录里已有的 power_* 图标） */
+export const POWER_ICONS: Record<string, string> = {
+  INSIGHT: 'power_insight', CONSTRUCT: 'power_construct', DEDUCE: 'power_deduce', ADAPT: 'power_adapt', MIGRATE: 'power_migrate',
+}
+
 export const powerColor = (p: string | null | undefined) => (p && POWER_COLORS[p]) || 'var(--text-3)'
 
 /** 录入进度的状态 → 语义色 */

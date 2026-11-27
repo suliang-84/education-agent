@@ -75,6 +75,11 @@ export interface WrongItemDetail extends WrongItem {
   stem: string; image: string | null; student_answer: string | null; correct_answer: string | null; note: string | null
   source_note: string | null; student_note: string | null; ai_solution: AiSolution | null; mastery_text: string
   review_logs: { method: string; result: string; mastery_after: number; created_at: string }[]
+  /** 错因：AI 判断（source = ai）或学生自己选 / 清空（student）；cause_options 是可选的错因字典 */
+  error_cause: { code: string; name: string; power: string | null } | null
+  error_cause_source: 'ai' | 'student' | null
+  error_cause_reason: string | null
+  cause_options: { code: string; name: string; power: string | null }[]
 }
 export interface ReviewItem extends WrongItem {
   stem: string; image: string | null; correct_answer: string | null; ai_solution: AiSolution | null
@@ -89,6 +94,8 @@ export const wrongBookApi = {
   items: (p: Record<string, unknown>): Promise<{ total: number; page: number; size: number; items: WrongItem[] }> => http.get('/wrong-book/items', { params: p }),
   itemDetail: (id: string, student_id?: number): Promise<WrongItemDetail> => http.get(`/wrong-book/items/${id}`, { params: { student_id } }),
   saveNote: (id: string, note: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { note }, { params: { student_id } }),
+  /** 学生改错因（null = 清空）；改过的错因 AI 不再覆盖 */
+  saveCause: (id: string, error_cause: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { error_cause }, { params: { student_id } }),
   reviewToday: (p: { student_id?: number; subject_code?: string }): Promise<{ total: number; items: ReviewItem[] }> => http.get('/wrong-book/review/today', { params: p }),
   submitReview: (id: string, result: 'correct' | 'wrong' | 'unknown', student_id?: number): Promise<ReviewResult> =>
     http.post(`/wrong-book/review/${id}/result`, { result }, { params: { student_id } }),

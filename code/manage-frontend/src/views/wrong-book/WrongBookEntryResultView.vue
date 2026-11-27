@@ -1,5 +1,5 @@
 <template>
-  <div class="page-root">
+  <div class="page-root wb-stack">
     <div class="wb-row wb-wrap res-top form-topbar">
       <el-button @click="router.push('/wrong-book/entry')">← 返回录入</el-button>
       <div class="flow">
@@ -75,7 +75,7 @@
                   <el-select v-model="draft.cause" clearable placeholder="选择错因" :disabled="readonly" style="width: 240px">
                     <el-option v-for="c in view.cause_options" :key="c.code" :label="c.name" :value="c.code" />
                   </el-select>
-                  <WbTag v-if="causePower" :color="POWER_COLORS[causePower]" dot>这题主要练「{{ POWER_NAMES[causePower] }}」</WbTag>
+                  <WbTag v-if="causePower" :color="POWER_COLORS[causePower]"><SvgIcon :name="POWER_ICONS[causePower]" :size="12" />这题主要练「{{ POWER_NAMES[causePower] }}」</WbTag>
                 </div>
               </div>
               <div v-if="view.student_answer || view.student_note" class="wb-callout" style="--c: var(--text-3)">
@@ -101,7 +101,7 @@ import AiSolutionCard from '@/components/AiSolutionCard.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import { wrongBookApi, type ExternalView } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
-import { DIFFICULTIES, POWER_COLORS, POWER_NAMES, QUESTION_TYPES } from './constants'
+import { DIFFICULTIES, POWER_COLORS, POWER_ICONS, POWER_NAMES, QUESTION_TYPES } from './constants'
 import './wrongBook.css'
 
 const route = useRoute()

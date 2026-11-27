@@ -1,5 +1,5 @@
 <template>
-  <div class="page-root">
+  <div class="page-root wb-stack">
     <div class="wb-row wb-wrap" style="flex-shrink: 0">
       <div>
         <WbTitle icon="wb_pulse" page>错题识别监控</WbTitle>

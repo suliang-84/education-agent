@@ -1,5 +1,5 @@
 <template>
-  <div class="page-root">
+  <div class="page-root wb-stack">
     <StudentPickerBar @change="reloadAll" />
 
     <!-- 横幅：问候 + 核心动作 + 三个数据块 + 掌握之路 -->
@@ -55,14 +55,16 @@
           <WbTag :color="reviewState(it).color" dot>{{ reviewState(it).text }}</WbTag>
           <WbTag v-if="it.teacher_flag" color="var(--amber)">★ 老师重点</WbTag>
           <WbTag>{{ it.subject }}</WbTag>
+          <DifficultyBadge :difficulty="it.difficulty" />
           <WbTag v-if="it.source_type !== 'training'">我录入的</WbTag>
-          <WbTag v-if="it.power" :color="powerColor(it.power)" class="wb-sp">{{ POWER_NAMES[it.power] }}</WbTag>
+          <WbTag v-if="it.power" :color="powerColor(it.power)" class="wb-sp"><SvgIcon :name="POWER_ICONS[it.power]" :size="12" />{{ POWER_NAMES[it.power] }}</WbTag>
           <WbTag v-else-if="it.error_cause_name" class="wb-sp">{{ it.error_cause_name }}</WbTag>
         </div>
-        <div class="q__stem">{{ it.stem_preview }}</div>
+        <el-tooltip :content="it.stem_preview" placement="top" :show-after="250" :disabled="!clamped[it.id]" popper-class="wb-stem-tip">
+          <div class="q__stem" @mouseenter="checkClamp($event, it.id)">{{ it.stem_preview }}</div>
+        </el-tooltip>
         <div class="q__kps">
           <WbTag v-for="k in it.knowledge_points.slice(0, 3)" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
-          <WbTag v-if="it.difficulty">{{ DIFFICULTIES[it.difficulty] || it.difficulty }}</WbTag>
         </div>
         <div class="q__m">
           <span class="wb-mono">{{ Math.round(it.mastery_prob * 100) }}%</span>
@@ -89,7 +91,7 @@
         <div class="wb-row wb-wrap" style="margin-top: 8px">
           <WbTag>{{ detail.subject }}</WbTag>
           <WbTag v-for="k in detail.knowledge_points" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
-          <WbTag v-if="detail.power" :color="powerColor(detail.power)" dot>{{ detail.power_tip }}</WbTag>
+          <WbTag v-if="detail.power" :color="powerColor(detail.power)"><SvgIcon :name="POWER_ICONS[detail.power]" :size="12" />{{ detail.power_tip }}</WbTag>
         </div>
         <el-image v-if="detail.image" :src="detail.image" :preview-src-list="[detail.image]" fit="contain" class="dt__img" />
 
@@ -105,6 +107,18 @@
         </div>
 
         <div v-if="detail.teacher_note" class="wb-callout" style="--c: var(--amber); margin-top: 10px"><b>★ 老师说</b><span>{{ detail.teacher_note }}</span></div>
+
+        <h4>错因</h4>
+        <div class="wb-row wb-wrap">
+          <el-select v-model="causeDraft" clearable placeholder="选择错因" style="width: 220px" :loading="savingCause" @change="saveCause">
+            <el-option v-for="c in detail.cause_options" :key="c.code" :label="c.name" :value="c.code" />
+          </el-select>
+          <WbTag v-if="detail.error_cause_source === 'ai'" color="var(--indigo)"><SvgIcon name="sparkle" :size="12" style="margin-right: 4px" />AI 判断</WbTag>
+          <WbTag v-else-if="detail.error_cause_source === 'student'">我选的</WbTag>
+          <WbTag v-if="detail.power" :color="powerColor(detail.power)"><SvgIcon :name="POWER_ICONS[detail.power]" :size="12" />{{ detail.power_tip }}</WbTag>
+        </div>
+        <div v-if="detail.error_cause_source === 'ai' && detail.error_cause_reason" class="wb-muted dt__why">AI 的依据：{{ detail.error_cause_reason }}。判断不准的话，可以直接改。</div>
+        <div v-else-if="!detail.error_cause && detail.error_cause_source !== 'student'" class="wb-muted dt__why">还没有判断出错因，可以自己选一个。</div>
 
         <template v-if="detail.student_answer"><h4>我的错误解答</h4><div class="dt__txt">{{ detail.student_answer }}</div></template>
         <template v-if="detail.ai_solution"><h4>AI 解答</h4><AiSolutionCard :solution="detail.ai_solution" /></template>
@@ -141,7 +155,8 @@ import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
 import { wrongBookApi, type Overview, type WrongItem, type WrongItemDetail } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
 import { useAuthStore } from '@/stores/auth'
-import { DIFFICULTIES, POWER_NAMES, ROAD_STEPS, SUBJECTS, powerColor } from './constants'
+import { POWER_ICONS, POWER_NAMES, ROAD_STEPS, SUBJECTS, powerColor } from './constants'
+import DifficultyBadge from '@/components/wrong-book/DifficultyBadge.vue'
 import './wrongBook.css'
 
 const router = useRouter()
@@ -157,10 +172,19 @@ const total = ref(0)
 const loading = ref(false)
 const query = reactive({ status: 'pending', subject_code: '', source: 'all', keyword: '', page: 1, size: 12 })
 
+/** 题干最多显示两行，超出省略；只有真的被省略了，悬停才弹出 tooltip 显示全文 */
+const clamped = reactive<Record<string, boolean>>({})
+function checkClamp(e: MouseEvent, id: string) {
+  const el = e.currentTarget as HTMLElement
+  clamped[id] = el.scrollHeight > el.clientHeight + 1
+}
+
 const drawer = ref(false)
 const detail = ref<WrongItemDetail | null>(null)
 const noteDraft = ref('')
 const savingNote = ref(false)
+const causeDraft = ref<string | null>(null)
+const savingCause = ref(false)
 
 const who = computed(() => acting.current?.nickname || authStore.user?.username || '同学')
 const greeting = computed(() => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好' })
@@ -175,14 +199,14 @@ function barH(n: number) {
   return `${n ? 20 + Math.round(56 * (n / max)) : 8}px`
 }
 
-/** 复习状态标签：已逾期（橙）/ 今天复习（琥珀）/ N 天后复习（蓝）/ 已掌握（绿） */
+/** 复习状态标签：已逾期（橙）/ 今天复习（琥珀）/ 明天 · N 天后复习（天蓝）/ 已掌握（绿） */
 function reviewState(it: Pick<WrongItem, 'status' | 'overdue_days' | 'next_review_at'>) {
   if (it.status === 'mastered') return { text: '已掌握', color: 'var(--green)' }
   if (!it.next_review_at) return { text: '复习已完成', color: 'var(--green)' }
   if (it.overdue_days > 0) return { text: `已逾期 ${it.overdue_days} 天`, color: 'var(--red)' }
   const days = dayjs(it.next_review_at).startOf('day').diff(dayjs().startOf('day'), 'day')
   if (days <= 0) return { text: '今天复习', color: 'var(--amber)' }
-  return { text: days === 1 ? '明天复习' : `${days} 天后复习`, color: 'var(--indigo)' }
+  return { text: days === 1 ? '明天复习' : `${days} 天后复习`, color: 'var(--sky)' }   // 天蓝：比主色薰衣草蓝更醒目，又和逾期（橙）、今天（琥珀）、已掌握（绿）分得开
 }
 const masteryColor = (p: number) => (p >= 0.8 ? 'var(--green)' : p >= 0.4 ? 'var(--teal)' : 'var(--amber)')
 const formatTime = (t: string) => dayjs(t).format('MM-DD HH:mm')
@@ -206,8 +230,22 @@ async function reloadAll() {
 async function openDetail(id: string) {
   detail.value = await wrongBookApi.itemDetail(id, acting.studentParam)
   noteDraft.value = detail.value.note || ''
+  causeDraft.value = detail.value.error_cause?.code ?? null
   drawer.value = true
 }
+/** 学生改错因：保存后刷新详情和列表卡片（色带、五力标签、「错因」行都会跟着变），改过的 AI 不再覆盖 */
+async function saveCause(code: string | null) {
+  if (!detail.value) return
+  savingCause.value = true
+  try {
+    await wrongBookApi.saveCause(detail.value.id, code || null, acting.studentParam)
+    detail.value = await wrongBookApi.itemDetail(detail.value.id, acting.studentParam)
+    causeDraft.value = detail.value.error_cause?.code ?? null
+    await load()
+    ElMessage.success('错因已更新')
+  } catch { causeDraft.value = detail.value?.error_cause?.code ?? null } finally { savingCause.value = false }
+}
+
 async function saveNote() {
   if (!detail.value) return
   savingNote.value = true
@@ -249,15 +287,20 @@ html[data-theme='light'] .step__bar { color: #fff; background: linear-gradient(1
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
 
 /* 卡片 */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; min-height: 60px; }
+/* 卡片网格：高度由内容决定，不能被压缩（没有 min-height，页面 flex-shrink: 0 见 wb-stack） */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); grid-auto-rows: 1fr; align-content: start; gap: 10px; }   /* 1fr：所有行等高，每张卡片高度统一 */
+.cards > .q { min-height: min-content; }
 .cards > .el-empty { grid-column: 1 / -1; }
-.q { position: relative; padding: 14px 15px 15px 18px; cursor: pointer; overflow: hidden; transition: border-color 0.15s; }
+/* 卡片纵向 flex：上半（标签 / 题干 / 知识点）按内容排，下半（掌握度进度条 + 第几轮 / 错因）固定在卡片底部，
+   同一行的卡片题干长短不同时，进度条和「第 N 轮」仍然上下对齐 */
+.q { position: relative; display: flex; flex-direction: column; padding: 14px 15px 15px 18px; cursor: pointer; overflow: hidden; transition: border-color 0.15s; }
 .q:hover { border-color: color-mix(in srgb, var(--c) 40%, var(--border-hover)) !important; }
 .q--star { background-image: linear-gradient(160deg, color-mix(in srgb, var(--amber) 9%, transparent), transparent 55%); }
 .q__top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.q__stem { margin: 9px 0; font-size: 14px; line-height: 1.65; color: var(--text-1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+/* 题干最多占两行（按实际行数显示，不硬撑空白），超出省略；全文在悬停 tooltip 里看。卡片等高由网格 1fr 保证 */
+.q__stem { margin: 9px 0; max-height: 46.2px; font-size: 14px; line-height: 1.65; color: var(--text-1); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .q__kps { display: flex; gap: 6px; flex-wrap: wrap; }
-.q__m { display: flex; align-items: center; gap: 10px; margin-top: 11px; font-size: 12px; color: var(--text-2); }
+.q__m { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 11px; font-size: 12px; color: var(--text-2); }
 .q__foot { display: flex; align-items: center; margin-top: 9px; font-size: 12px; color: var(--text-3); }
 .q__note { margin-top: 9px; padding: 5px 9px; border-radius: 4px; font-size: 12.5px; color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
 .pager { justify-content: center; }
@@ -269,6 +312,7 @@ html[data-theme='light'] .step__bar { color: #fff; background: linear-gradient(1
 .dt__pct { font-size: 28px; font-weight: 700; }
 .dt h4 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-3); }
 .dt__txt { font-size: 14px; line-height: 1.75; color: var(--text-1); white-space: pre-wrap; }
+.dt__why { margin-top: 8px; font-size: 12.5px; line-height: 1.6; }
 .dt__log { display: flex; align-items: center; gap: 14px; padding: 5px 0; font-size: 12.5px; }
 
 @media (max-width: 860px) { .road__grid { gap: 4px; } }

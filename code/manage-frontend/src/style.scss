@@ -167,6 +167,9 @@ $t-slow:   350ms;
   --teal:         #{$teal};
   --teal-dim:     #{$teal-dim};
   --teal-border:  #{$teal-border};
+  --sky:          #{$sky};          // 天蓝（亮色 #0EA5E9）；推演力专用天蓝，也用于「明天复习」等需要鲜亮蓝色的状态
+  --sky-dim:      #{$sky-dim};
+  --sky-border:   #{$sky-border};
 
   // 五力颜色
   --power-insight:   #{$power-insight};
@@ -305,6 +308,9 @@ $t-slow:   350ms;
   --teal:         #2DD4BF;
   --teal-dim:     rgba(45, 212, 191, 0.12);
   --teal-border:  rgba(45, 212, 191, 0.25);
+  --sky:          #38BDF8;          // 天蓝（暗色版，与暗色推演力同色）
+  --sky-dim:      rgba(56, 189, 248, 0.12);
+  --sky-border:   rgba(56, 189, 248, 0.25);
 
   // 五力颜色（深色版）
   --power-insight:   #2DD4BF;
