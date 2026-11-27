@@ -16,12 +16,12 @@ from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_student
 from app.models.student import (
-    FivePowerProfile, FivePowerTrainingProfile, Student, WrongAnswerRecord,
+    FivePowerProfile, FivePowerTrainingProfile, Student,
 )
 from app.models.training import TrainingAnswerRecord, TrainingDimensionConfig, TrainingSession, TrainingInterrupt
 from app.models.question import Question
 from app.models.knowledge import Chapter, Grade, KnowledgePoint, Semester, Subject
-from app.services import wrong_book, wrong_book_config, wrong_cause, wrong_mastery, wrong_scope
+from app.services import wrong_cause, wrong_scope, wrong_training
 from app.services.question_picker import pick_questions
 from app.services.question_pool import kp_overlap, pool_filters
 from app.services.training_analysis import generate_analysis
@@ -432,38 +432,8 @@ async def submit_answer(
     )
     db.add(record)
 
-    # 错题本：同一学生同一道题只有一条记录（合并去重）。
-    # 答错：新建（掌握概率 0.3）或概率下降并回到待攻克；答对已在错题本里的题：概率上升，达到阈值才算已攻克。
-    # 状态由掌握概率推出，规则见 services/wrong_mastery.py；没有记录且答对不用建
-    wrong = (await db.execute(
-        select(WrongAnswerRecord).where(
-            WrongAnswerRecord.student_id == student.id,
-            WrongAnswerRecord.question_id == body.question_id,
-        )
-    )).scalar_one_or_none()
-    if wrong is not None or not is_correct:
-        now = datetime.now(UTC)
-        wb = await wrong_book_config.load(db)         # 后台「错题本」配置：已攻克阈值、复习间隔
-        if wrong is None:
-            wrong = WrongAnswerRecord(
-                id=str(uuid.uuid4()),
-                student_id=student.id,
-                question_id=body.question_id,
-                source_module="training",
-                source_session_id=body.session_id,
-                student_answer=body.student_answer,
-                review_status=wrong_book.PENDING,
-                created_at=now,
-            )
-            wrong_mastery.write_state(wrong, wrong_mastery.new_record(now, wb["threshold"], wb["intervals"]), now)
-            db.add(wrong)
-        else:
-            state = wrong_mastery.apply_result(wrong_mastery.state_from_row(wrong), "correct" if is_correct else "wrong", now,
-                                               threshold=wb["threshold"], intervals=wb["intervals"])
-            wrong_mastery.write_state(wrong, state, now)
-            if not is_correct:                        # 再次答错：更新为最近一次的作答
-                wrong.student_answer = body.student_answer
-                wrong.source_session_id = body.session_id
+    # 错题本：答错新建 / 下降，答对已在错题本里的题上升（规则见 services/wrong_training.py）
+    wrong = await wrong_training.apply_training_result(db, student.id, body.question_id, body.session_id, body.student_answer, is_correct)
 
     try:
         await db.commit()

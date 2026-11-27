@@ -12,7 +12,7 @@ from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_student_or_parent
 from app.models.student import Student
-from app.services import wrong_external, wrong_files, wrong_access, wrong_book_query, wrong_review
+from app.services import wrong_external, wrong_files, wrong_access, wrong_book_query, wrong_practice, wrong_review
 
 router = APIRouter()
 IMAGE_READ_LIMIT = wrong_external.IMAGE_MAX + 1
@@ -118,6 +118,36 @@ class SelfJudgeReq(BaseModel):
 async def review_self_judge(record_id: str, body: SelfJudgeReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     data = await wrong_review.self_judge(db, stu.id, record_id, body.result)
+    await db.commit()
+    return ok_response(data)
+
+
+# ── 举一反三 ──
+@router.post("/items/{record_id}/similar", summary="举一反三：按这道错题的知识点出一组同类新题")
+async def similar_start(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_practice.start(db, stu.id, record_id)
+    await db.commit()
+    return ok_response(data)
+
+
+class PracticeAnswerReq(ReviewSubmitReq):
+    index: int                     # 这组里的第几道（从 0 开始）
+    time_spent_sec: int = 0
+
+
+@router.post("/items/{record_id}/similar/{session_id}/answer", summary="举一反三：提交一道题的作答，判分并回写原错题掌握度")
+async def similar_answer(record_id: str, session_id: str, body: PracticeAnswerReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_practice.answer(db, stu.id, record_id, session_id, body.index, body.student_answer, body.student_answers, body.final_answer, body.time_spent_sec)
+    await db.commit()
+    return ok_response(data)
+
+
+@router.post("/items/{record_id}/similar/{session_id}/complete", summary="举一反三：结束这组练习")
+async def similar_complete(record_id: str, session_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_practice.complete(db, stu.id, record_id, session_id)
     await db.commit()
     return ok_response(data)
 
