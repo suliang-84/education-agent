@@ -284,7 +284,10 @@ html[data-theme="dark"] .drawer { background: #12162b; }
 .ai-title { display: inline-flex; align-items: center; font-weight: 700; color: var(--indigo); }
 .view-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .view-chips button { height: 24px; padding: 0 10px; border-radius: 9999px; font-size: 12px; color: var(--c); background: color-mix(in srgb, var(--c) 10%, transparent); border: 1.5px solid color-mix(in srgb, var(--c) 28%, transparent); }
-.view-chips button.on { background: color-mix(in srgb, var(--c) 24%, transparent); border-color: var(--c); font-weight: 700; }
+/* 选中：实心五力色底 + 深色字 + 外圈 + 对勾 */
+.view-chips button.on { color: #0b0d18; background: var(--c); border-color: var(--c); font-weight: 700; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 28%, transparent); }
+.view-chips button.on::before { content: "✓ "; }
+html[data-theme="light"] .view-chips button.on { color: #fff; }
 .steps { list-style: none; position: relative; margin-top: 12px; }
 .steps li { position: relative; display: flex; gap: 12px; padding-bottom: 12px; }
 .steps li::before { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 1px; background: var(--indigo-border); }
