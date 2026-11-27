@@ -1,12 +1,12 @@
 <template>
-  <div class="ai surface">
+  <div class="ai surface" v-loading="regenerating" :element-loading-text="loadingText">
     <span class="ai__bar" />
     <div class="ai__head">
       <span class="ai__title"><SvgIcon name="sparkle" :size="15" />AI 解答</span>
       <span v-if="solution?.power_view" class="ai__view">按「{{ POWER_NAMES[solution.power_view] }}」的思路讲</span>
       <div v-if="canRegenerate" class="ai__chips">
-        <button v-for="(name, key) in POWER_NAMES" :key="key" type="button" class="ai__chip" :class="{ on: solution?.power_view === key }"
-                :style="{ '--c': POWER_COLORS[key] }" :disabled="regenerating" @click="emit('regenerate', key)">{{ name }}</button>
+        <button v-for="(name, key) in POWER_NAMES" :key="key" type="button" class="ai__chip" :class="{ on: isOn(key) }"
+                :style="{ '--c': POWER_COLORS[key] }" :disabled="regenerating" @click="pick(key)">{{ name }}</button>
       </div>
     </div>
 
@@ -20,22 +20,32 @@
     </template>
     <div v-else class="ai__empty">
       <span>解答暂时没有生成出来。</span>
-      <el-button v-if="canRegenerate" size="small" type="primary" :loading="regenerating" @click="emit('regenerate', null)">重新生成</el-button>
+      <el-button v-if="canRegenerate" size="small" type="primary" :loading="regenerating" @click="target = null; emit('regenerate', null)">重新生成</el-button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import type { AiSolution } from '@/api/wrongBook'
 import { POWER_COLORS, POWER_NAMES } from '@/views/wrong-book/constants'
 import '@/views/wrong-book/wrongBook.css'
 
-defineProps<{ solution: AiSolution | null; canRegenerate?: boolean; regenerating?: boolean }>()
+const props = defineProps<{ solution: AiSolution | null; canRegenerate?: boolean; regenerating?: boolean }>()
 const emit = defineEmits<{ (e: 'regenerate', power: string | null): void }>()
+
+// 点了某一力后，在新解答返回前就让它先显示为选中，并在卡片上盖一层 loading（文字写明正在按哪一力讲）
+const target = ref<string | null>(null)
+const isOn = (key: string) => (props.regenerating && target.value ? target.value === key : props.solution?.power_view === key)
+const loadingText = computed(() => (target.value ? `正在按「${POWER_NAMES[target.value]}」的思路重新讲解…` : '正在生成 AI 解答…'))
+function pick(key: string) {
+  target.value = key
+  emit('regenerate', key)
+}
 </script>
 
 <style scoped>
-.ai { position: relative; padding: 14px 15px 15px 18px; border: 1px solid var(--indigo-border) !important; }
+.ai { position: relative; padding: 14px 15px 15px 18px; min-height: 96px; border: 1px solid var(--indigo-border) !important; }
 .ai__bar { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--indigo); border-radius: 4px 0 0 4px; }
 .ai__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ai__title { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--indigo); }
@@ -43,7 +53,10 @@ const emit = defineEmits<{ (e: 'regenerate', power: string | null): void }>()
 .ai__chips { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .ai__chip { height: 24px; padding: 0 10px; border-radius: 9999px; font: inherit; font-size: 12px; cursor: pointer; color: var(--c);
   background: color-mix(in srgb, var(--c) 10%, transparent); border: 1.5px solid color-mix(in srgb, var(--c) 28%, transparent); }
-.ai__chip.on { background: color-mix(in srgb, var(--c) 24%, transparent); border-color: var(--c); font-weight: 700; }
+/* 选中：实心五力色底 + 深色字 + 外圈 + 对勾，一眼能看出当前是按哪一力在讲 */
+.ai__chip.on { color: #0b0d18; background: var(--c); border-color: var(--c); font-weight: 700; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 28%, transparent); }
+.ai__chip.on::before { content: '✓ '; }
+html[data-theme='light'] .ai__chip.on { color: #fff; }
 .ai__chip:disabled { opacity: 0.5; cursor: not-allowed; }
 .ai__answer { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--text-3); }
 .ai__answer b { font-size: 17px; color: var(--green); }

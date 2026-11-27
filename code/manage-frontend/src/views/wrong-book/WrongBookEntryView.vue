@@ -61,10 +61,11 @@
       <div v-if="list.length" class="surface wb-pad">
         <div class="wb-row">
           <WbTitle icon="wb_doc">我录入的题</WbTitle>
-          <span class="wb-muted wb-sp" style="font-size: 12px">进行中 / 待确认 / 失败</span>
+          <WbTabs v-model="listFilter" class="wb-sp" :options="FILTERS" />
         </div>
-        <div class="recent">
-          <div v-for="it in list" :key="it.id" class="recent__row" @click="open(it.id)">
+        <div v-if="!shownList.length" class="wb-muted recent__none">没有符合条件的题</div>
+        <div v-else class="recent">
+          <div v-for="it in shownList" :key="it.id" class="recent__row" @click="open(it.id)">
             <WbTag :color="STATUS_COLOR[it.status]" dot>
               <span v-if="it.status === 'parsing' || it.status === 'analyzing'" class="wb-spin" />{{ STATUS_TEXT[it.status] }}
             </WbTag>
@@ -88,6 +89,7 @@ import StudentPickerBar from '@/components/StudentPickerBar.vue'
 import WbTitle from '@/components/wrong-book/WbTitle.vue'
 import WbSeg from '@/components/wrong-book/WbSeg.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
+import WbTabs from '@/components/wrong-book/WbTabs.vue'
 import { wrongBookApi, type ExternalListItem, type Overview } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
 import { SOURCE_MAX, SOURCE_OPTIONS, SUBJECTS, STATUS_COLOR, STATUS_TEXT } from './constants'
@@ -102,6 +104,18 @@ const form = reactive({ subject_code: 'MATH', source_note: '', stem_text: '', st
 const submitting = ref(false)
 const overview = ref<Overview | null>(null)
 const list = ref<ExternalListItem[]>([])
+
+// 右侧列表过滤：全部 / 进行中（识别中 + 分析中）/ 待确认 / 失败
+type ListFilter = 'all' | 'busy' | 'to_confirm' | 'failed'
+const FILTERS: { label: string; value: ListFilter }[] = [
+  { label: '全部', value: 'all' }, { label: '进行中', value: 'busy' }, { label: '待确认', value: 'to_confirm' }, { label: '失败', value: 'failed' },
+]
+const listFilter = ref<ListFilter>('all')
+const shownList = computed(() => list.value.filter((i) => {
+  if (listFilter.value === 'all') return true
+  if (listFilter.value === 'busy') return i.status === 'parsing' || i.status === 'analyzing'
+  return i.status === listFilter.value
+}))
 let timer: ReturnType<typeof setInterval> | undefined
 
 const canSubmit = computed(() => !!acting.currentId && (mode.value === 'photo' ? files.value.length > 0 : form.stem_text.trim().length > 0))
@@ -216,6 +230,7 @@ onBeforeUnmount(() => timer && clearInterval(timer))
 
 /* 右：最近录入 */
 .recent { margin-top: 6px; }
+.recent__none { padding: 18px 0 6px; text-align: center; font-size: 13px; }
 .recent__row { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); cursor: pointer; }
 .recent__row:first-child { border-top: 0; }
 .recent__row:hover { background: color-mix(in srgb, var(--indigo) 5%, transparent); }
