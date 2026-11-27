@@ -1,22 +1,4 @@
-from app.services.wrong_book import build_tree, next_status
-
-
-def test_wrong_always_pending():
-    for cur in (None, "unreview", "aha_achieved"):
-        for dim in ("KNOWLEDGE_POINT", "ERROR_QUESTIONS", "RANDOM"):
-            assert next_status(cur, False, dim) == "unreview"
-
-
-def test_correct_in_error_training_masters_pending():
-    assert next_status("unreview", True, "ERROR_QUESTIONS") == "aha_achieved"
-    assert next_status("reviewing", True, "ERROR_QUESTIONS") == "aha_achieved"
-
-
-def test_correct_elsewhere_no_change():
-    assert next_status("unreview", True, "KNOWLEDGE_POINT") is None
-    assert next_status("unreview", True, "RANDOM") is None
-    assert next_status(None, True, "ERROR_QUESTIONS") is None
-    assert next_status("aha_achieved", True, "ERROR_QUESTIONS") is None
+from app.services.wrong_book import build_tree
 
 
 def test_tree_counts_dedup():

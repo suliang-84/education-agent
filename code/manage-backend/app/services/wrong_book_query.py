@@ -1,0 +1,179 @@
+"""错题本学习者端的数据库查询：账号 / 子女、概览、我的错题列表与详情、今日复习、提交复习结果。
+
+「待攻克 / 已攻克」以 review_status 为准（由掌握概率推出，见 wrong_mastery）；平台题只含后台已启用的题，外部题只含已确认入本的。
+"""
+from datetime import UTC, datetime
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import AppException
+from app.models.student import WrongAnswerRecord
+from app.services import wrong_book_config, wrong_files, wrong_mastery
+from app.services.wrong_power import POWER_LABELS
+
+# 记录 r + 平台题 q + 外部题 x + 学科 sb 的统一取法；平台题要求已发布且启用
+BASE_FROM = """
+FROM wrong_answer_records r
+LEFT JOIN questions q ON q.id = r.question_id
+LEFT JOIN wb_external_items x ON x.id = r.external_item_id
+LEFT JOIN subjects sb ON sb.id = COALESCE(q.subject_id, x.subject_id)
+LEFT JOIN wb_error_causes ec ON ec.code = r.error_cause
+WHERE r.student_id = :sid
+  AND (r.external_item_id IS NOT NULL OR (q.status = 'published' AND q.is_active))
+  AND (x.id IS NULL OR x.status = 'confirmed')
+"""
+DUE = "r.next_review_at IS NOT NULL AND r.next_review_at <= :now AND (r.paused_until IS NULL OR r.paused_until <= :now)"
+
+
+# 「掌握之路」：待攻克的错题按当前复习轮次（1~6）分布
+STAGE_COLS = ", ".join(f"count(*) FILTER (WHERE r.review_status <> 'aha_achieved' AND r.review_stage = {k}) AS stage_{k}" for k in range(1, 7))
+
+
+def power_tip(power: str | None) -> str | None:
+    return f"这题主要练「{POWER_LABELS[power]}」" if power in POWER_LABELS else None
+
+
+async def bound_children(db: AsyncSession, parent_id: int) -> list[dict]:
+    rows = (await db.execute(text("""
+        SELECT s.id, s.nickname, s.grade, s.semester FROM parent_student_bindings b JOIN students s ON s.id = b.student_id
+        WHERE b.parent_id = :p AND b.bind_status = 'active' AND b.deleted_at IS NULL AND s.deleted_at IS NULL AND s.is_active ORDER BY s.id"""), {"p": parent_id})).mappings().all()
+    return [{"student_id": r["id"], "nickname": r["nickname"], "grade": r["grade"], "semester": r["semester"]} for r in rows]
+
+
+async def _subject_filter(db: AsyncSession, subject_code: str | None) -> tuple[str, dict]:
+    if not subject_code:
+        return "", {}
+    return " AND sb.code = :sub", {"sub": subject_code}
+
+
+async def overview(db: AsyncSession, student_id: int, subject_code: str | None) -> dict:
+    cfg = await wrong_book_config.load(db)
+    sf, sp = await _subject_filter(db, subject_code)
+    now = datetime.now(UTC)
+    row = (await db.execute(text(f"""
+        SELECT count(*) FILTER (WHERE r.review_status <> 'aha_achieved') pending,
+               count(*) FILTER (WHERE r.review_status = 'aha_achieved') mastered,
+               count(*) FILTER (WHERE {DUE}) due_today,
+               coalesce(max(EXTRACT(DAY FROM :now - r.next_review_at)) FILTER (WHERE {DUE}), 0)::int overdue_max_days,
+               {STAGE_COLS}
+        {BASE_FROM}{sf}"""), {"sid": student_id, "now": now, **sp})).mappings().first()
+    pend = (await db.execute(text("SELECT count(*) FILTER (WHERE status IN ('parsing','analyzing')) parsing, count(*) FILTER (WHERE status = 'to_confirm') to_confirm, "
+                                  "count(*) FILTER (WHERE status = 'failed') failed FROM wb_external_items WHERE student_id = :s"), {"s": student_id})).mappings().first()
+    today = (await db.execute(text("SELECT count(*) FROM wb_external_items WHERE student_id = :s AND source_type = 'photo' AND (created_at AT TIME ZONE 'Asia/Shanghai')::date = (NOW() AT TIME ZONE 'Asia/Shanghai')::date"), {"s": student_id})).scalar_one()
+    return {"pending_count": row["pending"], "mastered_count": row["mastered"], "today_review_count": min(row["due_today"], cfg["daily_review_cap"]),
+            "overdue_max_days": row["overdue_max_days"], "stages": [row[f"stage_{k}"] for k in range(1, 7)], "parsing_count": pend["parsing"], "to_confirm_count": pend["to_confirm"], "failed_count": pend["failed"],
+            "mastery_threshold": cfg["threshold"], "external_enabled": cfg["external_enabled"], "daily_recognition_limit": cfg["daily_recognition_cap"],
+            "daily_recognition_left": max(0, cfg["daily_recognition_cap"] - today)}
+
+
+async def _kp_names(db: AsyncSession, ids: set[int]) -> dict[int, str]:
+    if not ids:
+        return {}
+    return {r[0]: r[1] for r in (await db.execute(text("SELECT id, name FROM knowledge_points WHERE id = ANY(:ids)"), {"ids": list(ids)})).all()}
+
+
+def _row(r: dict, names: dict[int, str], now: datetime) -> dict:
+    nxt = r["next_review_at"]
+    return {
+        "id": r["id"], "source_type": r["source_type"], "stem_preview": (r["stem"] or "")[:120], "subject": r["subject"],
+        "knowledge_points": [{"id": i, "name": names.get(i, "")} for i in (r["kps"] or []) if isinstance(i, int)],
+        "difficulty": r["difficulty"], "mastery_prob": float(r["mastery_prob"]), "status": "mastered" if r["review_status"] == wrong_mastery.MASTERED else "pending",
+        "review_stage": r["review_stage"], "next_review_at": nxt, "overdue_days": max(0, (now - nxt).days) if nxt and nxt <= now else 0,
+        "teacher_flag": r["teacher_flag"], "teacher_note": r["teacher_note"], "error_cause_name": r["cause_label"], "power": r["cause_power"], "power_tip": power_tip(r["cause_power"]),
+        "created_at": r["created_at"],
+    }
+
+
+SELECT_COLS = """SELECT r.id::text id, r.source_type, r.review_status, r.mastery_prob, r.review_stage, r.next_review_at, r.teacher_flag, r.teacher_note, r.created_at,
+       COALESCE(q.stem, x.stem_text) stem, COALESCE(q.knowledge_point_ids, x.knowledge_point_ids) kps, COALESCE(q.difficulty, x.difficulty) difficulty,
+       sb.name subject, ec.label cause_label, ec.power cause_power"""
+
+
+async def list_items(db: AsyncSession, student_id: int, subject_code: str | None, status: str, source: str, keyword: str | None, page: int, size: int) -> dict:
+    sf, sp = await _subject_filter(db, subject_code)
+    cond = sf
+    p: dict = {"sid": student_id, "now": datetime.now(UTC), **sp}
+    if status in ("pending", "mastered"):
+        cond += " AND r.review_status " + ("= 'aha_achieved'" if status == "mastered" else "<> 'aha_achieved'")
+    if source == "external":
+        cond += " AND r.external_item_id IS NOT NULL"
+    elif source == "training":
+        cond += " AND r.external_item_id IS NULL"
+    if keyword and keyword.strip():
+        cond += " AND COALESCE(q.stem, x.stem_text) ILIKE :kw"
+        p["kw"] = f"%{keyword.strip()}%"
+    total = (await db.execute(text(f"SELECT count(*) {BASE_FROM}{cond}"), p)).scalar_one()
+    rows = (await db.execute(text(f"""{SELECT_COLS} {BASE_FROM}{cond}
+        ORDER BY r.teacher_flag DESC, ({DUE}) DESC, r.created_at DESC LIMIT :size OFFSET :off"""), {**p, "size": size, "off": (page - 1) * size})).mappings().all()
+    names = await _kp_names(db, {i for r in rows for i in (r["kps"] or []) if isinstance(i, int)})
+    now = datetime.now(UTC)
+    return {"total": total, "page": page, "size": size, "items": [_row(dict(r), names, now) for r in rows]}
+
+
+def mastery_text(mastery: float, threshold: float, stage: int, status: str) -> str:
+    pct = round(mastery * 100)
+    if status == wrong_mastery.MASTERED:
+        return f"掌握概率 {pct}%，已经掌握啦，继续按计划复习巩固"
+    gap = threshold - mastery
+    more = 1 if gap <= 0.3 else 2 if gap <= 0.5 else 3
+    return f"掌握概率 {pct}%，再做对 {more} 次左右就能掌握"
+
+
+async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict:
+    cfg = await wrong_book_config.load(db)
+    r = (await db.execute(text(f"""{SELECT_COLS}, r.student_answer, r.correct_answer, r.note, r.question_id, r.external_item_id::text external_item_id,
+        x.image_path, x.ai_solution, x.student_note, x.source_note, q.answer q_answer
+        {BASE_FROM} AND r.id = CAST(:rid AS uuid)"""), {"sid": student_id, "rid": record_id})).mappings().first()
+    if not r:
+        raise AppException("错题不存在", 404)
+    names = await _kp_names(db, {i for i in (r["kps"] or []) if isinstance(i, int)})
+    now = datetime.now(UTC)
+    d = _row(dict(r), names, now)
+    logs = (await db.execute(text("SELECT method, result, mastery_after, created_at FROM wb_review_logs WHERE wrong_record_id = CAST(:rid AS uuid) ORDER BY created_at DESC LIMIT 20"), {"rid": record_id})).mappings().all()
+    d.update({"stem": r["stem"], "image": wrong_files.url(r["image_path"]), "student_answer": r["student_answer"], "correct_answer": r["correct_answer"], "note": r["note"],
+              "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": r["ai_solution"],
+              "mastery_text": mastery_text(d["mastery_prob"], cfg["threshold"], r["review_stage"], r["review_status"]),
+              "review_logs": [{**dict(l), "mastery_after": float(l["mastery_after"])} for l in logs]})
+    return d
+
+
+async def update_note(db: AsyncSession, student_id: int, record_id: str, note: str | None) -> None:
+    note = (note or "").strip() or None
+    if note and len(note) > 500:
+        raise AppException("笔记不能超过 500 字")
+    res = await db.execute(text("UPDATE wrong_answer_records SET note = :n WHERE id = CAST(:rid AS uuid) AND student_id = :s"), {"n": note, "rid": record_id, "s": student_id})
+    if res.rowcount == 0:
+        raise AppException("错题不存在", 404)
+
+
+async def review_today(db: AsyncSession, student_id: int, subject_code: str | None) -> dict:
+    cfg = await wrong_book_config.load(db)
+    sf, sp = await _subject_filter(db, subject_code)
+    p = {"sid": student_id, "now": datetime.now(UTC), **sp}
+    total = (await db.execute(text(f"SELECT count(*) {BASE_FROM} AND {DUE}{sf}"), p)).scalar_one()
+    rows = (await db.execute(text(f"""{SELECT_COLS}, r.correct_answer, x.image_path, x.ai_solution
+        {BASE_FROM} AND {DUE}{sf} ORDER BY r.next_review_at ASC, r.mastery_prob ASC LIMIT :cap"""), {**p, "cap": cfg["daily_review_cap"]})).mappings().all()
+    names = await _kp_names(db, {i for r in rows for i in (r["kps"] or []) if isinstance(i, int)})
+    now = datetime.now(UTC)
+    items = [{**_row(dict(r), names, now), "stem": r["stem"], "image": wrong_files.url(r["image_path"]), "correct_answer": r["correct_answer"], "ai_solution": r["ai_solution"]} for r in rows]
+    return {"total": min(total, cfg["daily_review_cap"]), "items": items}
+
+
+async def submit_review(db: AsyncSession, student_id: int, record_id: str, result: str) -> dict:
+    if result not in ("correct", "wrong", "unknown"):
+        raise AppException("结果只能是 correct / wrong / unknown")
+    rec = (await db.execute(select(WrongAnswerRecord).where(WrongAnswerRecord.id == record_id, WrongAnswerRecord.student_id == student_id).with_for_update())).scalar_one_or_none()
+    if not rec:
+        raise AppException("错题不存在", 404)
+    cfg = await wrong_book_config.load(db)
+    now = datetime.now(UTC)
+    before = wrong_mastery.state_from_row(rec)
+    after = wrong_mastery.apply_result(before, result, now, threshold=cfg["threshold"], intervals=cfg["intervals"])
+    wrong_mastery.write_state(rec, after, now)
+    await db.execute(text("""INSERT INTO wb_review_logs (student_id, wrong_record_id, method, result, stage_before, stage_after, mastery_before, mastery_after)
+        VALUES (:s, CAST(:r AS uuid), 'review', :res, :sb, :sa, :mb, :ma)"""),
+                     {"s": student_id, "r": record_id, "res": result, "sb": before.stage, "sa": after.stage, "mb": round(before.mastery, 3), "ma": round(after.mastery, 3)})
+    return {"mastery_before": round(before.mastery, 3), "mastery_after": round(after.mastery, 3), "stage_before": before.stage, "stage_after": after.stage,
+            "status": "mastered" if after.status == wrong_mastery.MASTERED else "pending", "next_review_at": after.next_review_at,
+            "mastery_text": mastery_text(after.mastery, cfg["threshold"], after.stage, after.status)}

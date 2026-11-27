@@ -41,13 +41,38 @@ async def _warning_scan_loop():
         await asyncio.sleep(WARNING_SCAN_INTERVAL_SEC)
 
 
+WRONG_CLEANUP_DELAY_SEC = 120
+WRONG_CLEANUP_INTERVAL_SEC = 6 * 3600   # 每 6 小时清一次未确认 / 已放弃的外部错题（含原图）
+
+
+async def _wrong_cleanup_loop():
+    """定时清理错题录入里没人确认的半成品和它们的原图；出错只记日志，不影响服务"""
+    from loguru import logger
+
+    from app.core.database import AsyncSessionLocal
+    from app.services import wrong_cleanup
+
+    await asyncio.sleep(WRONG_CLEANUP_DELAY_SEC)
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await wrong_cleanup.purge_stale(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception:   # noqa: BLE001
+            logger.exception("错题自动清理失败")
+        await asyncio.sleep(WRONG_CLEANUP_INTERVAL_SEC)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logger()
     await get_redis()  # 预热连接
     scan_task = asyncio.create_task(_warning_scan_loop())
+    cleanup_task = asyncio.create_task(_wrong_cleanup_loop())
     yield
     scan_task.cancel()
+    cleanup_task.cancel()
     await close_redis()
 
 
@@ -101,14 +126,28 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 # 注册路由
 from app.api.v1.admin import router as admin_router  # noqa: E402
 from app.api.v1.miniapp import router as miniapp_router  # noqa: E402
+from app.api.v1.wrong_book import router as wrong_book_router  # noqa: E402
+from app.api.v1.files import router as files_router  # noqa: E402
+from app.api.v1.web_auth import router as web_auth_router  # noqa: E402
 
 # 用户上传的文件（AI 助教图片提问）：文件名是随机 UUID，不可枚举；目录已被 .gitignore 忽略
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
 (UPLOAD_DIR / "assistant").mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/uploads/wrong_book/{rest:path}", include_in_schema=False)
+async def _block_wrong_book_public(rest: str):
+    """错题原图不再公开：早期放在 uploads 下的旧文件也不能直接访问，必须走签名链接"""
+    return JSONResponse(status_code=404, content={"code": 404, "msg": "Not Found", "data": None})
+
+
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 app.include_router(admin_router, prefix="/api/v1/admin")
 app.include_router(miniapp_router, prefix="/api/v1")
+app.include_router(wrong_book_router, prefix="/api/v1/wrong-book", tags=["错题本（学生/家长）"])
+app.include_router(web_auth_router, prefix="/api/v1/web-auth")
+app.include_router(files_router, prefix="/api/v1/files")
 
 
 @app.get("/health", tags=["健康检查"])

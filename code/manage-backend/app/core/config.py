@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     LLM_BASE_URL: str = "https://api.deepseek.com/v1"
     LLM_MODEL: str = "deepseek-flash"
     LLM_MAX_TOKENS: int = 8192
+    # 识别图片用的模型（需支持视觉，如 qwen-vl / gpt-4o / claude 等 OpenAI 兼容接口）；留空则沿用上面的 LLM_*。
+    # 当前默认模型不支持图片，错题本「拍照录入」需要配置这三项；文字录入不受影响
+    LLM_VISION_API_KEY: str = ""
+    LLM_VISION_BASE_URL: str = ""
+    LLM_VISION_MODEL: str = ""
 
 
 _settings: Settings | None = None

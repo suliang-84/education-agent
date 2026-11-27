@@ -90,3 +90,25 @@ async def get_current_student(
     if not student or not student.is_active or student.deleted_at:
         raise AppException("账号不存在或已停用", 401)
     return student
+
+
+async def get_current_student_or_parent(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> tuple[Student, str]:
+    """学生 / 家长身份验证（登录后台使用错题本），返回 (账号, 角色)。只认角色为 STUDENT / PARENT 的令牌，管理员令牌和小程序令牌都进不来"""
+    try:
+        payload = decode_token(credentials.credentials)
+    except jwt.ExpiredSignatureError:
+        raise AppException("登录已过期，请重新登录", 401)
+    except jwt.PyJWTError:
+        raise AppException("登录无效，请重新登录", 401)
+    redis = await get_redis()
+    if await redis.get(f"blacklist:{payload.get('jti', '')}"):
+        raise AppException("登录已失效，请重新登录", 401)
+    if payload.get("role") not in ("STUDENT", "PARENT"):
+        raise AppException("权限不足", 403)
+    user = (await db.execute(select(Student).where(Student.id == int(payload["sub"])))).scalar_one_or_none()
+    if not user or not user.is_active or user.deleted_at:
+        raise AppException("账号不存在或已停用", 401)
+    return user, payload["role"]

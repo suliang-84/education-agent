@@ -65,15 +65,19 @@ async def chat(system_prompt: str, user_content: str) -> str:
     return content
 
 
-async def chat_messages(messages: list[dict], max_tokens: int | None = None, temperature: float | None = None) -> dict:
+async def chat_messages(messages: list[dict], max_tokens: int | None = None, temperature: float | None = None, vision: bool = False) -> dict:
     """多轮对话：messages 为 OpenAI 格式（system / user / assistant）。
     返回 {"text": 回复文本, "usage": {"prompt_tokens", "completion_tokens", "total_tokens"}, "model": 模型名}"""
     settings = get_settings()
-    if not settings.LLM_API_KEY:
+    # vision=True：消息里带图片，优先用 LLM_VISION_*（没配就沿用 LLM_*）
+    key = (vision and settings.LLM_VISION_API_KEY) or settings.LLM_API_KEY
+    base = (vision and settings.LLM_VISION_BASE_URL) or settings.LLM_BASE_URL
+    model = (vision and settings.LLM_VISION_MODEL) or settings.LLM_MODEL
+    if not key:
         raise RuntimeError("LLM_API_KEY 未配置")
 
     payload: dict = {
-        "model": settings.LLM_MODEL,
+        "model": model,
         "max_tokens": max_tokens or settings.LLM_MAX_TOKENS,
         "messages": messages,
     }
@@ -81,8 +85,8 @@ async def chat_messages(messages: list[dict], max_tokens: int | None = None, tem
         payload["temperature"] = temperature
 
     resp = await _post(
-        f"{settings.LLM_BASE_URL}/chat/completions",
-        {"Authorization": f"Bearer {settings.LLM_API_KEY}", "Content-Type": "application/json"},
+        f"{base}/chat/completions",
+        {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         payload,
     )
     data = resp.json()
@@ -98,7 +102,7 @@ async def chat_messages(messages: list[dict], max_tokens: int | None = None, tem
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
         },
-        "model": settings.LLM_MODEL,
+        "model": model,
     }
 
 

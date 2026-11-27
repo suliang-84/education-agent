@@ -172,7 +172,8 @@ class WrongAnswerRecord(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
     student_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    question_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    question_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)      # 外部错题为空，改由 external_item_id 指向
+    external_item_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
     source_module: Mapped[str] = mapped_column(String(20), nullable=False)
     source_session_id: Mapped[str] = mapped_column(String(64), nullable=False)
     student_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -182,6 +183,88 @@ class WrongAnswerRecord(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     aha_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # 错题本（07 §17 / 10 §6）：掌握概率 + 间隔复习；review_status 由掌握概率推出（≥ 阈值为 aha_achieved）
+    source_type: Mapped[str] = mapped_column(String(20), nullable=False, default="training", server_default="training")
+    mastery_prob: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False, default=Decimal("0.3"), server_default="0.3")
+    correct_streak: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    review_stage: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1, server_default="1")
+    next_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 后台（§17）：老师批注 / 重点 / 暂停复习 / 错因
+    teacher_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    teacher_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_cause: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class WbExternalItem(Base):
+    """外部录入的错题（拍照 / 手输），识别并经人工确认后才进入错题本"""
+
+    __tablename__ = "wb_external_items"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    student_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    subject_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    grade_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(20), nullable=False, default="photo")
+    source_note: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    stem_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    student_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    question_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    difficulty: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    knowledge_point_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    unmapped_kps: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    solution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_cause: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    primary_power: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(3, 2), nullable=True)
+    needs_attention: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="parsing")
+    fail_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)            # 录入者的 students.id（学生本人或家长）
+    created_by_role: Mapped[str] = mapped_column(String(10), nullable=False, default="STUDENT")
+    student_note: Mapped[str | None] = mapped_column(String(200), nullable=True)         # 「我卡在哪一步」
+    ai_solution: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    promoted_question_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class WbRecognitionTask(Base):
+    """识别任务：异步调用大模型识别一道外部错题"""
+
+    __tablename__ = "wb_recognition_tasks"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    item_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    stage: Mapped[str] = mapped_column(String(20), nullable=False, default="recognize")
+    fail_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WrongErrorCause(Base):
+    """错因字典：错因 → 五力（power 为空 = 非能力失分）"""
+
+    __tablename__ = "wb_error_causes"
+
+    code: Mapped[str] = mapped_column(String(30), primary_key=True)
+    label: Mapped[str] = mapped_column(String(30), nullable=False)
+    power: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sort_order: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
 
 
 class StudentKpStat(Base, TimestampMixin):

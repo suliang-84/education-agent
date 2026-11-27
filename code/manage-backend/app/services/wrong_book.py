@@ -1,11 +1,10 @@
-"""错题集（待攻克 / 已攻克）：状态规则与「待攻克 / 已攻克 → 单元 → 知识点」统计树
+"""错题集（待攻克 / 已攻克）：状态常量与「待攻克 / 已攻克 → 单元 → 知识点」统计树
 
 状态：review_status = 'unreview' 为待攻克（历史遗留的 reviewing / pending_consolidation 视同待攻克），
       'aha_achieved' 为已攻克。同一学生同一道题只有一条记录（合并去重）。
-
-归类规则：
-- 任何训练里答错 → 待攻克（已攻克的退回待攻克；没有记录则新建）
-- 只有在错题集训练（ERROR_QUESTIONS）里答对一道待攻克的题 → 已攻克；其它训练里答对不改变状态
+状态由掌握概率推出（概率 ≥ 阈值即已攻克），规则见 services/wrong_mastery.py：
+- 任何训练里答错 → 概率下降、回到待攻克（没有记录则新建）；
+- 任何训练里答对待攻克的题 → 概率上升，达到阈值才算已攻克（不再是「错题集里答对一次即攻克」）。
 """
 from typing import Iterable
 
@@ -13,15 +12,6 @@ PENDING = "unreview"
 MASTERED = "aha_achieved"
 PENDING_STATUSES = ("unreview", "reviewing", "pending_consolidation")
 MASTERED_STATUSES = (MASTERED,)
-
-
-def next_status(current: str | None, is_correct: bool, dimension: str | None) -> str | None:
-    """答题后错题记录应变成的状态；返回 None 表示不需要改动。current 为 None 表示还没有记录"""
-    if not is_correct:
-        return PENDING
-    if dimension == "ERROR_QUESTIONS" and current in PENDING_STATUSES:
-        return MASTERED
-    return None
 
 
 def build_tree(

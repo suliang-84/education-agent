@@ -80,3 +80,20 @@ def create_student_refresh_token(student_id: int) -> str:
         "iss": "mesh-auth-service",
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def create_student_parent_token(user_id: int, role: str) -> str:
+    """学生 / 家长登录后台的令牌：role 为 STUDENT / PARENT，8 小时有效，无 refresh_token。
+    管理端接口只认 SUPER_ADMIN / ADMIN，所以这个令牌进不了管理端。"""
+    import uuid
+
+    now = datetime.now(UTC)
+    payload = {
+        "jti": str(uuid.uuid4()),
+        "sub": str(user_id),
+        "role": role,
+        "iat": now,
+        "exp": now + timedelta(hours=8),
+        "iss": "mesh-auth-service",
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
