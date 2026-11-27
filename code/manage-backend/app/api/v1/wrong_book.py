@@ -12,7 +12,7 @@ from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_student_or_parent
 from app.models.student import Student
-from app.services import wrong_external, wrong_files, wrong_access, wrong_book_query, wrong_practice, wrong_review
+from app.services import wrong_external, wrong_files, wrong_access, wrong_actions, wrong_book_query, wrong_practice, wrong_review
 
 router = APIRouter()
 IMAGE_READ_LIMIT = wrong_external.IMAGE_MAX + 1
@@ -67,6 +67,22 @@ async def patch_item(record_id: str, body: ItemPatchReq, student_id: int | None 
         await wrong_book_query.set_cause(db, stu.id, record_id, body.error_cause)
     await db.commit()
     return ok_response(None)
+
+
+@router.post("/items/{record_id}/remove", summary="移出错题本（仅外部录入的题，软删除）")
+async def remove_item(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    await wrong_actions.remove_item(db, stu.id, record_id)
+    await db.commit()
+    return ok_response(None)
+
+
+@router.post("/items/{record_id}/mastered", summary="手动标记已掌握（不覆盖系统算出的掌握概率）")
+async def mark_mastered(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_actions.mark_mastered(db, stu.id, record_id)
+    await db.commit()
+    return ok_response(data)
 
 
 # ── 今日复习 ──
