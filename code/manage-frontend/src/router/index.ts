@@ -1,5 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { TOKEN_KEY } from '@/utils/constants'
+import { TOKEN_KEY, USER_KEY } from '@/utils/constants'
+
+function isStudentOrParent(): boolean {
+  try {
+    const role = JSON.parse(localStorage.getItem(USER_KEY) || 'null')?.role
+    return role === 'STUDENT' || role === 'PARENT'
+  } catch {
+    return false
+  }
+}
 
 const router = createRouter({
   history: createWebHistory(),
@@ -13,8 +22,33 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/layouts/AdminLayout.vue'),
-      redirect: '/questions/entry',
+      redirect: () => (isStudentOrParent() ? '/wrong-book/mine' : '/questions/entry'),
       children: [
+        // ── 错题本：学生 / 家长使用的页面（meta.forStudentParent 标记，按角色限制访问）：录入错题、我的错题本、今日复习 ──
+        {
+          path: 'wrong-book/entry',
+          name: 'WrongBookEntry',
+          component: () => import('@/views/wrong-book/WrongBookEntryView.vue'),
+          meta: { title: '录入错题', forStudentParent: true },
+        },
+        {
+          path: 'wrong-book/entry/:id',
+          name: 'WrongBookEntryResult',
+          component: () => import('@/views/wrong-book/WrongBookEntryResultView.vue'),
+          meta: { title: '分析结果', forStudentParent: true },
+        },
+        {
+          path: 'wrong-book/mine',
+          name: 'WrongBookMine',
+          component: () => import('@/views/wrong-book/WrongBookMineView.vue'),
+          meta: { title: '我的错题本', forStudentParent: true },
+        },
+        {
+          path: 'wrong-book/review',
+          name: 'WrongBookReview',
+          component: () => import('@/views/wrong-book/WrongBookReviewView.vue'),
+          meta: { title: '今日复习', forStudentParent: true },
+        },
         {
           path: 'dashboard',
           name: 'Dashboard',
@@ -142,6 +176,12 @@ const router = createRouter({
           meta: { title: 'AI助教提示词摘要' },
         },
         {
+          path: 'wrong-book/monitor',
+          name: 'WrongBookMonitor',
+          component: () => import('@/views/wrong-book/WrongBookMonitorView.vue'),
+          meta: { title: '错题识别监控' },
+        },
+        {
           path: 'audit-logs',
           name: 'AuditLogs',
           component: () => import('@/views/audit-logs/AuditLogView.vue'),
@@ -155,11 +195,17 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const token = localStorage.getItem(TOKEN_KEY)
+  const studentOrParent = isStudentOrParent()
   if (!to.meta.public && !token) {
     return { name: 'Login' }
   }
-  if (to.name === 'Login' && token) {
-    return { path: '/' }
+  if (token && to.name === 'Login') {
+    return { path: studentOrParent ? '/wrong-book/mine' : '/' }
+  }
+  // 学生 / 家长只能进标了 forStudentParent 的页面（错题本）；管理员不进这些页面
+  if (token && !to.meta.public) {
+    if (studentOrParent && !to.meta.forStudentParent) return { path: '/wrong-book/mine' }
+    if (!studentOrParent && to.meta.forStudentParent) return { path: '/' }
   }
 })
 

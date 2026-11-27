@@ -23,7 +23,36 @@
           <p class="brand-sys-name">MESH · 后台管理系统</p>
           <div class="brand-headline">智能教学数据尽在掌握</div>
 
-          <form class="form-body" @submit.prevent="handleLogin">
+          <div class="mode-tabs" role="tablist">
+            <button type="button" role="tab" class="mode-tab" :class="{ active: mode === 'password' }" @click="mode = 'password'">账号密码登录</button>
+            <button type="button" role="tab" class="mode-tab" :class="{ active: mode === 'sms' }" @click="mode = 'sms'">手机号登录</button>
+          </div>
+
+          <!-- 学生 / 家长：手机号 + 验证码 -->
+          <form v-if="mode === 'sms'" class="form-body" @submit.prevent="handleSmsLogin">
+            <div class="field">
+              <label class="field-label">手机号</label>
+              <div class="field-wrap">
+                <input v-model.trim="sms.phone" class="field-input" maxlength="11" inputmode="numeric" placeholder="学生 / 家长的手机号" autocomplete="tel" required />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">验证码</label>
+              <div class="field-wrap">
+                <input v-model.trim="sms.code" class="field-input" maxlength="6" inputmode="numeric" placeholder="短信验证码" autocomplete="one-time-code" required />
+                <button type="button" class="code-btn" :disabled="!phoneOk || countdown > 0 || sending" @click="sendCode">
+                  {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+                </button>
+              </div>
+            </div>
+            <button type="submit" class="submit-btn" :class="{ loading }" :disabled="!phoneOk || sms.code.length < 4">
+              <span v-if="!loading">登&nbsp;&nbsp;录</span>
+              <span v-else class="spinner" />
+            </button>
+          </form>
+
+          <!-- 管理员：账号 + 密码 -->
+          <form v-else class="form-body" @submit.prevent="handleLogin">
             <div class="field">
               <label class="field-label">账号</label>
               <div class="field-wrap">
@@ -67,13 +96,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { authApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { useActingStudentStore } from '@/stores/actingStudent'
+import { ElMessage } from 'element-plus'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const acting = useActingStudentStore()
 
 const loading = ref(false)
 const showPwd = ref(false)
@@ -85,6 +117,25 @@ const mouseX = ref(50)
 const mouseY = ref(50)
 
 const form = reactive({ username: '', password: '' })
+
+// 学生 / 家长用手机号 + 验证码登录，管理员用账号密码；同一个登录页、同一个登录接口，登录后按角色显示不同菜单
+const mode = ref<'password' | 'sms'>('password')
+const sms = reactive({ phone: '', code: '' })
+const sending = ref(false)
+const countdown = ref(0)
+let timer: ReturnType<typeof setInterval> | undefined
+const phoneOk = computed(() => /^\d{11}$/.test(sms.phone))
+
+async function sendCode() {
+  sending.value = true
+  try {
+    await authApi.sendSms(sms.phone)
+    ElMessage.success('验证码已发送')
+    countdown.value = 60
+    timer = setInterval(() => { if (--countdown.value <= 0) clearInterval(timer) }, 1000)
+  } catch { /* 拦截器已提示 */ } finally { sending.value = false }
+}
+onBeforeUnmount(() => timer && clearInterval(timer))
 
 const cardTransform = computed(() => ({
   transform: `perspective(1000px) rotateX(${tiltX.value}deg) rotateY(${tiltY.value}deg) scale3d(${isHovering.value ? 1.012 : 1}, ${isHovering.value ? 1.012 : 1}, 1)`,
@@ -118,9 +169,19 @@ function handleMouseLeave() {
 async function handleLogin() {
   loading.value = true
   try {
-    const res = await authApi.login(form)
-    authStore.setAuth(res.access_token, res.admin)
+    const res = await authApi.login({ login_type: 'password', ...form })
+    authStore.setAuth(res.access_token, { id: res.user.id, username: res.user.username, role: res.role })
     router.push('/')
+  } catch { /* interceptor handles */ } finally { loading.value = false }
+}
+
+async function handleSmsLogin() {
+  loading.value = true
+  try {
+    const res = await authApi.login({ login_type: 'sms', phone: sms.phone, code: sms.code })
+    authStore.setAuth(res.access_token, { id: res.user.id, username: res.user.display_name, role: res.role })
+    acting.setStudents(res.students)
+    router.push('/')            // 路由会按角色跳转：学生 / 家长进「我的错题本」，管理员进题库
   } catch { /* interceptor handles */ } finally { loading.value = false }
 }
 </script>
@@ -398,6 +459,41 @@ async function handleLogin() {
   transition: color 0.12s;
 
   &:hover { color: var(--text-1); }
+}
+
+// ── 登录方式切换 ─────────────────────────────────────────────
+.mode-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 16px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.mode-tab {
+  flex: 1;
+  height: 32px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+  &:hover { color: var(--text-1); }
+  &.active { background: rgba(169, 190, 255, 0.16); color: #cadbf3; font-weight: 600; }
+}
+
+.code-btn {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: #a9beff;
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  &:disabled { color: var(--text-3); cursor: not-allowed; }
 }
 
 // ── 提交按钮：白到蓝渐变，鼠标移入登录框时蓝色从右铺满 ────────

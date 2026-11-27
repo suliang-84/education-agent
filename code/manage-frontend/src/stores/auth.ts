@@ -30,6 +30,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = () => !!token.value
   const isSuperAdmin = computed(() => user.value?.role === 'SUPER_ADMIN')
+  /** 学生 / 家长（后台学习者端）；其余为管理员 */
+  const isStudentOrParent = computed(() => user.value?.role === 'STUDENT' || user.value?.role === 'PARENT')
 
-  return { token, user, setAuth, clearAuth, isLoggedIn, isSuperAdmin }
+  return { token, user, setAuth, clearAuth, isLoggedIn, isSuperAdmin, isStudentOrParent }
 })

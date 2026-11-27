@@ -2711,6 +2711,30 @@ html[data-theme="dark"] {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// el-autocomplete 下拉：与 el-select 下拉保持一致
+//   弹层底 / 描边 / 圆角 / 小箭头已并入上方「弹层」选择器；这里补选项本身：
+//   选项高 30px、13px、左右留 6px、圆角 4px、间隔 2px；悬停 / 键盘高亮 = 文字变主色、无底色
+// ═══════════════════════════════════════════════════════════════
+.el-autocomplete-suggestion {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 4px;
+}
+.el-autocomplete-suggestion__list { padding: 6px 0; }
+.el-autocomplete-suggestion li {
+  height: 30px; line-height: 30px; padding: 0 14px; margin: 2px 6px;
+  font-size: 13px; font-weight: 400; border-radius: 4px; color: $text-2;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+html[data-theme="light"] .el-autocomplete-suggestion li { color: #64748b; }
+html[data-theme="dark"]  .el-autocomplete-suggestion li { color: var(--text-2); }
+html[data-theme="light"] .el-autocomplete-suggestion li:hover,
+html[data-theme="light"] .el-autocomplete-suggestion li.highlighted { background: transparent; color: #5e8df9; }
+html[data-theme="dark"] .el-autocomplete-suggestion li:hover,
+html[data-theme="dark"] .el-autocomplete-suggestion li.highlighted { background: transparent; color: #9aa4ef; }
+
+// ═══════════════════════════════════════════════════════════════
 // 暗色表格行悬停：同侧栏选中项的玻璃胶囊
 //   渐变画在整行 tr 上：底色与上下描边的最亮处跟随鼠标（--mx 由 utils/rowSpotlight.ts 写入），向两侧逐渐变暗
 //   单元格自身透明（含固定的操作列），避免各画各的而断开
@@ -3112,7 +3136,7 @@ html[data-theme="dark"] {
 // 弹层（下拉 / 选择器 / 日期面板 / 气泡 / 下拉菜单）：同一块「玻璃」
 html[data-theme] {
   .el-select-dropdown__item { border-radius: 4px; margin: 2px 6px; }
-  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper {
+  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper, .el-autocomplete__popper.el-popper {
     border-radius: 6px !important;
     -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
   }
@@ -3122,14 +3146,14 @@ html[data-theme] {
   .el-date-table td.start-date .el-date-table-cell, .el-date-table td.end-date .el-date-table-cell { background: var(--color-primary); }
 }
 html[data-theme="light"] {
-  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper {
+  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper, .el-autocomplete__popper.el-popper {
     background: rgba(255, 255, 255, 0.92) !important; border: 1px solid rgba(94, 141, 249, 0.18) !important;
     box-shadow: 0 12px 32px rgba(40, 70, 140, 0.14) !important;
   }
   .el-date-table td.start-date .el-date-table-cell, .el-date-table td.end-date .el-date-table-cell, .el-date-table td.current:not(.disabled) .el-date-table-cell { color: #fff; }
 }
 html[data-theme="dark"] {
-  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper {
+  .el-popper.is-light, .el-select__popper.el-popper, .el-picker__popper.el-popper, .el-dropdown__popper.el-popper, .el-cascader__dropdown.el-popper, .el-autocomplete__popper.el-popper {
     background: linear-gradient(160deg, rgba(24, 28, 52, 0.96), rgba(12, 14, 28, 0.97)) !important; border: 1px solid rgba(210, 216, 255, 0.12) !important;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5) !important;
     --el-bg-color-overlay: transparent; --el-fill-color-light: rgba(var(--hl), 0.10);
@@ -3234,14 +3258,14 @@ html[data-theme="light"] :is(.inner-toolbar, .filter-bar) {
 // ── 11. Tooltip（表格悬停提示等）：高亮色底 + 主色文字 ──
 //   底色同「选中项」的高亮渐变（亮色蓝 / 暗色薰衣草），叠在实色底上保证不透；文字用主色；带一圈同色细边。
 //   只作用于文字提示，不影响下拉框、日期面板、下拉菜单、气泡卡片。
-html[data-theme="light"] .el-popper:is(.is-dark, .is-light):not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-cascader__dropdown):not(.el-popover) {
+html[data-theme="light"] .el-popper:is(.is-dark, .is-light):not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-cascader__dropdown):not(.el-autocomplete__popper):not(.el-popover) {
   background: linear-gradient(90deg, rgba(94, 141, 249, 0.24), rgba(94, 141, 249, 0.10)), #f3f7ff !important;
   color: var(--color-primary) !important; border: 1px solid rgba(94, 141, 249, 0.40) !important;
   box-shadow: 0 6px 18px rgba(94, 141, 249, 0.20) !important;
   -webkit-backdrop-filter: none; backdrop-filter: none; font-weight: 500;
   .el-popper__arrow::before { background: #e6eeff !important; border-color: rgba(94, 141, 249, 0.40) !important; }
 }
-html[data-theme="dark"] .el-popper:is(.is-dark, .is-light):not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-cascader__dropdown):not(.el-popover) {
+html[data-theme="dark"] .el-popper:is(.is-dark, .is-light):not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-cascader__dropdown):not(.el-autocomplete__popper):not(.el-popover) {
   background: linear-gradient(90deg, rgba(120, 132, 214, 0.40), rgba(120, 132, 214, 0.20)), #161a36 !important;
   color: var(--color-primary) !important; border: 1px solid rgba(154, 164, 239, 0.45) !important;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45) !important;
@@ -3259,10 +3283,10 @@ html[data-theme] .el-popper[data-popper-placement^="bottom"] > .el-popper__arrow
 html[data-theme] .el-popper[data-popper-placement^="left"]   > .el-popper__arrow::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
 html[data-theme] .el-popper[data-popper-placement^="right"]  > .el-popper__arrow::before { clip-path: polygon(0 0, 0 100%, 100% 100%); }
 // 下拉 / 日期 / 菜单 / 级联 / 气泡卡片的箭头：填充为弹窗底色，描边同弹窗
-html[data-theme="light"] :is(.el-select__popper, .el-picker__popper, .el-dropdown__popper, .el-cascader__dropdown, .el-popover.el-popper) > .el-popper__arrow::before {
+html[data-theme="light"] :is(.el-select__popper, .el-picker__popper, .el-dropdown__popper, .el-cascader__dropdown, .el-autocomplete__popper, .el-popover.el-popper) > .el-popper__arrow::before {
   background: #fbfcff !important; border-color: rgba(94, 141, 249, 0.18) !important;
 }
-html[data-theme="dark"] :is(.el-select__popper, .el-picker__popper, .el-dropdown__popper, .el-cascader__dropdown, .el-popover.el-popper) > .el-popper__arrow::before {
+html[data-theme="dark"] :is(.el-select__popper, .el-picker__popper, .el-dropdown__popper, .el-cascader__dropdown, .el-autocomplete__popper, .el-popover.el-popper) > .el-popper__arrow::before {
   background: #151932 !important; border-color: rgba(210, 216, 255, 0.12) !important;
 }
 

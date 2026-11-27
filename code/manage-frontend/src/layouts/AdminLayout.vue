@@ -19,6 +19,25 @@
       <!-- Nav -->
       <nav class="sidebar-nav">
 
+        <!-- 学习者端（学生 / 家长）：只有录入错题、我的错题本、今日复习 -->
+        <div v-if="authStore.isStudentOrParent" class="nav-section">
+          <div class="nav-section__label">错题本</div>
+          <router-link to="/wrong-book/entry" class="nav-item" :class="{ active: route.path.startsWith('/wrong-book/entry') }">
+            <span class="nav-item__icon"><SvgIcon name="camera" :size="16" /></span>
+            <span class="nav-item__label">录入错题</span>
+          </router-link>
+          <router-link to="/wrong-book/mine" class="nav-item" :class="{ active: route.path === '/wrong-book/mine' }">
+            <span class="nav-item__icon"><SvgIcon name="detail" :size="16" /></span>
+            <span class="nav-item__label">我的错题本</span>
+          </router-link>
+          <router-link to="/wrong-book/review" class="nav-item" :class="{ active: route.path === '/wrong-book/review' }">
+            <span class="nav-item__icon"><SvgIcon name="slot_review" :size="16" /></span>
+            <span class="nav-item__label">今日复习</span>
+          </router-link>
+        </div>
+
+        <template v-else>
+
         <div class="nav-section">
           <div class="nav-section__label">题库</div>
           <router-link to="/questions/entry" class="nav-item" :class="{ active: route.name === 'QuestionEntry' || route.name === 'QuestionCreate' || route.name === 'QuestionEdit' || (route.name === 'QuestionReview' && route.query.from === 'entry') }">
@@ -81,7 +100,12 @@
             </span>
             <span class="nav-item__label">配置管理</span>
           </router-link>
+          <router-link to="/wrong-book/monitor" class="nav-item" :class="{ active: route.path === '/wrong-book/monitor' }">
+            <span class="nav-item__icon"><SvgIcon name="analyse" :size="16" /></span>
+            <span class="nav-item__label">错题识别监控</span>
+          </router-link>
         </div>
+        </template>
       </nav>
 
       <!-- Bottom controls: theme toggle + collapse -->
@@ -111,7 +135,7 @@
         <div class="user-avatar">{{ userInitial }}</div>
         <div class="user-info" v-if="!isCollapsed">
           <div class="user-name">{{ authStore.user?.username }}</div>
-          <div class="user-role">超级管理员</div>
+          <div class="user-role">{{ roleLabel }}</div>
         </div>
         <el-dropdown @command="handleCommand" v-if="!isCollapsed">
           <button class="user-menu-btn">
@@ -145,6 +169,7 @@ import AmbientDust from '@/components/AmbientDust.vue'
 import SidebarSparks from '@/components/SidebarSparks.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useActingStudentStore } from '@/stores/actingStudent'
 import { authApi } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -157,7 +182,7 @@ const isCollapsed = ref(false)
 const SUB_PAGE_ROUTES = new Set([
   'QuestionCreate', 'QuestionEdit', 'QuestionReview', 'QuestionArchivedEdit',
   'CognitiveCreate', 'CognitiveEdit',
-  'StudentDetail', 'StudentKpStats', 'StudentAiPrompt',
+  'StudentDetail', 'StudentKpStats', 'StudentAiPrompt', 'WrongBookEntryResult',
   'DashboardUserGrowth', 'DashboardFiveForce', 'DashboardAiTeaching', 'DashboardErrorQuestions',
 ])
 const isSubPage = computed(() => SUB_PAGE_ROUTES.has(route.name as string))
@@ -213,12 +238,14 @@ onMounted(() => {
 })
 
 const userInitial = computed(() => authStore.user?.username?.[0]?.toUpperCase() || 'A')
+const roleLabel = computed(() => ({ SUPER_ADMIN: '超级管理员', ADMIN: '管理员', STUDENT: '学生', PARENT: '家长' } as Record<string, string>)[authStore.user?.role || ''] || '')
 
 async function handleCommand(cmd: string) {
   if (cmd === 'logout') {
     await ElMessageBox.confirm('确认退出登录？', '确认退出', { confirmButtonText: '确认退出', cancelButtonText: '取消', type: 'warning' })
     await authApi.logout().catch(() => {})
     authStore.clearAuth()
+    useActingStudentStore().clear()
     router.push('/login')
     ElMessage.success('已退出登录')
   }

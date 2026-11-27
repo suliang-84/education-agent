@@ -1,12 +1,7 @@
 <template>
   <div class="page-root" v-loading="loading">
     <div class="form-topbar">
-      <el-button size="small" class="btn-back" @click="$router.push('/students')">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/>
-        </svg>
-        返回
-      </el-button>
+      <el-button @click="$router.push('/students')">← 返回</el-button>
       <div style="flex:1" />
       <el-button @click="handleSave" :loading="saving">
         <SvgIcon v-if="!saving" name="save" :size="14" style="margin-right:4px" />
