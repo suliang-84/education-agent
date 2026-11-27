@@ -133,11 +133,21 @@
           <h4>复习记录</h4>
           <div v-for="(l, i) in detail.review_logs" :key="i" class="dt__log">
             <span class="wb-mono wb-muted">{{ formatTime(l.created_at) }}</span>
-            <WbTag :color="RESULT_COLOR[l.result]" dot>{{ RESULT_TEXT[l.result] }}</WbTag>
+            <WbTag :color="RESULT_COLOR[l.result]" dot>{{ logText(l) }}</WbTag>
             <span class="wb-mono wb-muted">掌握 {{ Math.round(l.mastery_after * 100) }}%</span>
           </div>
         </template>
       </div>
+      <template v-if="detail" #footer>
+        <div class="dt__foot">
+          <el-button v-if="detail.source_type !== 'training'" type="danger" plain :loading="busyAction === 'remove'" :disabled="!!busyAction" @click="removeItem">
+            <template #icon><SvgIcon name="delete" :size="14" /></template>移出错题本
+          </el-button>
+          <el-button v-if="detail.status !== 'mastered'" type="primary" :loading="busyAction === 'master'" :disabled="!!busyAction" @click="markMastered">
+            <template #icon><SvgIcon name="check_circle" :size="14" /></template>标记已掌握
+          </el-button>
+        </div>
+      </template>
     </el-drawer>
   </div>
 </template>
@@ -145,7 +155,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import StudentPickerBar from '@/components/StudentPickerBar.vue'
 import AiSolutionCard from '@/components/AiSolutionCard.vue'
@@ -165,6 +175,8 @@ const acting = useActingStudentStore()
 const authStore = useAuthStore()
 
 const RESULT_TEXT: Record<string, string> = { correct: '做对了', wrong: '做错了', unknown: '不会做' }
+/** 复习记录的文案：手动标记单独写明；举一反三加前缀，免得和正式复习混淆 */
+const logText = (l: { method: string; result: string }) => (l.method === 'manual' ? '手动标记已掌握' : `${l.method === 'practice' ? '举一反三 · ' : ''}${RESULT_TEXT[l.result]}`)
 const RESULT_COLOR: Record<string, string> = { correct: 'var(--green)', wrong: 'var(--amber)', unknown: 'var(--text-2)' }
 
 const overview = ref<Overview | null>(null)
@@ -186,6 +198,7 @@ const noteDraft = ref('')
 const savingNote = ref(false)
 const causeDraft = ref<string | null>(null)
 const savingCause = ref(false)
+const busyAction = ref<'remove' | 'master' | null>(null)   // 抽屉底部两个操作哪个在进行
 
 const who = computed(() => acting.current?.nickname || authStore.user?.username || '同学')
 const greeting = computed(() => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好' })
@@ -249,6 +262,36 @@ async function saveCause(code: string | null) {
     await load()
     ElMessage.success('错因已更新')
   } catch { causeDraft.value = detail.value?.error_cause?.code ?? null } finally { savingCause.value = false }
+}
+
+/** 标记已掌握：只把状态改成已攻克，掌握概率和复习日程不动；之后再作答，状态仍按概率重新判断 */
+async function markMastered() {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm('标记后这道题会算作已掌握，但系统算出的掌握概率不变，仍会按计划安排复习。确定吗？', '标记已掌握', { confirmButtonText: '确定标记', cancelButtonText: '先不', type: 'info' })
+  } catch { return }
+  busyAction.value = 'master'
+  try {
+    await wrongBookApi.markMastered(detail.value.id, acting.studentParam)
+    detail.value = await wrongBookApi.itemDetail(detail.value.id, acting.studentParam)
+    await reloadAll()
+    ElMessage.success('已标记为已掌握')
+  } catch { /* 拦截器已提示 */ } finally { busyAction.value = null }
+}
+
+/** 移出错题本：只有自己录入的题可以移出；移出后列表、今日复习里都看不到 */
+async function removeItem() {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm('移出后，这道题不会再出现在错题本和今日复习里。确定吗？', '移出错题本', { confirmButtonText: '确定移出', cancelButtonText: '先不', type: 'warning' })
+  } catch { return }
+  busyAction.value = 'remove'
+  try {
+    await wrongBookApi.removeItem(detail.value.id, acting.studentParam)
+    drawer.value = false
+    await reloadAll()
+    ElMessage.success('已移出错题本')
+  } catch { /* 拦截器已提示 */ } finally { busyAction.value = null }
 }
 
 async function saveNote() {
@@ -316,6 +359,8 @@ onMounted(reloadAll)
 .q__src :deep(.svg-icon) { flex-shrink: 0; opacity: 0.85; }
 .q__src-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q__round { flex-shrink: 0; }
+.dt__foot { display: flex; justify-content: flex-end; gap: 10px; }
+.dt__foot :deep(.el-button + .el-button) { margin-left: 0; }
 .q__note { margin-top: 9px; padding: 5px 9px; border-radius: 4px; font-size: 12.5px; color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
 .pager { justify-content: center; }
 

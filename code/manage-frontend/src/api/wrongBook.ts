@@ -124,6 +124,11 @@ export const wrongBookApi = {
   saveNote: (id: string, note: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { note }, { params: { student_id } }),
   /** 学生改错因（null = 清空）；改过的错因 AI 不再覆盖 */
   saveCause: (id: string, error_cause: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { error_cause }, { params: { student_id } }),
+  /** 移出错题本：仅外部录入的题（软删除），平台训练的题不可移出 */
+  removeItem: (id: string, student_id?: number) => http.post(`/wrong-book/items/${id}/remove`, null, { params: { student_id } }),
+  /** 手动标记已掌握：不覆盖系统算出的掌握概率，复习日程也不动 */
+  markMastered: (id: string, student_id?: number): Promise<{ status: 'mastered'; mastery_prob: number }> =>
+    http.post(`/wrong-book/items/${id}/mastered`, null, { params: { student_id } }),
   reviewToday: (p: { student_id?: number; subject_code?: string }): Promise<{ total: number; items: ReviewItem[] }> => http.get('/wrong-book/review/today', { params: p }),
   submitReview: (id: string, body: ReviewSubmitBody, student_id?: number): Promise<ReviewSubmitResult> =>
     http.post(`/wrong-book/review/${id}/submit`, body, { params: { student_id } }),
