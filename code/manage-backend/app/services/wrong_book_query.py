@@ -80,7 +80,7 @@ async def _kp_names(db: AsyncSession, ids: set[int]) -> dict[int, str]:
 def _row(r: dict, names: dict[int, str], now: datetime) -> dict:
     nxt = r["next_review_at"]
     return {
-        "id": r["id"], "source_type": r["source_type"], "stem_preview": (r["stem"] or "")[:STEM_LIST_MAX], "subject": r["subject"],
+        "id": r["id"], "source_type": r["source_type"], "source_note": r["source_note"], "stem_preview": (r["stem"] or "")[:STEM_LIST_MAX], "subject": r["subject"],
         "knowledge_points": [{"id": i, "name": names.get(i, "")} for i in (r["kps"] or []) if isinstance(i, int)],
         "difficulty": r["difficulty"], "mastery_prob": float(r["mastery_prob"]), "status": "mastered" if r["review_status"] == wrong_mastery.MASTERED else "pending",
         "review_stage": r["review_stage"], "next_review_at": nxt, "overdue_days": max(0, (now - nxt).days) if nxt and nxt <= now else 0,
@@ -89,7 +89,7 @@ def _row(r: dict, names: dict[int, str], now: datetime) -> dict:
     }
 
 
-SELECT_COLS = """SELECT r.id::text id, r.source_type, r.review_status, r.mastery_prob, r.review_stage, r.next_review_at, r.teacher_flag, r.teacher_note, r.created_at,
+SELECT_COLS = """SELECT r.id::text id, r.source_type, x.source_note, r.review_status, r.mastery_prob, r.review_stage, r.next_review_at, r.teacher_flag, r.teacher_note, r.created_at,
        COALESCE(q.stem, x.stem_text) stem, COALESCE(q.knowledge_point_ids, x.knowledge_point_ids) kps, COALESCE(q.difficulty, x.difficulty) difficulty,
        sb.name subject, ec.label cause_label,
        -- 五力归因：有错因 → 错因对应的力（粗心等非能力失分为空）；没有错因 → 退回题目自己的主要考查力（07 §17.3.2）
@@ -130,7 +130,7 @@ async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict
     cfg = await wrong_book_config.load(db)
     r = (await db.execute(text(f"""{SELECT_COLS}, r.student_answer, r.correct_answer, r.note, r.question_id, r.external_item_id::text external_item_id,
         r.error_cause, r.error_cause_source, r.error_cause_reason, ec.power ec_power,
-        x.image_path, x.ai_solution, x.student_note, x.source_note, q.answer q_answer
+        x.image_path, x.ai_solution, x.student_note, q.answer q_answer
         {BASE_FROM} AND r.id = CAST(:rid AS uuid)"""), {"sid": student_id, "rid": record_id})).mappings().first()
     if not r:
         raise AppException("错题不存在", 404)
