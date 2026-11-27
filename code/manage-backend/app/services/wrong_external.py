@@ -343,7 +343,8 @@ async def confirm(db: AsyncSession, item_id: str, student_id: int) -> WrongAnswe
     now = datetime.now(UTC)
     rec = WrongAnswerRecord(id=str(uuid.uuid4()), student_id=item.student_id, question_id=None, external_item_id=item.id, source_module="external",
                             source_session_id=f"external:{item.id}", student_answer=item.student_answer, correct_answer=item.answer_text,
-                            review_status=wrong_mastery.PENDING, created_at=now, source_type=item.source_type, error_cause=item.error_cause)
+                            review_status=wrong_mastery.PENDING, created_at=now, source_type=item.source_type, error_cause=item.error_cause,
+                            error_cause_source="student" if item.error_cause else None)
     wrong_mastery.write_state(rec, wrong_mastery.new_record(now, cfg["threshold"], cfg["intervals"]), now)
     rec.last_review_at = None            # 刚入本，还没有复习过
     db.add(rec)

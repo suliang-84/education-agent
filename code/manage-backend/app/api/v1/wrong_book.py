@@ -53,14 +53,18 @@ async def item_detail(record_id: str, student_id: int | None = None, who=Depends
     return ok_response(await wrong_book_query.item_detail(db, stu.id, record_id))
 
 
-class NoteReq(BaseModel):
+class ItemPatchReq(BaseModel):
     note: str | None = None
+    error_cause: str | None = None       # 传了（含 null = 清空）才修改；学生改过的错因，AI 不再覆盖
 
 
-@router.patch("/items/{record_id}", summary="写笔记")
-async def patch_item(record_id: str, body: NoteReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+@router.patch("/items/{record_id}", summary="写笔记 / 修改错因")
+async def patch_item(record_id: str, body: ItemPatchReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
-    await wrong_book_query.update_note(db, stu.id, record_id, body.note)
+    if "note" in body.model_fields_set:
+        await wrong_book_query.update_note(db, stu.id, record_id, body.note)
+    if "error_cause" in body.model_fields_set:
+        await wrong_book_query.set_cause(db, stu.id, record_id, body.error_cause)
     await db.commit()
     return ok_response(None)
 

@@ -196,6 +196,8 @@ class WrongAnswerRecord(Base):
     teacher_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_cause: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    error_cause_source: Mapped[str | None] = mapped_column(String(10), nullable=True)      # ai / student
+    error_cause_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)     # AI 判断依据
     updated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 

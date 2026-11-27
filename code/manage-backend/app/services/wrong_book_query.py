@@ -30,6 +30,10 @@ DUE = "r.next_review_at IS NOT NULL AND r.next_review_at <= :now AND (r.paused_u
 STAGE_COLS = ", ".join(f"count(*) FILTER (WHERE r.review_status <> 'aha_achieved' AND r.review_stage = {k}) AS stage_{k}" for k in range(1, 7))
 
 
+# 列表里的题干：题干一般不长，完整返回；超长的（录入时上限 5000 字）截到 1000 字，防止列表接口过大
+STEM_LIST_MAX = 1000
+
+
 def power_tip(power: str | None) -> str | None:
     return f"这题主要练「{POWER_LABELS[power]}」" if power in POWER_LABELS else None
 
@@ -76,7 +80,7 @@ async def _kp_names(db: AsyncSession, ids: set[int]) -> dict[int, str]:
 def _row(r: dict, names: dict[int, str], now: datetime) -> dict:
     nxt = r["next_review_at"]
     return {
-        "id": r["id"], "source_type": r["source_type"], "stem_preview": (r["stem"] or "")[:120], "subject": r["subject"],
+        "id": r["id"], "source_type": r["source_type"], "stem_preview": (r["stem"] or "")[:STEM_LIST_MAX], "subject": r["subject"],
         "knowledge_points": [{"id": i, "name": names.get(i, "")} for i in (r["kps"] or []) if isinstance(i, int)],
         "difficulty": r["difficulty"], "mastery_prob": float(r["mastery_prob"]), "status": "mastered" if r["review_status"] == wrong_mastery.MASTERED else "pending",
         "review_stage": r["review_stage"], "next_review_at": nxt, "overdue_days": max(0, (now - nxt).days) if nxt and nxt <= now else 0,
@@ -87,7 +91,9 @@ def _row(r: dict, names: dict[int, str], now: datetime) -> dict:
 
 SELECT_COLS = """SELECT r.id::text id, r.source_type, r.review_status, r.mastery_prob, r.review_stage, r.next_review_at, r.teacher_flag, r.teacher_note, r.created_at,
        COALESCE(q.stem, x.stem_text) stem, COALESCE(q.knowledge_point_ids, x.knowledge_point_ids) kps, COALESCE(q.difficulty, x.difficulty) difficulty,
-       sb.name subject, ec.label cause_label, ec.power cause_power"""
+       sb.name subject, ec.label cause_label,
+       -- 五力归因：有错因 → 错因对应的力（粗心等非能力失分为空）；没有错因 → 退回题目自己的主要考查力（07 §17.3.2）
+       CASE WHEN r.error_cause IS NOT NULL THEN ec.power ELSE COALESCE(q.primary_power, x.primary_power) END cause_power"""
 
 
 async def list_items(db: AsyncSession, student_id: int, subject_code: str | None, status: str, source: str, keyword: str | None, page: int, size: int) -> dict:
@@ -123,6 +129,7 @@ def mastery_text(mastery: float, threshold: float, stage: int, status: str) -> s
 async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict:
     cfg = await wrong_book_config.load(db)
     r = (await db.execute(text(f"""{SELECT_COLS}, r.student_answer, r.correct_answer, r.note, r.question_id, r.external_item_id::text external_item_id,
+        r.error_cause, r.error_cause_source, r.error_cause_reason, ec.power ec_power,
         x.image_path, x.ai_solution, x.student_note, x.source_note, q.answer q_answer
         {BASE_FROM} AND r.id = CAST(:rid AS uuid)"""), {"sid": student_id, "rid": record_id})).mappings().first()
     if not r:
@@ -134,8 +141,28 @@ async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict
     d.update({"stem": r["stem"], "image": wrong_files.url(r["image_path"]), "student_answer": r["student_answer"], "correct_answer": r["correct_answer"], "note": r["note"],
               "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": r["ai_solution"],
               "mastery_text": mastery_text(d["mastery_prob"], cfg["threshold"], r["review_stage"], r["review_status"]),
+              "error_cause": {"code": r["error_cause"], "name": r["cause_label"], "power": r["ec_power"]} if r["error_cause"] else None,
+              "error_cause_source": r["error_cause_source"], "error_cause_reason": r["error_cause_reason"],
+              "cause_options": await cause_options(db),
               "review_logs": [{**dict(l), "mastery_after": float(l["mastery_after"])} for l in logs]})
     return d
+
+
+async def cause_options(db: AsyncSession) -> list[dict]:
+    rows = (await db.execute(text("SELECT code, label, power FROM wb_error_causes WHERE is_active ORDER BY sort_order, code"))).all()
+    return [{"code": r[0], "name": r[1], "power": r[2]} for r in rows]
+
+
+async def set_cause(db: AsyncSession, student_id: int, record_id: str, code: str | None) -> None:
+    """学生自己选 / 清空错因：记为 student 来源，之后 AI 不再覆盖（清空也算学生的决定）"""
+    if code is not None:
+        ok = (await db.execute(text("SELECT 1 FROM wb_error_causes WHERE code = :c AND is_active"), {"c": code})).first()
+        if not ok:
+            raise AppException("错因不存在")
+    res = await db.execute(text("""UPDATE wrong_answer_records SET error_cause = :c, error_cause_source = 'student', error_cause_reason = NULL
+        WHERE id = CAST(:rid AS uuid) AND student_id = :s"""), {"c": code, "rid": record_id, "s": student_id})
+    if res.rowcount == 0:
+        raise AppException("错题不存在", 404)
 
 
 async def update_note(db: AsyncSession, student_id: int, record_id: str, note: str | None) -> None:

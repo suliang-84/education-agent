@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import func, select, update
@@ -21,7 +21,7 @@ from app.models.student import (
 from app.models.training import TrainingAnswerRecord, TrainingDimensionConfig, TrainingSession, TrainingInterrupt
 from app.models.question import Question
 from app.models.knowledge import Chapter, Grade, KnowledgePoint, Semester, Subject
-from app.services import wrong_book, wrong_book_config, wrong_mastery, wrong_scope
+from app.services import wrong_book, wrong_book_config, wrong_cause, wrong_mastery, wrong_scope
 from app.services.question_picker import pick_questions
 from app.services.question_pool import kp_overlap, pool_filters
 from app.services.training_analysis import generate_analysis
@@ -381,6 +381,7 @@ async def create_session(
 @router.post("/answer", summary="提交单题答案")
 async def submit_answer(
     body: SubmitAnswerReq,
+    background: BackgroundTasks,
     student: Student = Depends(get_current_student),
     db: AsyncSession = Depends(get_db),
 ):
@@ -473,6 +474,9 @@ async def submit_answer(
         if existing:
             return ok_response(_answer_result(existing, already_answered=True))
         raise
+    # 答错入本后，后台异步让 AI 判断错因（失败不影响答题；学生改过的不覆盖）
+    if not is_correct and wrong is not None and wrong_cause.needs_diagnosis(wrong.error_cause, wrong.error_cause_source):
+        background.add_task(wrong_cause.diagnose_record, wrong.id)
     return ok_response(_answer_result(record, already_answered=False))
 
 
