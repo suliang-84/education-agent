@@ -12,7 +12,7 @@ from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_student_or_parent
 from app.models.student import Student
-from app.services import wrong_external, wrong_files, wrong_access, wrong_book_query
+from app.services import wrong_external, wrong_files, wrong_access, wrong_book_query, wrong_review
 
 router = APIRouter()
 IMAGE_READ_LIMIT = wrong_external.IMAGE_MAX + 1
@@ -80,10 +80,44 @@ class ResultReq(BaseModel):
     result: str
 
 
-@router.post("/review/{record_id}/result", summary="提交复习结果")
+@router.post("/review/{record_id}/result", summary="提交复习结果（旧的自评接口，已被 submit 取代，过渡期保留）", deprecated=True)
 async def review_result(record_id: str, body: ResultReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     data = await wrong_book_query.submit_review(db, stu.id, record_id, body.result)
+    await db.commit()
+    return ok_response(data)
+
+
+class ReviewSubmitReq(BaseModel):
+    student_answer: str | None = None          # 单选 'C'、多选 'CD'、判断 '对'、应用题 / 拍照题的作答文本
+    student_answers: list[str] | None = None   # 填空题按空作答
+    final_answer: str | None = None            # 应用题的「最终答案」一栏
+
+
+@router.post("/review/{record_id}/submit", summary="今日复习：提交作答，系统判分并更新轮次 / 掌握度")
+async def review_submit(record_id: str, body: ReviewSubmitReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_review.submit(db, stu.id, record_id, body.student_answer, body.student_answers, body.final_answer)
+    await db.commit()
+    return ok_response(data)
+
+
+@router.post("/review/{record_id}/reveal", summary="今日复习：查看答案（作答前查看记为不会做，提交后查看不改结果）")
+async def review_reveal(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_review.reveal(db, stu.id, record_id)
+    await db.commit()
+    return ok_response(data)
+
+
+class SelfJudgeReq(BaseModel):
+    result: str   # correct / wrong
+
+
+@router.post("/review/{record_id}/self-judge", summary="今日复习：AI 判不了时对照答案自评")
+async def review_self_judge(record_id: str, body: SelfJudgeReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    data = await wrong_review.self_judge(db, stu.id, record_id, body.result)
     await db.commit()
     return ok_response(data)
 

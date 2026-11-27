@@ -175,15 +175,17 @@ async def update_note(db: AsyncSession, student_id: int, record_id: str, note: s
 
 
 async def review_today(db: AsyncSession, student_id: int, subject_code: str | None) -> dict:
+    """今日复习队列。不下发标准答案 / AI 解答（先答后看，docs 11 §6.1）；答案要走 review/{id}/reveal"""
+    from app.services.wrong_review import input_spec   # 延迟导入：wrong_review 反过来用本模块的 mastery_text
     cfg = await wrong_book_config.load(db)
     sf, sp = await _subject_filter(db, subject_code)
     p = {"sid": student_id, "now": datetime.now(UTC), **sp}
     total = (await db.execute(text(f"SELECT count(*) {BASE_FROM} AND {DUE}{sf}"), p)).scalar_one()
-    rows = (await db.execute(text(f"""{SELECT_COLS}, r.correct_answer, x.image_path, x.ai_solution
+    rows = (await db.execute(text(f"""{SELECT_COLS}, x.image_path, COALESCE(q.question_type, x.question_type) question_type, q.answer q_answer, r.external_item_id IS NOT NULL is_external
         {BASE_FROM} AND {DUE}{sf} ORDER BY r.next_review_at ASC, r.mastery_prob ASC LIMIT :cap"""), {**p, "cap": cfg["daily_review_cap"]})).mappings().all()
     names = await _kp_names(db, {i for r in rows for i in (r["kps"] or []) if isinstance(i, int)})
     now = datetime.now(UTC)
-    items = [{**_row(dict(r), names, now), "stem": r["stem"], "image": wrong_files.url(r["image_path"]), "correct_answer": r["correct_answer"], "ai_solution": r["ai_solution"]} for r in rows]
+    items = [{**_row(dict(r), names, now), **input_spec(r["stem"] or "", r["question_type"], r["q_answer"], r["is_external"]), "image": wrong_files.url(r["image_path"])} for r in rows]
     return {"total": min(total, cfg["daily_review_cap"]), "items": items}
 
 
