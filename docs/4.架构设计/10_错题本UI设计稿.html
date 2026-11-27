@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>错题本 UI 设计稿</title>
+<style>
+/* ============================================================
+   MESH 错题本 · UI 设计稿（静态，v2）
+   所有数值取自系统 style.scss 的最终生效样式：
+   · 圆角：面板 / 输入 / 选择 / 按钮 一律 4px；标签（el-tag）为胶囊，高 22px，描边 1.5px
+   · 高度：输入、选择、按钮统一 30px，字号 13px
+   · 高亮：深色 #9aa4ef（hover #b6bdf5），浅色 #5e8df9（hover #4a77f0）；不使用额外的紫 / 粉渐变
+   · 主按钮：深色 #eef0ff→#b6bdf5→#9aa4ef + 深字 #1a2a3a；浅色 #7aa2ff→#5e8df9 + 白字
+   · 面板：深色玻璃（#0b0d18 底）+ 极淡描边 + 左上角边缘高亮；浅色 rgba(255,255,255,.74) + 淡蓝描边
+   丰富的颜色只来自系统已有的语义色与五力色，用来表达「这题练哪一力」「复习走到哪一步」
+   ============================================================ */
+:root, html[data-theme="dark"] {
+  --bg-page: #0b0d18;
+  --bg-surface: #0f1224;
+  --bg-muted: #171b33;
+  --text-1: #f9fafb;
+  --text-2: #c3c9e6;
+  --text-3: #9aa2c4;
+  --border: rgba(210,216,255,.08);
+  --border-hover: rgba(210,216,255,.14);
+  --border-strong: rgba(255,255,255,.16);
+  --indigo: #9aa4ef;
+  --indigo-hover: #b6bdf5;
+  --indigo-dim: rgba(154,164,239,.12);
+  --indigo-border: rgba(154,164,239,.32);
+  --green: #4ade80;  --amber: #fcd34d;  --red: #f97316;  --purple: #a78bfa;  --teal: #2dd4bf;  --sky: #38bdf8;
+  --p-insight: #2dd4bf; --p-construct: #f87171; --p-deduce: #38bdf8; --p-adapt: #fcd34d; --p-migrate: #a78bfa; --p-none: #8b93b5;
+  --glass:
+    radial-gradient(360px circle at 6% -22%, rgba(214,220,255,.15), transparent 64%),
+    radial-gradient(420px circle at 104% 125%, rgba(150,160,240,.13), transparent 62%),
+    linear-gradient(160deg, rgba(26,30,56,.62), rgba(12,14,28,.74));
+  --glass-border: rgba(210,216,255,.08);
+  --glass-shadow: 0 2px 8px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.06);
+  --edge: rgba(222,226,255,.62);
+  --input-bg: rgba(255,255,255,.06);
+  --input-border: rgba(255,255,255,.12);
+  --input-focus-bg: rgba(255,255,255,.10);
+  --input-focus-border: rgba(120,132,214,.50);
+  --btn-bg: rgba(255,255,255,.06); --btn-border: rgba(255,255,255,.12); --btn-text: rgba(255,255,255,.85);
+  --btn-hover-bg: rgba(255,255,255,.10); --btn-hover-border: rgba(255,255,255,.22);
+  --pri-bg: linear-gradient(to right, #eef0ff 0%, #b6bdf5 45%, #9aa4ef 100%);
+  --pri-text: #1a2a3a; --pri-shadow: inset 0 1px 0 rgba(255,255,255,.30);
+  --nav-active-bg: rgba(120,132,214,.20); --nav-active-text: #fff;
+  --page-glow-1: rgba(176,186,244,.22); --page-glow-2: rgba(96,108,190,.12);
+  --side-bg: linear-gradient(160deg, rgba(20,24,46,.80), rgba(11,13,26,.86));
+  --side-border: rgba(210,216,255,.08);
+  --th-bg: rgba(255,255,255,.03); --row-hover: rgba(154,164,239,.05); --row-line: rgba(255,255,255,.05);
+}
+html[data-theme="light"] {
+  --bg-page: #f3f5fb;
+  --bg-surface: #ffffff;
+  --bg-muted: #f5f6fa;
+  --text-1: #000011;
+  --text-2: #64748b;
+  --text-3: #94a3b8;
+  --border: rgba(79,70,229,.08);
+  --border-hover: rgba(79,70,229,.15);
+  --border-strong: rgba(79,70,229,.22);
+  --indigo: #5e8df9;
+  --indigo-hover: #4a77f0;
+  --indigo-dim: rgba(94,141,249,.10);
+  --indigo-border: rgba(96,141,248,.30);
+  --green: #10b981;  --amber: #d97706;  --red: #ef4444;  --purple: #7c3aed;  --teal: #0d9488;  --sky: #0ea5e9;
+  --p-insight: #0d9488; --p-construct: #e11d48; --p-deduce: #0ea5e9; --p-adapt: #d97706; --p-migrate: #7c3aed; --p-none: #7b86a3;
+  --glass:
+    radial-gradient(360px circle at 8% -25%, rgba(94,141,249,.12), transparent 62%),
+    radial-gradient(420px circle at 104% 125%, rgba(94,141,249,.07), transparent 62%),
+    rgba(255,255,255,.74);
+  --glass-border: rgba(96,141,249,.14);
+  --glass-shadow: 0 1px 3px rgba(30,41,59,.04), 0 2px 8px rgba(94,141,249,.05), inset 0 1px 0 rgba(255,255,255,.9);
+  --edge: rgba(94,141,249,.55);
+  --input-bg: #ffffff;
+  --input-border: rgba(79,70,229,.16);
+  --input-focus-bg: #ffffff;
+  --input-focus-border: #5e8df9;
+  --btn-bg: #ffffff; --btn-border: #5e8df9; --btn-text: #5e8df9;
+  --btn-hover-bg: #eef3ff; --btn-hover-border: #5e8df9;
+  --pri-bg: linear-gradient(135deg, #7aa2ff, #5e8df9);
+  --pri-text: #ffffff; --pri-shadow: 0 4px 14px rgba(94,141,249,.32);
+  --nav-active-bg: rgba(94,141,249,.10); --nav-active-text: #5e8df9;
+  --page-glow-1: rgba(94,141,249,.10); --page-glow-2: rgba(94,141,249,.06);
+  --side-bg: rgba(255,255,255,.86);
+  --side-border: rgba(96,141,249,.12);
+  --th-bg: #f8f9fd; --row-hover: #f5f7ff; --row-line: rgba(79,70,229,.06);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { font-family: Inter, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif; font-size: 13px; line-height: 1.5; color: var(--text-1); background: var(--bg-page); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 1.5px solid var(--indigo); outline-offset: 2px; }
+.mono { font-family: "JetBrains Mono", "SF Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+.hidden { display: none !important; }
+
+/* ---------- 外壳（与系统一致：侧栏 200px） ---------- */
+.shell { display: flex; height: 100dvh; overflow: hidden;
+  background: radial-gradient(900px circle at 100% -8%, var(--page-glow-1), transparent 62%), radial-gradient(700px circle at 0% 112%, var(--page-glow-2), transparent 60%), var(--bg-page); }
+.side { width: 200px; flex-shrink: 0; padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--side-bg); border-right: 1px solid var(--side-border); backdrop-filter: blur(18px); }
+.logo { padding: 6px 10px 14px; font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
+.logo small { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--text-3); letter-spacing: .02em; }
+.nav-label { margin: 12px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--text-3); }
+.nav { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; color: var(--text-2); }
+.nav:hover { color: var(--indigo); }
+.nav.on { background: var(--nav-active-bg); color: var(--nav-active-text); font-weight: 600; }
+.nav i { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--indigo)); flex-shrink: 0; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.main { flex: 1; min-width: 0; overflow-y: auto; padding: 15px; }   /* 系统 .content-area：四周 15px */
+.page { display: none; max-width: 1440px; margin: 0 auto; animation: rise .3s ease both; }   /* 系统 .page-root：最大宽 1440，块间距 10px */
+.page.on { display: block; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 面板（玻璃，4px，左上角边缘高亮） ---------- */
+.panel { position: relative; background: var(--glass); border: 1px solid var(--glass-border); border-radius: 4px; box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); }
+.panel::before { content: ""; position: absolute; inset: 0; border-radius: 4px; padding: 1px; pointer-events: none;
+  background: radial-gradient(420px circle at 0% 0%, var(--edge), rgba(255,255,255,.10) 38%, rgba(255,255,255,.02) 70%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+html[data-theme="light"] .panel::before { background: radial-gradient(420px circle at 0% 0%, var(--edge), rgba(94,141,249,.12) 40%, rgba(94,141,249,.03) 70%); }
+.pad { padding: 14px 15px 15px; }   /* 系统 chart-card：14px 15px 15px */
+.page-title { display: flex; align-items: center; font-size: 20px; font-weight: 700; letter-spacing: -.025em; }
+.page-title .ti { width: 18px; height: 18px; margin-right: 8px; }
+.page-sub { margin-top: 3px; font-size: 13px; color: var(--text-3); padding-left: 26px; }
+.h2 { display: flex; align-items: center; font-size: 14px; font-weight: 700; }
+/* 标题图标：与系统一致——单色线性、15px、跟随主色、右侧留 5~6px */
+.btn .ti { width: 14px; height: 14px; margin-right: 0; color: inherit; }
+.ti { flex-shrink: 0; width: 15px; height: 15px; margin-right: 6px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--indigo); }
+.sub { color: var(--text-2); }
+.muted { color: var(--text-3); }
+.row { display: flex; align-items: center; gap: 10px; }
+.wrap { flex-wrap: wrap; }
+.sp { margin-left: auto; }
+.gap-lg { gap: 18px; }
+
+/* ---------- 表单控件（统一 30px / 4px / 13px） ---------- */
+.input { display: flex; align-items: center; width: 100%; height: 30px; padding: 0 11px; border-radius: 4px; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text-1); font: inherit; transition: background .15s, border-color .15s; }
+.input:hover { border-color: var(--border-strong); }
+.input:focus, .input.focus { outline: none; background: var(--input-focus-bg); border-color: var(--input-focus-border); }
+.input::placeholder { color: var(--text-3); }
+textarea.input { display: block; height: auto; min-height: 30px; padding: 5px 11px; line-height: 1.6; resize: vertical; }
+.select { justify-content: space-between; cursor: pointer; }
+.select::after { content: ""; width: 6px; height: 6px; margin-left: 8px; border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(45deg) translate(-2px, -2px); }
+/* 组合框：可下拉选择，也可直接输入（对应 Vue 里的 el-autocomplete） */
+.combo { position: relative; }
+.combo .input { padding-right: 28px; }
+.combo::after { content: ""; position: absolute; right: 11px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(45deg); pointer-events: none; }
+.combo input::-webkit-calendar-picker-indicator { opacity: 0; }
+.field label { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--text-2); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 16px; border-radius: 4px; border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--btn-text); font-size: 13px; white-space: nowrap; transition: background .13s, border-color .13s; }
+.btn:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); }
+.btn:active { transform: scale(.97); }
+.btn.pri { padding: 0 22px; border: 0; font-weight: 600; color: var(--pri-text); background: var(--pri-bg); background-size: 200% 100%; box-shadow: var(--pri-shadow); transition: background-position .6s ease, box-shadow .3s; }
+.btn.pri:hover { background-position: 100% 0; box-shadow: 0 4px 20px rgba(105,140,188,.40), var(--pri-shadow); }
+html[data-theme="light"] .btn.pri:hover { background: linear-gradient(135deg, #6e9bff, #4a77f0); }
+.link { border: 0; background: transparent; color: var(--indigo); padding: 0 4px; height: 24px; font-size: 13px; }
+.link:hover { color: var(--indigo-hover); text-decoration: underline; }
+.link.warn { color: var(--red); }
+/* 分段（标签页 / 学科 / 筛选）：同样 30px、4px */
+.seg { display: inline-flex; padding: 0; border: 1px solid var(--input-border); border-radius: 4px; overflow: hidden; background: var(--input-bg); }
+.seg button { position: relative; height: 28px; padding: 0 14px; border: 0; background: transparent; color: var(--text-2); font-size: 13px; }
+/* 分隔线用伪元素画；不用 border——border 会画在选中按钮的渐变背景上，显出一条白竖线 */
+.seg button + button::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--input-border); }
+.seg button.on::before, .seg button.on + button::before { display: none; }
+.seg button:hover { color: var(--indigo); }
+/* 选中态 = 系统主按钮渐变（深色 #eef0ff→#b6bdf5→#9aa4ef + 深字；浅色 #7aa2ff→#5e8df9 + 白字） */
+.seg button.on { color: var(--pri-text); font-weight: 600; background: var(--pri-bg); box-shadow: var(--pri-shadow); }
+.seg button.on:hover { color: var(--pri-text); }
+.seg.fill { display: flex; } .seg.fill button { flex: 1; }
+/* 标签（el-tag：胶囊 22px，1.5px 描边，语义 dim 底） */
+.tag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; white-space: nowrap;
+  color: var(--c, var(--text-2)); background: color-mix(in srgb, var(--c, var(--text-2)) 12%, transparent); border: 1.5px solid color-mix(in srgb, var(--c, var(--text-2)) 26%, transparent); }
+.tag.dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.tag.plain { --c: var(--text-2); background: var(--border); border-color: var(--border-hover); }
+.tag.pri { --c: var(--indigo); }
+.tag.ok { --c: var(--green); } .tag.warn { --c: var(--amber); } .tag.bad { --c: var(--red); } .tag.info { --c: var(--indigo); }
+.callout { display: flex; gap: 10px; padding: 10px 12px; border-radius: 4px; font-size: 13px; color: var(--text-1); background: color-mix(in srgb, var(--c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--c) 26%, transparent); }
+.callout b { color: var(--c); white-space: nowrap; font-weight: 600; }
+
+/* ---------- 横幅（玻璃面板 + 云晕，非渐变色块） ---------- */
+.hero { padding: 14px 15px 15px; }
+.hero-top { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.hero h1 { font-size: 20px; font-weight: 700; letter-spacing: -.025em; }
+.hero p { margin-top: 4px; color: var(--text-2); }
+.tiles { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+.tile { position: relative; min-width: 104px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--c) 8%, transparent); border: 1px solid color-mix(in srgb, var(--c) 24%, transparent); }
+.tile b { display: block; font-size: 24px; line-height: 1.15; font-weight: 700; color: var(--c); }
+.tile span { font-size: 12px; color: var(--text-2); }
+
+/* 掌握之路：1/2/4/7/15/30 天六轮 + 已掌握（颜色用系统语义色：橙 → 琥珀 → 青 → 绿） */
+.road { margin-top: 12px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--bg-surface) 40%, transparent); border: 1px solid var(--border-hover); }
+.road-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.road-head b { display: inline-flex; align-items: center; font-size: 13px; }
+.road-head span { font-size: 12px; color: var(--text-3); }
+.road-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 12px; align-items: end; }
+.step { text-align: center; }
+.step .bar { width: 100%; max-width: 70px; margin: 0 auto 6px; display: flex; align-items: flex-start; justify-content: center; padding-top: 4px; border-radius: 3px 3px 2px 2px;
+  font-weight: 700; font-size: 13px; color: #0b0d18; background: linear-gradient(180deg, var(--s), color-mix(in srgb, var(--s) 70%, #000)); }
+html[data-theme="light"] .step .bar { color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--s) 88%, #fff), var(--s)); }
+.step .lb { font-size: 12px; font-weight: 600; }
+.step .dy { font-size: 11px; color: var(--text-3); }
+.s1 { --s: var(--red); } .s2 { --s: color-mix(in srgb, var(--red) 55%, var(--amber)); } .s3 { --s: var(--amber); }
+.s4 { --s: color-mix(in srgb, var(--amber) 50%, var(--teal)); } .s5 { --s: var(--teal); } .s6 { --s: color-mix(in srgb, var(--teal) 55%, var(--green)); } .s7 { --s: var(--green); }
+
+/* 小阶梯 + 掌握度条 */
+.ladder { display: inline-flex; align-items: center; gap: 3px; }
+.ladder i { width: 13px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 32%, transparent); }
+.ladder i.f { background: var(--green); }
+.ladder i.c { background: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 26%, transparent); }
+.ladder.over i.c { background: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 26%, transparent); }
+.mbar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-3) 24%, transparent); overflow: hidden; }
+.mbar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--red), var(--amber)); }
+.mbar.mid i { background: linear-gradient(90deg, var(--amber), var(--teal)); }
+.mbar.hi i { background: linear-gradient(90deg, var(--teal), var(--green)); }
+
+/* ---------- 错题卡片 ---------- */
+.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.q { padding: 14px 15px 15px 18px; cursor: pointer; overflow: hidden; transition: border-color .15s, background .15s; }
+.q > .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); border-radius: 4px 0 0 4px; }
+.q:hover { border-color: color-mix(in srgb, var(--c) 40%, var(--glass-border)); }
+.q.star { background: linear-gradient(160deg, color-mix(in srgb, var(--amber) 9%, transparent), transparent 55%), var(--glass); }
+.q-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.q-stem { margin: 9px 0; font-size: 14px; line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.q-kps { display: flex; gap: 6px; flex-wrap: wrap; }
+.q-m { margin-top: 11px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-2); }
+.q-m .mbar { flex: 1; }
+.q-foot { margin-top: 9px; display: flex; align-items: center; font-size: 12px; color: var(--text-3); }
+.q-note { margin-top: 9px; padding: 5px 9px; border-radius: 4px; font-size: 12.5px; color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+
+/* ---------- 抽屉 ---------- */
+.mask { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.5); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.mask.on { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 21; width: min(540px, 100vw); padding: 20px 20px 40px; overflow-y: auto; transform: translateX(104%); transition: transform .26s cubic-bezier(.16,1,.3,1);
+  background: var(--bg-surface); border-left: 1px solid var(--border-hover); }
+html[data-theme="dark"] .drawer { background: #12162b; }
+.drawer.on { transform: none; }
+.drawer h4 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .05em; color: var(--text-3); }
+
+/* ---------- 录入页 ---------- */
+.flow { display: flex; align-items: center; margin-top: 12px; flex-wrap: wrap; row-gap: 8px; }
+.flow .f { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--border-hover); background: color-mix(in srgb, var(--bg-surface) 40%, transparent); font-size: 13px; }
+.flow .f b { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; background: var(--indigo); color: var(--pri-text); }
+.flow .f.done { border-color: color-mix(in srgb, var(--green) 35%, transparent); background: color-mix(in srgb, var(--green) 9%, transparent); }
+.flow .f.done b { background: var(--green); color: #0b0d18; }
+.flow .f.now { border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.flow .f.now b { background: var(--amber); color: #0b0d18; }
+.flow .line { flex: 0 0 28px; height: 1px; background: var(--border-strong); }
+.two { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 10px; align-items: stretch; min-height: calc(100dvh - 30px); }
+/* 录入卡片：纵向 flex；「题目」（上传区 / 手输题干）吃掉剩余高度，「我的错误解答」「我卡在哪一步」默认 3 行、随内容增高 */
+.fill-col { display: flex; flex-direction: column; }
+.fill-col .grow { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.fill-col .grow > .seg { align-self: flex-start; }
+.fill-col .grow > textarea.input { flex: 1; min-height: 73px; resize: none; }   /* 手输题干：至少 3 行，其余空间铺满 */
+.fill-col .grow > .drop { flex: 1; min-height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; }   /* 上传区：更大，并吃掉剩余高度 */
+.fill-col .grow > .drop .ic { width: 56px; height: 56px; font-size: 24px; margin-bottom: 12px; }
+.fill-col .auto { flex: 0 0 auto; }
+.fill-col .auto > textarea.input { min-height: 73px; resize: none; field-sizing: content; }   /* 默认 3 行（3×20.8 + 上下 5px ≈ 73px），内容变多自动增高 */
+.drop { margin-top: 10px; padding: 28px 20px; text-align: center; border-radius: 4px; border: 1px dashed var(--indigo-border); background: var(--indigo-dim); }
+.drop .ic { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 4px; background: var(--indigo-dim); border: 1px solid var(--indigo-border); color: var(--indigo); font-size: 20px; }
+.recent { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); }
+.recent:first-child { border-top: 0; }
+.recent .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--indigo-border); border-top-color: var(--indigo); animation: sp 1s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+.ring { --v: 15%; position: relative; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: conic-gradient(var(--indigo) var(--v), color-mix(in srgb, var(--text-3) 26%, transparent) 0); }
+.ring::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--bg-surface); }
+.ring b { position: relative; font-size: 13px; }
+
+/* ---------- 分析结果 ---------- */
+.res { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 20px; }
+.paper { padding: 14px; border-radius: 3px; background: #fbf7ea; color: #3b3a35; font-family: "Kaiti SC", "STKaiti", serif; font-size: 15px; line-height: 30px;
+  background-image: repeating-linear-gradient(#fbf7ea 0 29px, #e9dfc4 29px 30px); transform: rotate(-1deg); box-shadow: 0 8px 20px rgba(0,0,0,.25); }
+.paper .red { color: #c2410c; text-decoration: line-through wavy; }
+.warn-field .input, .warn-field .multi { border-color: color-mix(in srgb, var(--amber) 65%, transparent); }
+.multi { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 30px; padding: 3px 8px; border-radius: 4px; border: 1px solid var(--input-border); background: var(--input-bg); }
+.ai { position: relative; margin-top: 10px; padding: 14px 15px 15px 18px; background: var(--glass); border: 1px solid var(--indigo-border); border-radius: 4px; box-shadow: var(--glass-shadow); }
+.ai::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--indigo); border-radius: 4px 0 0 4px; }
+.ai-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ai-title { display: inline-flex; align-items: center; font-weight: 700; color: var(--indigo); }
+.view-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.view-chips button { height: 24px; padding: 0 10px; border-radius: 9999px; font-size: 12px; color: var(--c); background: color-mix(in srgb, var(--c) 10%, transparent); border: 1.5px solid color-mix(in srgb, var(--c) 28%, transparent); }
+.view-chips button.on { background: color-mix(in srgb, var(--c) 24%, transparent); border-color: var(--c); font-weight: 700; }
+.steps { list-style: none; position: relative; margin-top: 12px; }
+.steps li { position: relative; display: flex; gap: 12px; padding-bottom: 12px; }
+.steps li::before { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 1px; background: var(--indigo-border); }
+.steps li:last-child::before { display: none; }
+.steps .n { flex: 0 0 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; background: var(--indigo-dim); border: 1px solid var(--indigo-border); color: var(--indigo); }
+.steps .eq { margin-top: 2px; font-family: "JetBrains Mono", monospace; color: var(--text-1); }
+.actbar { position: sticky; bottom: 0; margin-top: 10px; display: flex; gap: 10px; justify-content: flex-end; align-items: center; padding: 10px 15px; }
+
+/* ---------- 复习 ---------- */
+.seglist { display: flex; gap: 4px; max-width: 480px; flex: 1; }
+.seglist i { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 28%, transparent); }
+.seglist i.d { background: var(--indigo); }
+.seglist i.c { background: var(--amber); }
+.focus { max-width: 760px; margin: 10px auto 0; padding: 14px 15px 15px; overflow: hidden; }
+.focus > .stripe { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--c); border-radius: 4px 4px 0 0; }
+.focus .stem { margin: 14px 0 4px; font-size: 17px; line-height: 1.85; }
+.rate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+.rate button { padding: 14px 10px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--c) 36%, transparent); background: color-mix(in srgb, var(--c) 9%, transparent); color: var(--c); font-size: 15px; font-weight: 700; transition: background .15s, border-color .15s; }
+.rate button small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--text-2); }
+.rate button:hover { background: color-mix(in srgb, var(--c) 18%, transparent); border-color: var(--c); }
+.feedback { margin-top: 10px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--green) 9%, transparent); border: 1px solid color-mix(in srgb, var(--green) 28%, transparent); }
+.mchange { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.mchange .mbar { flex: 1; height: 8px; }
+
+/* ---------- 监控 ---------- */
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.kpi { padding: 14px 16px; overflow: hidden; }
+.kpi > .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); border-radius: 4px 0 0 4px; }
+.kpi b { display: block; font-size: 24px; font-weight: 700; line-height: 1.2; color: var(--c); }
+.kpi span { font-size: 12.5px; color: var(--text-2); }
+.kpi em { display: block; margin-top: 1px; font-style: normal; font-size: 12px; color: var(--text-3); }
+.panels { display: grid; grid-template-columns: 1.9fr 1fr; gap: 10px; margin-top: 10px; }
+.bars { display: flex; align-items: center; gap: 10px; padding: 5px 0; color: var(--text-2); }
+.bars .l { width: 92px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .t { flex: 1; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-3) 24%, transparent); overflow: hidden; }
+.bars .t i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
+.bars b { width: 36px; text-align: right; color: var(--text-1); }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 0 12px; height: 38px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--text-3); background: var(--th-bg); border-bottom: 1px solid var(--border-hover); }
+td { padding: 0 12px; height: 36px; border-bottom: 1px solid var(--row-line); }
+tr:hover td { background: var(--row-hover); }
+
+/* ---------- 设计说明 ---------- */
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sw div { display: flex; flex-direction: column; justify-content: flex-end; min-height: 56px; padding: 10px 12px; border-radius: 4px; font-size: 12.5px; font-weight: 600; color: #0b0d18; }
+html[data-theme="light"] .sw div { color: #fff; }
+.sw small { font-weight: 400; opacity: .85; font-family: "JetBrains Mono", monospace; font-size: 11px; }
+.spec td { height: auto; padding: 9px 12px; vertical-align: top; }
+.spec td:first-child { width: 110px; color: var(--text-2); white-space: nowrap; }
+.spec tr:hover td { background: transparent; }
+.cmp { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+
+@media (max-width: 1100px) { .two, .panels, .res { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(2, 1fr); } .tiles { margin-left: 0; } }
+@media (max-width: 860px) { .side { display: none; } .rate { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21.5 2.5L10.8 13.2"/><path d="M21.5 2.5l-6.7 19-4-8.6-8.6-4z"/><path d="M5.2 17.8l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.3-2h5.4L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.3"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14.5 3.5V8H19M9 12.5h6M9 16h6"/></symbol>
+  <symbol id="i-steps" viewBox="0 0 24 24"><path d="M3.5 19.5H8v-4h4.5v-4H17V7.5h3.5"/><path d="M17 4.5v3M20.5 7.5h-3.5"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M11 3l2 5.4L18.4 10.4 13 12.4 11 17.8 9 12.4 3.6 10.4 9 8.4z"/><path d="M19 15.5l.8 2.1 2.1.8-2.1.8L19 21.3l-.8-2.1-2.1-.8 2.1-.8z"/></symbol>
+  <symbol id="i-check-list" viewBox="0 0 24 24"><path d="M10 6.5h10M10 12h10M10 17.5h10"/><path d="M3.8 6.3l1.2 1.2 2.2-2.4M3.8 11.8l1.2 1.2 2.2-2.4M3.8 17.3l1.2 1.2 2.2-2.4"/></symbol>
+  <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.8v5M12 16.2v.1"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-.9 2-1.8 0-1.6-1.3-1.7-1.3-3 0-1 .8-1.7 1.9-1.7H17a3.5 3.5 0 0 0 3.5-3.5C20.5 7 16.8 3.5 12 3.5z"/><path d="M7.8 11.5v.1M10.2 7.8v.1M14.2 7.8v.1"/></symbol>
+</svg>
+<div class="shell">
+
+  <aside class="side">
+    <div class="logo">MESH Admin<small>错题本 · UI 设计稿 v2</small></div>
+    <div id="nav-student">
+      <div class="nav-label">错题本</div>
+      <button class="nav on" data-go="entry"  style="--c:var(--sky)"><i></i>录入错题</button>
+      <button class="nav"    data-go="result" style="--c:var(--purple)"><i></i>分析结果与 AI 解答</button>
+      <button class="nav"    data-go="book"   style="--c:var(--indigo)"><i></i>我的错题本</button>
+      <button class="nav"    data-go="review" style="--c:var(--green)"><i></i>今日复习</button>
+    </div>
+    <div id="nav-admin" class="hidden">
+      <div class="nav-label">运营</div>
+      <button class="nav" data-go="monitor" style="--c:var(--amber)"><i></i>错题识别监控</button>
+    </div>
+    <div class="nav-label">设计</div>
+    <button class="nav" data-go="spec" style="--c:var(--text-3)"><i></i>设计说明</button>
+    <div class="side-foot">
+      <div class="seg fill" id="role"><button class="on" data-role="student">学生 / 家长</button><button data-role="admin">管理员</button></div>
+      <div class="seg fill" id="theme"><button class="on" data-theme="dark">深色</button><button data-theme="light">浅色</button></div>
+    </div>
+  </aside>
+
+  <main class="main">
+
+  <!-- ============ 1. 录入错题 ============ -->
+  <section class="page on" id="p-entry">
+    <div class="two">
+      <div class="panel pad fill-col">
+        <div class="row wrap" style="margin-bottom:14px"><h2 class="h2"><svg class="ti" aria-hidden="true"><use href="#i-camera"/></svg>录入错题</h2><span class="muted sp" style="font-size:12px">今日已识别 <b class="mono" style="color:var(--text-1)">3/20</b> · 手输不占次数</span></div>
+        <div class="row wrap gap-lg" style="align-items:flex-start">
+          <div class="field" style="flex:1;min-width:240px"><label>学科</label>
+            <div class="seg fill" id="subj"><button class="on">数学</button><button>物理</button><button>化学</button></div></div>
+          <div class="field" style="flex:1;min-width:200px"><label>来源（选填）</label><div class="combo"><input class="input" placeholder="选择或直接输入，如：期中试卷" list="src-list"><datalist id="src-list"><option value="期中试卷"><option value="期末试卷"><option value="月考"><option value="周测"><option value="单元测试"><option value="课堂练习"><option value="家庭作业"><option value="课外辅导"><option value="教辅资料"></datalist></div></div>
+        </div>
+        <div class="field grow" style="margin-top:14px"><label>题目</label>
+          <div class="seg" id="mode"><button class="on" data-m="photo">上传图片</button><button data-m="text">手输题干</button></div>
+          <div class="drop" id="m-photo">
+            <div class="ic">▲</div>
+            <div style="font-weight:600">拖入图片，或点击上传</div>
+            <div class="muted" style="font-size:12.5px;margin-top:3px">一张图一道题，最多 4 张，每张不超过 6MB。图片里请避开姓名等个人信息。</div>
+          </div>
+          <textarea class="input hidden" id="m-text" rows="3" style="margin-top:10px" placeholder="输入题干，公式可用 LaTeX，如 $x^2+1$"></textarea>
+        </div>
+        <div class="field auto" style="margin-top:14px"><label>我的错误解答（选填，写了 AI 能指出错在哪一步）</label><textarea class="input" rows="3">2(x+3)=14 → 2x+3=14 → x=5.5</textarea></div>
+        <div class="field auto" style="margin-top:12px"><label>我卡在哪一步（选填）</label><textarea class="input" rows="3">不知道括号要不要都乘</textarea></div>
+        <div class="row" style="margin-top:18px;flex-shrink:0"><button class="btn pri"><svg class="ti" aria-hidden="true"><use href="#i-send"/></svg>提交分析</button><span class="muted" style="font-size:12.5px">通常几十秒内完成，可以先离开。</span></div>
+      </div>
+
+      <div class="panel pad" style="align-self:stretch">
+        <div class="row"><h2 class="h2"><svg class="ti" aria-hidden="true"><use href="#i-doc"/></svg>我录入的题</h2><span class="muted sp" style="font-size:12px">进行中 / 待确认 / 失败</span></div>
+        <div style="margin-top:6px">
+          <div class="recent"><span class="tag info"><span class="spin"></span>识别中</span><span class="t">已知 f(x)=x²+2x+1，求 f(3) 的值</span></div>
+          <div class="recent"><span class="tag warn dot">待确认</span><span class="t">解方程 2(x+3)=14</span><span class="tag warn">需核对</span></div>
+          <div class="recent"><span class="tag warn dot">待确认</span><span class="t">R₁=4Ω，R₂=6Ω 串联，求总电阻</span></div>
+          <div class="recent"><span class="tag bad dot">识别失败</span><span class="t">（图片不清楚）</span><button class="link">重试</button></div>
+        </div>
+        <div class="callout" style="--c:var(--indigo);margin-top:12px"><b>小提示</b><span>写字清楚、光线均匀识别更准；识别不准也没关系，下一步可以直接改。</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 2. 分析结果与 AI 解答 ============ -->
+  <section class="page" id="p-result">
+    <div class="row wrap" style="margin-bottom:10px">
+      <button class="btn">← 返回录入</button>
+      <div class="flow" style="margin:0 0 0 6px">
+        <div class="f done"><b>✓</b>识别题干</div><div class="line"></div>
+        <div class="f done"><b>✓</b>分析与解答</div><div class="line"></div>
+        <div class="f now"><b>3</b>核对确认</div>
+      </div>
+    </div>
+
+    <div class="panel pad">
+      <div class="callout" style="--c:var(--amber);margin-bottom:16px"><b>有 2 项把握不大</b><span>知识点和错因用橙色边框标出了，请重点看一眼。</span></div>
+      <div class="res">
+        <div>
+          <div class="paper">解方程 2(x+3)=14<br>解：2x+3=14<br><span class="red">2x = 11</span><br>x = 5.5</div>
+          <div class="muted" style="font-size:12px;margin-top:10px;text-align:center">原图 · 点击放大</div>
+        </div>
+        <div style="display:grid;gap:14px;align-content:start">
+          <div class="field"><label>题干（可修改）</label><textarea class="input" rows="2">解方程 2(x+3)=14</textarea></div>
+          <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px">
+            <div class="field warn-field"><label>知识点 <span style="color:var(--amber);margin-left:6px">没映射上，请选择</span></label>
+              <div class="multi"><span class="tag pri">去括号 ✕</span><span class="tag pri">一元一次方程 ✕</span><span class="muted" style="font-size:12px">＋ 添加</span></div></div>
+            <div class="field"><label>题型</label><div class="input select">解答题</div></div>
+            <div class="field"><label>难度</label><div class="input select">基础</div></div>
+          </div>
+          <div class="field warn-field"><label>错因</label>
+            <div class="row wrap"><div class="input select" style="width:240px">方法选错</div><span class="tag dot" style="--c:var(--p-deduce)">这题主要练「推演力」</span></div></div>
+          <div class="callout" style="--c:var(--text-3)"><b style="color:var(--text-2)">我填写的</b><span>错误解答：2(x+3)=14 → 2x+3=14 → x=5.5 · 卡在：不知道括号要不要都乘</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ai">
+      <div class="ai-head">
+        <span class="ai-title"><svg class="ti" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 解答</span>
+        <span class="muted" style="font-size:12px">按「建构力」的思路讲</span>
+        <div class="view-chips sp" id="views">
+          <button style="--c:var(--p-insight)">洞察力</button><button class="on" style="--c:var(--p-construct)">建构力</button><button style="--c:var(--p-deduce)">推演力</button><button style="--c:var(--p-adapt)">调适力</button><button style="--c:var(--p-migrate)">迁移力</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px"><span class="muted" style="font-size:12px">参考答案</span><b class="mono" style="font-size:17px;color:var(--green)">x = 4</b></div>
+      <ol class="steps">
+        <li><span class="n">1</span><div>先看括号：2 乘的是<b>整个</b>括号。<div class="eq">2(x+3) = 2·x + 2·3 = 2x + 6</div></div></li>
+        <li><span class="n">2</span><div>方程变成 2x + 6 = 14，把 6 移到右边。<div class="eq">2x = 14 − 6 = 8</div></div></li>
+        <li><span class="n">3</span><div>两边同除以 2。<div class="eq">x = 4</div></div></li>
+      </ol>
+      <div class="callout" style="--c:var(--amber)"><b>你的解法</b><span>你把 2(x+3) 写成了 2x+3，括号里的 3 没有乘 2，错在去括号这一步。</span></div>
+      <div class="callout" style="--c:var(--purple);margin-top:8px"><b>易错点</b><span>括号前面的数要乘括号里的每一项；做完可以把 x=4 代回去检验。</span></div>
+    </div>
+
+    <div class="panel actbar">
+      <span class="muted" style="font-size:12.5px;margin-right:auto">确认后进入「我的错题本」，明天开始复习。</span>
+      <button class="btn">重新识别</button><button class="btn">暂不入本</button><button class="btn pri">确认入本</button>
+    </div>
+  </section>
+
+  <!-- ============ 3. 我的错题本 ============ -->
+  <section class="page" id="p-book">
+    <div class="panel hero">
+      <div class="hero-top">
+        <div>
+          <h1>下午好，小红</h1>
+          <p>今天有 12 道题到期，大约 15 分钟能复习完。</p>
+          <div class="row" style="margin-top:14px"><button class="btn pri" data-go="review">开始今日复习</button><button class="btn" data-go="entry">＋ 录入错题</button></div>
+        </div>
+        <div class="tiles">
+          <div class="tile" style="--c:var(--amber)"><b class="mono">38</b><span>待攻克</span></div>
+          <div class="tile" style="--c:var(--green)"><b class="mono">12</b><span>已攻克</span></div>
+          <div class="tile" style="--c:var(--indigo)"><b class="mono">12</b><span>今日复习</span></div>
+        </div>
+      </div>
+      <div class="road">
+        <div class="road-head"><b><svg class="ti" aria-hidden="true"><use href="#i-steps"/></svg>掌握之路</b><span>每道错题按 1 · 2 · 4 · 7 · 15 · 30 天复习，做对进下一轮，做错回第 1 轮</span></div>
+        <div class="road-grid">
+          <div class="step s1"><div class="bar" style="height:76px">14</div><div class="lb">第 1 轮</div><div class="dy">1 天</div></div>
+          <div class="step s2"><div class="bar" style="height:58px">9</div><div class="lb">第 2 轮</div><div class="dy">2 天</div></div>
+          <div class="step s3"><div class="bar" style="height:46px">7</div><div class="lb">第 3 轮</div><div class="dy">4 天</div></div>
+          <div class="step s4"><div class="bar" style="height:34px">4</div><div class="lb">第 4 轮</div><div class="dy">7 天</div></div>
+          <div class="step s5"><div class="bar" style="height:28px">3</div><div class="lb">第 5 轮</div><div class="dy">15 天</div></div>
+          <div class="step s6"><div class="bar" style="height:20px">1</div><div class="lb">第 6 轮</div><div class="dy">30 天</div></div>
+          <div class="step s7"><div class="bar" style="height:60px">12</div><div class="lb">已掌握 ✓</div><div class="dy">≥ 80%</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="filters">
+      <div class="seg"><button class="on">待攻克 38</button><button>已攻克 12</button></div>
+      <div class="seg"><button class="on">全部学科</button><button>数学</button><button>物理</button><button>化学</button></div>
+      <div class="seg"><button class="on">全部来源</button><button>平台训练</button><button>我录入的</button></div>
+      <input class="input sp" style="width:200px" placeholder="搜索题干">
+    </div>
+
+    <div class="grid3">
+      <article class="panel q star" style="--c:var(--p-construct)">
+        <span class="stripe"></span>
+        <div class="q-top"><span class="tag bad dot">已逾期 3 天</span><span class="tag warn">★ 老师重点</span><span class="tag plain">数学</span><span class="tag sp" style="--c:var(--p-construct)">建构力</span></div>
+        <div class="q-stem">解方程 2(x+3)=14，写出每一步的依据。</div>
+        <div class="q-kps"><span class="tag pri">去括号</span><span class="tag pri">一元一次方程</span><span class="tag plain">基础</span></div>
+        <div class="q-m"><span class="mono">42%</span><div class="mbar"><i style="width:42%"></i></div><span class="ladder over"><i class="f"></i><i class="c"></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="q-note">老师说：括号里每一项都要乘 2，再试一次。</div>
+      </article>
+      <article class="panel q" style="--c:var(--p-deduce)">
+        <span class="stripe"></span>
+        <div class="q-top"><span class="tag warn dot">今天复习</span><span class="tag plain">物理</span><span class="tag plain">我录入的</span><span class="tag sp" style="--c:var(--p-deduce)">推演力</span></div>
+        <div class="q-stem">R₁=4Ω 与 R₂=6Ω 串联接在 12V 电源上，求电路中的电流。</div>
+        <div class="q-kps"><span class="tag pri">串联电路</span><span class="tag pri">欧姆定律</span></div>
+        <div class="q-m"><span class="mono">58%</span><div class="mbar mid"><i style="width:58%"></i></div><span class="ladder"><i class="f"></i><i class="f"></i><i class="c"></i><i></i><i></i><i></i></span></div>
+        <div class="q-foot"><span>错因：公式选错</span><span class="sp">第 3 轮</span></div>
+      </article>
+      <article class="panel q" style="--c:var(--p-insight)">
+        <span class="stripe"></span>
+        <div class="q-top"><span class="tag info dot">明天复习</span><span class="tag plain">数学</span><span class="tag sp" style="--c:var(--p-insight)">洞察力</span></div>
+        <div class="q-stem">甲乙两地相距 360 km，两车同时相向而行，甲车速度比乙车快 20 km/h，3 小时后相遇，求两车速度。</div>
+        <div class="q-kps"><span class="tag pri">行程问题</span><span class="tag plain">进阶</span></div>
+        <div class="q-m"><span class="mono">31%</span><div class="mbar"><i style="width:31%"></i></div><span class="ladder"><i class="c"></i><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="q-foot"><span>错因：审题遗漏</span><span class="sp">第 1 轮</span></div>
+      </article>
+      <article class="panel q" style="--c:var(--p-none)">
+        <span class="stripe"></span>
+        <div class="q-top"><span class="tag info dot">5 天后复习</span><span class="tag plain">化学</span><span class="tag plain">平台训练</span><span class="tag plain sp">粗心</span></div>
+        <div class="q-stem">配平化学方程式：Fe + O₂ → Fe₃O₄</div>
+        <div class="q-kps"><span class="tag pri">化学方程式配平</span></div>
+        <div class="q-m"><span class="mono">66%</span><div class="mbar mid"><i style="width:66%"></i></div><span class="ladder"><i class="f"></i><i class="f"></i><i class="f"></i><i class="c"></i><i></i><i></i></span></div>
+        <div class="q-foot"><span>错因：计算粗心</span><span class="sp">第 4 轮</span></div>
+      </article>
+      <article class="panel q" style="--c:var(--p-migrate)">
+        <span class="stripe"></span>
+        <div class="q-top"><span class="tag info dot">9 天后复习</span><span class="tag plain">数学</span><span class="tag sp" style="--c:var(--p-migrate)">迁移力</span></div>
+        <div class="q-stem">把「鸡兔同笼」的思路用到：停车场共有 20 辆车，自行车和三轮车共 54 个轮子……</div>
+        <div class="q-kps"><span class="tag pri">二元一次方程组</span><span class="tag plain">挑战</span></div>
+        <div class="q-m"><span class="mono">74%</span><div class="mbar mid"><i style="width:74%"></i></div><span class="ladder"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="c"></i><i></i></span></div>
+        <div class="q-foot"><span>错因：换情境不会</span><span class="sp">第 5 轮</span></div>
+      </article>
+      <article class="panel q" style="--c:var(--p-adapt)">
+        <span class="stripe"></span>
+        <div class="q-top"><span class="tag ok dot">已掌握</span><span class="tag plain">数学</span><span class="tag sp" style="--c:var(--p-adapt)">调适力</span></div>
+        <div class="q-stem">已知 |a|=3，|b|=2，且 a&lt;b，求 a+b 的值。</div>
+        <div class="q-kps"><span class="tag pri">绝对值</span><span class="tag pri">有理数运算</span></div>
+        <div class="q-m"><span class="mono">86%</span><div class="mbar hi"><i style="width:86%"></i></div><span class="ladder"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></span></div>
+        <div class="q-foot"><span>错因：不验证不调整</span><span class="sp">已完成 6 轮</span></div>
+      </article>
+    </div>
+    <div class="muted" style="text-align:center;margin-top:16px;font-size:12.5px">点击任意一张卡片查看详情抽屉</div>
+  </section>
+
+  <!-- ============ 4. 今日复习 ============ -->
+  <section class="page" id="p-review">
+    <div class="row wrap">
+      <div><h1 class="page-title"><svg class="ti" aria-hidden="true"><use href="#i-refresh"/></svg>今日复习</h1><div class="page-sub">先自己想一想，再对答案；做对进下一轮，做错回到第 1 轮。</div></div>
+      <div class="seglist sp"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <span class="mono muted">第 4 / 12 题</span>
+    </div>
+
+    <div class="panel focus" style="--c:var(--p-construct)">
+      <span class="stripe"></span>
+      <div class="row wrap">
+        <span class="tag plain">数学</span><span class="tag pri">去括号</span><span class="tag pri">一元一次方程</span><span class="tag" style="--c:var(--p-construct)">建构力</span>
+        <span class="sp row" style="gap:8px"><span class="muted" style="font-size:12px">第 2 轮复习</span><span class="ladder"><i class="f"></i><i class="c"></i><i></i><i></i><i></i><i></i></span></span>
+      </div>
+      <div class="callout" style="--c:var(--amber);margin-top:12px"><b>★ 老师说</b><span>括号里每一项都要乘 2，再试一次。</span></div>
+      <div class="stem">解方程 2(x+3)=14，写出每一步的依据。</div>
+
+      <div id="rv-ask" class="row" style="margin-top:18px"><button class="btn pri" id="reveal">看答案</button><span class="muted" style="font-size:12.5px">想不出来也可以直接看，别着急。</span></div>
+
+      <div id="rv-ans" class="hidden">
+        <div class="ai" style="margin-top:16px">
+          <div class="ai-head"><span class="ai-title"><svg class="ti" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 解答</span><span class="row sp" style="gap:8px"><span class="muted" style="font-size:12px">参考答案</span><b class="mono" style="font-size:16px;color:var(--green)">x = 4</b></span></div>
+          <ol class="steps"><li><span class="n">1</span><div>2(x+3) = 2x + 6</div></li><li><span class="n">2</span><div>2x = 14 − 6 = 8</div></li><li><span class="n">3</span><div>x = 4</div></li></ol>
+        </div>
+        <div id="rv-rate">
+          <div class="muted" style="margin-top:16px">这道题你做得怎么样？</div>
+          <div class="rate">
+            <button style="--c:var(--green)" data-r="ok">做对了<small>进入第 3 轮</small></button>
+            <button style="--c:var(--amber)" data-r="bad">做错了<small>回到第 1 轮</small></button>
+            <button style="--c:var(--text-2)" data-r="no">不会做<small>回到第 1 轮</small></button>
+          </div>
+        </div>
+        <div id="rv-fb" class="feedback hidden">
+          <div style="font-weight:700;font-size:14px" id="fb-t">做得好！</div>
+          <div class="mchange"><span class="mono muted">42%</span><div class="mbar mid"><i id="fb-bar" style="width:42%;transition:width .9s ease"></i></div><b class="mono" id="fb-n" style="color:var(--green)">42%</b></div>
+          <div class="muted" style="font-size:12.5px;margin-top:8px" id="fb-s"></div>
+          <button class="btn pri" style="margin-top:12px">下一题</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5. 管理端 · 错题识别监控 ============ -->
+  <section class="page" id="p-monitor">
+    <div class="row wrap" style="margin-bottom:10px">
+      <div><h1 class="page-title"><svg class="ti" aria-hidden="true"><use href="#i-pulse"/></svg>错题识别监控</h1><div class="page-sub">学生、家长录入错题后，识别、分析与 AI 解答的运行情况（只读）</div></div>
+      <div class="seg sp"><button>近 7 天</button><button class="on">近 30 天</button><button>近 90 天</button></div>
+    </div>
+
+    <div class="kpis">
+      <div class="panel kpi" style="--c:var(--indigo)"><span class="stripe"></span><b class="mono">412</b><span>识别任务</span><em>进行中 3</em></div>
+      <div class="panel kpi" style="--c:var(--green)"><span class="stripe"></span><b class="mono">92.4%</b><span>成功率</span><em>成功 372 · 失败 30</em></div>
+      <div class="panel kpi" style="--c:var(--sky)"><span class="stripe"></span><b class="mono">6.8<small style="font-size:14px">s</small></b><span>平均耗时</span><em>最慢 38.2s</em></div>
+      <div class="panel kpi" style="--c:var(--purple)"><span class="stripe"></span><b class="mono">86.4万</b><span>token 用量</span><em>输入 61.2万 · 输出 25.2万</em></div>
+      <div class="panel kpi" style="--c:var(--amber)"><span class="stripe"></span><b class="mono">27</b><span>待学生确认</span><em>已入本 318</em></div>
+    </div>
+
+    <div class="panels">
+      <div class="panel pad">
+        <div class="row"><h2 class="h2"><svg class="ti" aria-hidden="true"><use href="#i-bars"/></svg>每日识别任务与失败</h2><span class="row sp" style="gap:12px;font-size:12px"><span class="muted"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--indigo);margin-right:5px"></i>任务数</span><span class="muted"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);margin-right:5px"></i>失败数</span></span></div>
+        <svg viewBox="0 0 640 220" style="width:100%;margin-top:8px" role="img" aria-label="每日识别任务与失败趋势">
+          <g stroke="currentColor" stroke-opacity=".10"><line x1="30" y1="30" x2="630" y2="30"/><line x1="30" y1="80" x2="630" y2="80"/><line x1="30" y1="130" x2="630" y2="130"/><line x1="30" y1="180" x2="630" y2="180"/></g>
+          <g fill="var(--indigo)" fill-opacity=".85">
+            <rect x="52" y="120" width="30" height="60" rx="3"/><rect x="104" y="92" width="30" height="88" rx="3"/><rect x="156" y="70" width="30" height="110" rx="3"/><rect x="208" y="100" width="30" height="80" rx="3"/><rect x="260" y="56" width="30" height="124" rx="3"/><rect x="312" y="40" width="30" height="140" rx="3"/><rect x="364" y="78" width="30" height="102" rx="3"/><rect x="416" y="110" width="30" height="70" rx="3"/><rect x="468" y="64" width="30" height="116" rx="3"/><rect x="520" y="86" width="30" height="94" rx="3"/><rect x="572" y="50" width="30" height="130" rx="3"/>
+          </g>
+          <polyline fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round" points="67,168 119,160 171,150 223,165 275,138 327,152 379,158 431,166 483,146 535,160 587,142"/>
+          <g fill="var(--red)"><circle cx="275" cy="138" r="3.5"/><circle cx="587" cy="142" r="3.5"/></g>
+          <g fill="currentColor" fill-opacity=".55" font-size="11" text-anchor="middle"><text x="67" y="204">11-17</text><text x="171" y="204">11-19</text><text x="275" y="204">11-21</text><text x="379" y="204">11-23</text><text x="483" y="204">11-25</text><text x="587" y="204">11-27</text></g>
+        </svg>
+      </div>
+      <div class="panel pad">
+        <h2 class="h2"><svg class="ti" aria-hidden="true"><use href="#i-alert"/></svg>失败原因</h2>
+        <div style="margin-top:6px">
+          <div class="bars" style="--c:var(--red)"><span class="l">AI 服务异常</span><span class="t"><i style="width:80%"></i></span><b class="mono">12</b></div>
+          <div class="bars" style="--c:var(--amber)"><span class="l">超时</span><span class="t"><i style="width:56%"></i></span><b class="mono">8</b></div>
+          <div class="bars" style="--c:var(--purple)"><span class="l">识别不出题目</span><span class="t"><i style="width:42%"></i></span><b class="mono">6</b></div>
+          <div class="bars" style="--c:var(--sky)"><span class="l">模型不支持图片</span><span class="t"><i style="width:28%"></i></span><b class="mono">4</b></div>
+        </div>
+        <h2 class="h2" style="margin-top:18px"><svg class="ti" aria-hidden="true"><use href="#i-user"/></svg>今日识别用量 <span class="muted" style="font-weight:400;font-size:12px">上限 20/人</span></h2>
+        <div style="margin-top:6px">
+          <div class="bars" style="--c:var(--red)"><span class="l">吴彦祖</span><span class="t"><i style="width:100%"></i></span><b class="mono">20</b></div>
+          <div class="bars" style="--c:var(--indigo)"><span class="l">小红同学</span><span class="t"><i style="width:45%"></i></span><b class="mono">9</b></div>
+          <div class="bars" style="--c:var(--indigo)"><span class="l">测试同学</span><span class="t"><i style="width:15%"></i></span><b class="mono">3</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:10px;overflow:hidden">
+      <div class="row wrap" style="padding:14px 15px 10px">
+        <h2 class="h2"><svg class="ti" aria-hidden="true"><use href="#i-check-list"/></svg>识别任务</h2>
+        <div class="row sp" style="gap:8px"><input class="input" style="width:180px" placeholder="学生姓名 / 题干"><div class="seg"><button class="on">全部</button><button>失败</button><button>进行中</button></div></div>
+      </div>
+      <table>
+        <thead><tr><th>时间</th><th>学生</th><th>题目</th><th>阶段</th><th>状态</th><th>失败原因</th><th style="text-align:right">耗时</th><th style="text-align:right">token</th><th style="text-align:center">操作</th></tr></thead>
+        <tbody>
+          <tr><td class="mono muted">11-27 10:42</td><td>小红同学 <span class="tag plain" style="margin-left:4px">家长录入</span></td><td><span class="muted">数学 · 图片</span> 解方程 2(x+3)=14</td><td>分析解答</td><td><span class="tag ok dot">成功</span></td><td></td><td class="mono" style="text-align:right">7.2s</td><td class="mono" style="text-align:right">2,140</td><td style="text-align:center"><button class="link">详情</button></td></tr>
+          <tr><td class="mono muted">11-27 10:38</td><td>吴彦祖</td><td><span class="muted">物理 · 图片</span> （未识别出题干）</td><td>识别题干</td><td><span class="tag bad dot">失败</span></td><td style="color:var(--red)">AI 服务异常</td><td class="mono" style="text-align:right">0.8s</td><td class="mono" style="text-align:right">—</td><td style="text-align:center"><button class="link">详情</button><button class="link warn">重试</button></td></tr>
+          <tr><td class="mono muted">11-27 10:31</td><td>测试同学</td><td><span class="muted">化学 · 手输</span> 配平 Fe + O₂ → Fe₃O₄</td><td>分析解答</td><td><span class="tag info dot">进行中</span></td><td></td><td class="mono" style="text-align:right">—</td><td class="mono" style="text-align:right">—</td><td style="text-align:center"><button class="link">详情</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 6. 设计说明 ============ -->
+  <section class="page" id="p-spec">
+    <h1 class="page-title"><svg class="ti" aria-hidden="true"><use href="#i-palette"/></svg>设计说明</h1>
+    <div class="page-sub">全部数值取自系统 style.scss 的最终生效样式；颜色只用来表达两件真实的事：这题练哪一力、复习走到了哪一步。</div>
+
+    <div class="panel pad" style="margin-top:10px">
+      <h2 class="h2" style="margin-bottom:10px">与系统对齐的控件（实际渲染，30px / 4px / 13px）</h2>
+      <div class="cmp">
+        <input class="input" style="width:180px" placeholder="输入框 30px">
+        <div class="input select" style="width:150px">选择框 30px</div>
+        <button class="btn">默认按钮</button>
+        <button class="btn pri">主按钮</button>
+        <div class="seg"><button class="on">分段 A</button><button>分段 B</button></div>
+        <span class="tag pri">标签 22px 胶囊</span><span class="tag ok dot">已掌握</span><span class="tag warn dot">待确认</span><span class="tag bad dot">已逾期</span>
+      </div>
+    </div>
+
+    <div class="panel pad" style="margin-top:10px">
+      <h2 class="h2" style="margin-bottom:10px">高亮与五力色（取自系统令牌，深 / 浅色各一套）</h2>
+      <div class="sw">
+        <div style="background:var(--indigo)">高亮 / 主色<small>深 #9aa4ef · 浅 #5e8df9</small></div>
+        <div style="background:var(--p-insight)">洞察力<small>读懂条件</small></div>
+        <div style="background:var(--p-construct)">建构力<small>列式 / 概念</small></div>
+        <div style="background:var(--p-deduce)">推演力<small>推导步骤</small></div>
+        <div style="background:var(--p-adapt)">调适力<small>验证 / 调整</small></div>
+        <div style="background:var(--p-migrate)">迁移力<small>换情境</small></div>
+        <div style="background:var(--p-none)">非能力失分<small>粗心，不计五力</small></div>
+      </div>
+      <h2 class="h2" style="margin:18px 0 10px">状态色（徽标、进度条、阶梯）</h2>
+      <div class="sw">
+        <div style="background:var(--red)">已逾期 / 失败<small>深 #f97316 · 浅 #ef4444</small></div>
+        <div style="background:var(--amber)">今天复习 / 待确认<small>需要处理</small></div>
+        <div style="background:var(--teal)">复习中段<small>第 5~6 轮</small></div>
+        <div style="background:var(--green)">已掌握 / 成功<small>≥ 80%</small></div>
+      </div>
+    </div>
+
+    <div class="panel pad" style="margin-top:10px">
+      <h2 class="h2" style="margin-bottom:6px">规则</h2>
+      <table class="spec">
+        <tr><td>圆角</td><td>面板、卡片、输入、选择、按钮、提示条、柱状图一律 4px；只有标签（22px 胶囊）、头像 / 圆点 / 环形进度是圆的</td></tr>
+        <tr><td>高度</td><td>输入、选择、按钮、分段、标签页统一 30px；标签 22px；表格行 44px、表头 36px；字号 13px</td></tr>
+        <tr><td>高亮色</td><td>只用系统主色（深 #9aa4ef / 浅 #5e8df9）：选中态、链接、焦点、AI 解答的左侧竖线、步骤编号；不使用紫 / 粉渐变</td></tr>
+        <tr><td>主按钮</td><td>深色：#eef0ff → #b6bdf5 → #9aa4ef 渐变 + 深色文字，hover 渐变右移；浅色：#7aa2ff → #5e8df9 + 白字 + 蓝色投影。每屏只有一个</td></tr>
+        <tr><td>面板</td><td>玻璃面板：半透明渐变底 + 极淡描边 + 左上角边缘高亮；阴影收紧（2px 8px），不用大范围投影；横幅也是同一种面板，不用大色块</td></tr>
+        <tr><td>颜色表达</td><td>错题卡左侧 3px 色带 = 这题练的力；状态标签（逾期 / 今天 / 明天 / 已掌握）；掌握度条（&lt;40% 橙→琥珀，40~79% 琥珀→青，≥80% 青→绿）；「掌握之路」柱从橙到绿逐轮过渡</td></tr>
+        <tr><td>语气</td><td>学生可见内容用鼓励口吻，不出现「弱」「差」「笨」；错误提示说明原因和下一步</td></tr>
+        <tr><td>动效</td><td>仅保留：页面进入轻微上浮、掌握度条增长、主按钮 hover 渐变；尊重「减少动态效果」</td></tr>
+      </table>
+    </div>
+  </section>
+
+  </main>
+</div>
+
+<div class="mask" id="mask"></div>
+<aside class="drawer" id="drawer" aria-label="错题详情">
+  <div class="row"><span class="tag bad dot">已逾期 3 天</span><span class="tag warn">★ 老师重点</span><button class="btn sp" id="close">关闭</button></div>
+  <h1 style="margin-top:12px;font-size:17px;line-height:1.55;font-weight:700">解方程 2(x+3)=14，写出每一步的依据。</h1>
+  <div class="row wrap" style="margin-top:8px"><span class="tag plain">数学</span><span class="tag pri">去括号</span><span class="tag pri">一元一次方程</span><span class="tag dot" style="--c:var(--p-construct)">这题主要练「建构力」</span></div>
+
+  <div class="panel" style="margin-top:14px;padding:14px 16px">
+    <div class="row"><span class="mono" style="font-size:28px;font-weight:700;color:var(--amber)">42%</span><div style="flex:1"><div class="mbar" style="height:8px"><i style="width:42%"></i></div><div class="muted" style="font-size:12px;margin-top:6px">掌握概率 42%，再做对 2 次左右就能掌握</div></div></div>
+    <div class="row" style="margin-top:10px;justify-content:space-between"><span class="muted" style="font-size:12px">复习进度 · 第 2 轮</span><span class="ladder over"><i class="f"></i><i class="c"></i><i></i><i></i><i></i><i></i></span></div>
+  </div>
+
+  <div class="callout" style="--c:var(--amber);margin-top:12px"><b>★ 老师说</b><span>括号里每一项都要乘 2，再试一次。</span></div>
+
+  <h4>我的错误解答</h4>
+  <div class="paper" style="transform:none;font-size:14px;padding:8px 14px">2(x+3)=14<br>2x+3=14 <span class="red">←</span><br>x = 5.5</div>
+
+  <h4>AI 解答</h4>
+  <div class="ai" style="margin-top:0">
+    <div class="ai-head"><span class="ai-title"><svg class="ti" aria-hidden="true"><use href="#i-sparkle"/></svg>AI 解答</span><span class="muted" style="font-size:12px">参考答案 <b class="mono" style="color:var(--green);margin-left:4px">x = 4</b></span></div>
+    <ol class="steps"><li><span class="n">1</span><div>2(x+3) = 2x + 6</div></li><li><span class="n">2</span><div>2x = 14 − 6 = 8</div></li><li><span class="n">3</span><div>x = 4</div></li></ol>
+    <div class="callout" style="--c:var(--amber)"><b>你的解法</b><span>括号里的 3 没有乘 2。</span></div>
+  </div>
+
+  <h4>我的笔记</h4>
+  <textarea class="input" rows="3" placeholder="记下这道题的关键点"></textarea>
+  <div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri">保存笔记</button></div>
+
+  <h4>复习记录</h4>
+  <div class="row" style="padding:5px 0;gap:14px"><span class="mono muted">11-24 20:15</span><span class="tag bad dot">做错了</span><span class="mono muted">掌握 30% → 18%</span></div>
+  <div class="row" style="padding:5px 0;gap:14px"><span class="mono muted">11-25 19:40</span><span class="tag ok dot">做对了</span><span class="mono muted">掌握 18% → 42%</span></div>
+</aside>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const store = { get(k, d) { try { return localStorage.getItem(k) || d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
+
+function go(id) {
+  $$('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + id));
+  $$('.nav').forEach(n => n.classList.toggle('on', n.dataset.go === id));
+  $('.main').scrollTop = 0; store.set('wb-page', id);
+}
+document.addEventListener('click', e => { const t = e.target.closest('[data-go]'); if (t) go(t.dataset.go); });
+
+function setRole(r, jump = true) {
+  $('#nav-student').classList.toggle('hidden', r !== 'student'); $('#nav-admin').classList.toggle('hidden', r !== 'admin');
+  $$('#role button').forEach(b => b.classList.toggle('on', b.dataset.role === r));
+  store.set('wb-role', r); if (jump) go(r === 'admin' ? 'monitor' : 'book');
+}
+$$('#role button').forEach(b => b.onclick = () => setRole(b.dataset.role));
+
+function setTheme(t) { document.documentElement.dataset.theme = t; $$('#theme button').forEach(b => b.classList.toggle('on', b.dataset.theme === t)); store.set('wb-theme', t); }
+$$('#theme button').forEach(b => b.onclick = () => setTheme(b.dataset.theme));
+
+/* 分段控件：同一组内单选 */
+$$('.seg').forEach(g => { if (g.id === 'role' || g.id === 'theme') return; $$('button', g).forEach(b => b.addEventListener('click', () => $$('button', g).forEach(x => x.classList.toggle('on', x === b)))); });
+$$('#mode button').forEach(b => b.addEventListener('click', () => { $('#m-photo').classList.toggle('hidden', b.dataset.m !== 'photo'); $('#m-text').classList.toggle('hidden', b.dataset.m !== 'text'); }));
+$$('#views button').forEach(b => b.onclick = () => $$('#views button').forEach(x => x.classList.toggle('on', x === b)));
+
+const drawer = $('#drawer'), mask = $('#mask');
+const openD = () => { drawer.classList.add('on'); mask.classList.add('on'); }, closeD = () => { drawer.classList.remove('on'); mask.classList.remove('on'); };
+$$('.q').forEach(c => c.onclick = openD); mask.onclick = closeD; $('#close').onclick = closeD;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeD(); });
+
+$('#reveal').onclick = () => { $('#rv-ask').classList.add('hidden'); $('#rv-ans').classList.remove('hidden'); };
+$$('#rv-rate button').forEach(b => b.onclick = () => {
+  const r = b.dataset.r, ok = r === 'ok', to = ok ? 60 : r === 'bad' ? 25 : 21;
+  $('#rv-rate').classList.add('hidden'); $('#rv-fb').classList.remove('hidden');
+  $('#fb-t').textContent = ok ? '做得好！这道题往前走了一步' : r === 'bad' ? '没关系，错的地方正好是要补的地方' : '不会也没关系，看过解答就是进步';
+  $('#fb-n').textContent = to + '%'; $('#fb-n').style.color = ok ? 'var(--green)' : 'var(--amber)';
+  $('#fb-s').textContent = ok ? '再做对 1 次左右就能掌握 · 下次复习：12 月 1 日（第 3 轮）' : '回到第 1 轮 · 明天再来一次，比今天更熟';
+  requestAnimationFrame(() => requestAnimationFrame(() => $('#fb-bar').style.width = to + '%'));
+});
+
+setTheme(store.get('wb-theme', 'dark'));
+const role = store.get('wb-role', 'student'); setRole(role, false); go(store.get('wb-page', role === 'admin' ? 'monitor' : 'entry'));
+</script>
+</body>
+</html>
