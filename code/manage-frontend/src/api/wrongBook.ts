@@ -66,7 +66,7 @@ export interface ExternalListItem {
   fail_reason: string | null; needs_attention: boolean; created_at: string
 }
 export interface WrongItem {
-  id: string; source_type: string; stem_preview: string; subject: string | null; knowledge_points: KnowledgePoint[]
+  id: string; source_type: string; source_note: string | null; stem_preview: string; subject: string | null; knowledge_points: KnowledgePoint[]
   difficulty: string | null; mastery_prob: number; status: 'pending' | 'mastered'; review_stage: number
   next_review_at: string | null; overdue_days: number; teacher_flag: boolean; teacher_note: string | null
   error_cause_name: string | null; power: string | null; power_tip: string | null; created_at: string

@@ -22,6 +22,15 @@ export const POWER_COLORS: Record<string, string> = {
   INSIGHT: 'var(--power-insight)', CONSTRUCT: 'var(--power-construct)', DEDUCE: 'var(--power-deduce)',
   ADAPT: 'var(--power-adapt)', MIGRATE: 'var(--power-migrate)',
 }
+/** 错题来源：平台训练 / 图片录入 / 手输录入，各配一个系统图标（卡片底部用「图标 + 弱化文字」表达，不做成标签） */
+export const SOURCE_TYPES: Record<string, { icon: string; text: string }> = {
+  training: { icon: 'play', text: '平台训练' },
+  photo: { icon: 'camera', text: '图片录入' },
+  manual: { icon: 'edit', text: '手输录入' },
+}
+export const sourceText = (type: string, note?: string | null) =>
+  `${(SOURCE_TYPES[type] ?? SOURCE_TYPES.training).text}${note ? ` · ${note}` : ''}`
+
 /** 五力图标（系统 icons 目录里已有的 power_* 图标） */
 export const POWER_ICONS: Record<string, string> = {
   INSIGHT: 'power_insight', CONSTRUCT: 'power_construct', DEDUCE: 'power_deduce', ADAPT: 'power_adapt', MIGRATE: 'power_migrate',

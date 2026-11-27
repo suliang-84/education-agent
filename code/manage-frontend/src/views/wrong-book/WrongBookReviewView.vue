@@ -34,7 +34,7 @@
         <WbTag v-for="k in cur.knowledge_points.slice(0, 3)" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
         <WbTag v-if="cur.power" :color="powerColor(cur.power)"><SvgIcon :name="POWER_ICONS[cur.power]" :size="12" />{{ POWER_NAMES[cur.power] }}</WbTag>
         <span class="wb-sp wb-row" style="gap: 8px">
-          <span class="wb-muted" style="font-size: 12px">第 {{ cur.review_stage }} 轮复习</span>
+          <span class="wb-muted" style="font-size: 12px">第 <b class="wb-round-n" :style="{ '--c': cur.overdue_days > 0 ? 'var(--red)' : 'var(--amber)' }">{{ cur.review_stage }}</b> 轮复习</span>
           <ReviewLadder :stage="cur.review_stage" :overdue="cur.overdue_days > 0" />
         </span>
       </div>

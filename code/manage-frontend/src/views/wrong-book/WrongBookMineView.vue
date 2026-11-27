@@ -56,7 +56,6 @@
           <WbTag v-if="it.teacher_flag" color="var(--amber)">★ 老师重点</WbTag>
           <WbTag>{{ it.subject }}</WbTag>
           <DifficultyBadge :difficulty="it.difficulty" />
-          <WbTag v-if="it.source_type !== 'training'">我录入的</WbTag>
           <WbTag v-if="it.power" :color="powerColor(it.power)" class="wb-sp"><SvgIcon :name="POWER_ICONS[it.power]" :size="12" />{{ POWER_NAMES[it.power] }}</WbTag>
           <WbTag v-else-if="it.error_cause_name" class="wb-sp">{{ it.error_cause_name }}</WbTag>
         </div>
@@ -71,11 +70,14 @@
           <MasteryBar :value="it.mastery_prob" />
           <ReviewLadder :stage="it.review_stage" :mastered="it.status === 'mastered'" :overdue="it.overdue_days > 0" />
         </div>
-        <div v-if="it.teacher_note" class="q__note">老师说：{{ it.teacher_note }}</div>
-        <div v-else-if="it.error_cause_name || it.next_review_at" class="q__foot">
-          <span v-if="it.error_cause_name">错因：{{ it.error_cause_name }}</span>
-          <span class="wb-sp">{{ it.status === 'mastered' ? '已掌握' : `第 ${it.review_stage} 轮` }}</span>
+        <div class="q__foot">
+          <span class="q__src" :title="sourceText(it.source_type, it.source_note)">
+            <SvgIcon :name="(SOURCE_TYPES[it.source_type] ?? SOURCE_TYPES.training).icon" :size="12" />
+            <span class="q__src-t">{{ sourceText(it.source_type, it.source_note) }}<template v-if="it.error_cause_name"> · 错因：{{ it.error_cause_name }}</template></span>
+          </span>
+          <span class="q__round"><template v-if="it.status === 'mastered'">已掌握</template><template v-else>第 <b class="wb-round-n" :style="{ '--c': it.overdue_days > 0 ? 'var(--red)' : 'var(--amber)' }">{{ it.review_stage }}</b> 轮</template></span>
         </div>
+        <div v-if="it.teacher_note" class="q__note">老师说：{{ it.teacher_note }}</div>
       </article>
     </div>
     <el-pagination v-if="total > query.size" v-model:current-page="query.page" :page-size="query.size" :total="total" layout="prev, pager, next" class="pager" @current-change="load" />
@@ -88,6 +90,7 @@
           <WbTag v-if="detail.teacher_flag" color="var(--amber)">★ 老师重点</WbTag>
         </div>
         <h3 class="dt__stem">{{ detail.stem }}</h3>
+        <div class="dt__src"><SvgIcon :name="(SOURCE_TYPES[detail.source_type] ?? SOURCE_TYPES.training).icon" :size="12" />来源：{{ sourceText(detail.source_type, detail.source_note) }}</div>
         <div class="wb-row wb-wrap" style="margin-top: 8px">
           <WbTag>{{ detail.subject }}</WbTag>
           <WbTag v-for="k in detail.knowledge_points" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
@@ -101,7 +104,7 @@
             <div style="flex: 1"><MasteryBar :value="detail.mastery_prob" :height="8" /><div class="wb-muted" style="font-size: 12px; margin-top: 6px">{{ detail.mastery_text }}</div></div>
           </div>
           <div class="wb-row" style="margin-top: 10px; justify-content: space-between">
-            <span class="wb-muted" style="font-size: 12px">复习进度 · 第 {{ detail.review_stage }} 轮</span>
+            <span class="wb-muted" style="font-size: 12px">复习进度 · 第 <b class="wb-round-n" :style="{ '--c': detail.overdue_days > 0 ? 'var(--red)' : 'var(--amber)' }">{{ detail.review_stage }}</b> 轮</span>
             <ReviewLadder :stage="detail.review_stage" :mastered="detail.status === 'mastered'" :overdue="detail.overdue_days > 0" />
           </div>
         </div>
@@ -155,7 +158,7 @@ import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
 import { wrongBookApi, type Overview, type WrongItem, type WrongItemDetail } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
 import { useAuthStore } from '@/stores/auth'
-import { POWER_ICONS, POWER_NAMES, ROAD_STEPS, SUBJECTS, powerColor } from './constants'
+import { POWER_ICONS, POWER_NAMES, ROAD_STEPS, SOURCE_TYPES, SUBJECTS, powerColor, sourceText } from './constants'
 import DifficultyBadge from '@/components/wrong-book/DifficultyBadge.vue'
 import './wrongBook.css'
 
@@ -301,7 +304,12 @@ html[data-theme='light'] .step__bar { color: #fff; background: linear-gradient(1
 .q__stem { margin: 9px 0; max-height: 46.2px; font-size: 14px; line-height: 1.65; color: var(--text-1); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .q__kps { display: flex; gap: 6px; flex-wrap: wrap; }
 .q__m { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 11px; font-size: 12px; color: var(--text-2); }
-.q__foot { display: flex; align-items: center; margin-top: 9px; font-size: 12px; color: var(--text-3); }
+/* 底部元信息：来源（小图标 + 弱化文字，放不下时省略）+ 错因，右侧是第几轮；来源不再做成标签 */
+.q__foot { display: flex; align-items: center; gap: 10px; margin-top: 9px; font-size: 12px; color: var(--text-3); }
+.q__src { display: inline-flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
+.q__src :deep(.svg-icon) { flex-shrink: 0; opacity: 0.85; }
+.q__src-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q__round { flex-shrink: 0; }
 .q__note { margin-top: 9px; padding: 5px 9px; border-radius: 4px; font-size: 12.5px; color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
 .pager { justify-content: center; }
 
@@ -312,6 +320,7 @@ html[data-theme='light'] .step__bar { color: #fff; background: linear-gradient(1
 .dt__pct { font-size: 28px; font-weight: 700; }
 .dt h4 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-3); }
 .dt__txt { font-size: 14px; line-height: 1.75; color: var(--text-1); white-space: pre-wrap; }
+.dt__src { display: flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
 .dt__why { margin-top: 8px; font-size: 12.5px; line-height: 1.6; }
 .dt__log { display: flex; align-items: center; gap: 14px; padding: 5px 0; font-size: 12.5px; }
 

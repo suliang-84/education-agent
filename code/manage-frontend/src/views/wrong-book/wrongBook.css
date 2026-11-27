@@ -5,6 +5,8 @@
 
 /* 错题本各页面共用的版式（取自 10_错题本UI设计稿.html，数值与系统一致：块间距 10px，大卡片 14px 15px 15px，圆角 4px，控件 30px） */
 .wb-pad { padding: 14px 15px 15px; }
+/* 「第 N 轮」里的数字高亮：颜色同复习阶梯里当前那一格（琥珀；已逾期为橙），加粗、等宽 */
+.wb-round-n { font-family: 'JetBrains Mono', 'SF Mono', Consolas, monospace; font-weight: 700; font-size: 1.08em; color: var(--c, var(--amber)); }
 /* 题干悬停 tooltip：全文，最宽 420px，保留换行 */
 .el-popper.wb-stem-tip { max-width: 420px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-weight: 400; }
 .wb-row { display: flex; align-items: center; gap: 10px; }
