@@ -5,14 +5,16 @@
     <div class="wb-row wb-wrap rv-head">
       <div>
         <WbTitle icon="slot_review" page>今日复习</WbTitle>
-        <div class="wb-page-sub">先自己想一想，再对答案；做对进下一轮，做错回到第 1 轮。</div>
+        <div class="wb-page-sub">先自己想一想，写下答案再提交；直接看答案，这道题会回到第 1 轮。</div>
       </div>
       <template v-if="queue.length && !done">
         <div class="rv-seg wb-sp"><i v-for="k in totalCount" :key="k" :class="{ d: k <= reviewed, c: k === reviewed + 1 }" /></div>
-        <span class="wb-mono wb-muted">第 {{ reviewed + 1 }} / {{ totalCount }} 题</span>
+        <span class="wb-mono wb-muted">第 {{ Math.min(reviewed + 1, totalCount) }} / {{ totalCount }} 题</span>
       </template>
     </div>
 
+    <!-- 答题卡在剩余空间里水平 + 垂直居中；卡片比空间高时撑开，页面内部滚动 -->
+    <div class="rv-stage">
     <div v-if="loading" class="surface wb-pad rv-card"><el-skeleton :rows="5" animated /></div>
 
     <div v-else-if="!queue.length && !done" class="surface wb-pad rv-card rv-center">
@@ -21,60 +23,95 @@
       </el-empty>
     </div>
 
+    <!-- 小结 -->
     <div v-else-if="done" class="surface wb-pad rv-card rv-center">
-      <el-result icon="success" title="今日复习完成" :sub-title="`本次复习 ${reviewed} 道，做对 ${correct} 道`">
-        <template #extra><el-button type="primary" @click="router.push('/wrong-book/mine')">回到我的错题本</el-button></template>
+      <el-result icon="success" title="今日复习完成" :sub-title="`本次复习 ${reviewed} 道`">
+        <template #extra>
+          <div class="sum">
+            <div class="sum__i" style="--c: var(--green)"><b class="wb-mono">{{ correct }}</b><span>做对</span></div>
+            <div class="sum__i" style="--c: var(--indigo)"><b class="wb-mono">{{ advanced }}</b><span>进入下一轮</span></div>
+            <div class="sum__i" style="--c: var(--amber)"><b class="wb-mono">{{ reset }}</b><span>回到第 1 轮</span></div>
+          </div>
+          <div class="wb-muted sum__t">{{ summaryText }}</div>
+          <el-button type="primary" @click="router.push('/wrong-book/mine')">回到我的错题本</el-button>
+        </template>
       </el-result>
     </div>
 
-    <div v-else class="surface wb-pad rv-card" :style="{ '--c': powerColor(cur.power) }">
-      <span class="rv-top" />
-      <div class="wb-row wb-wrap">
+    <!-- 题目卡片：与「我的错题本」卡片同一套标签、掌握度条和复习阶梯 -->
+    <article v-else :key="cur.id" class="surface rv-card q" :style="{ '--c': powerColor(cur.power) }">
+      <span class="wb-stripe" />
+      <div class="q__top">
         <WbTag>{{ cur.subject }}</WbTag>
+        <DifficultyBadge :difficulty="cur.difficulty" />
+        <WbTag v-if="cur.teacher_flag" color="var(--amber)">★ 老师重点</WbTag>
+        <WbTag v-if="cur.power" :color="powerColor(cur.power)" class="wb-sp"><SvgIcon :name="POWER_ICONS[cur.power]" :size="12" />{{ POWER_NAMES[cur.power] }}</WbTag>
+      </div>
+      <div class="q__kps">
         <WbTag v-for="k in cur.knowledge_points.slice(0, 3)" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
-        <WbTag v-if="cur.power" :color="powerColor(cur.power)"><SvgIcon :name="POWER_ICONS[cur.power]" :size="12" />{{ POWER_NAMES[cur.power] }}</WbTag>
-        <span class="wb-sp wb-row" style="gap: 8px">
-          <span class="wb-muted" style="font-size: 12px">第 <b class="wb-round-n" :style="{ '--c': cur.overdue_days > 0 ? 'var(--red)' : 'var(--amber)' }">{{ cur.review_stage }}</b> 轮复习</span>
-          <ReviewLadder :stage="cur.review_stage" :overdue="cur.overdue_days > 0" />
-        </span>
       </div>
       <div v-if="cur.teacher_note" class="wb-callout" style="--c: var(--amber); margin-top: 12px"><b>★ 老师说</b><span>{{ cur.teacher_note }}</span></div>
 
       <div class="rv-stem">{{ cur.stem }}</div>
       <el-image v-if="cur.image" :src="cur.image" :preview-src-list="[cur.image]" fit="contain" class="rv-img" />
 
-      <div v-if="!revealed" class="wb-row" style="margin-top: 18px">
-        <el-button type="primary" @click="revealed = true">看答案</el-button>
-        <span class="wb-muted" style="font-size: 12.5px">想不出来也可以直接看，别着急。</span>
+      <div class="q__m">
+        <span class="wb-mono">{{ Math.round(cur.mastery_prob * 100) }}%</span>
+        <MasteryBar :value="cur.mastery_prob" />
+        <ReviewLadder :stage="cur.review_stage" :overdue="cur.overdue_days > 0" />
+      </div>
+      <div class="q__foot">
+        <span class="q__src" :title="sourceText(cur.source_type, cur.source_note)">
+          <SvgIcon :name="(SOURCE_TYPES[cur.source_type] ?? SOURCE_TYPES.training).icon" :size="12" />
+          <span class="q__src-t">{{ sourceText(cur.source_type, cur.source_note) }}<template v-if="cur.error_cause_name"> · 错因：{{ cur.error_cause_name }}</template></span>
+        </span>
+        <span class="q__round">第 <b class="wb-round-n" :style="{ '--c': cur.overdue_days > 0 ? 'var(--red)' : 'var(--amber)' }">{{ cur.review_stage }}</b> 轮</span>
       </div>
 
-      <template v-else>
-        <div style="margin-top: 16px">
-          <AiSolutionCard v-if="cur.ai_solution" :solution="cur.ai_solution" />
-          <div v-else-if="cur.correct_answer" class="rv-answer"><span>参考答案</span>{{ cur.correct_answer }}</div>
-          <div v-else class="rv-answer rv-answer--muted">这道题没有保存参考答案，可以在「我的错题本」里查看详情。</div>
-        </div>
+      <div class="rv-sep" />
 
-        <template v-if="!feedback">
-          <div class="wb-muted" style="margin-top: 16px">这道题你做得怎么样？</div>
-          <div class="rate">
-            <button type="button" class="rate__btn" style="--c: var(--green)" :disabled="submitting" @click="submit('correct')">做对了<small>进入下一轮</small></button>
-            <button type="button" class="rate__btn" style="--c: var(--amber)" :disabled="submitting" @click="submit('wrong')">做错了<small>回到第 1 轮</small></button>
-            <button type="button" class="rate__btn" style="--c: var(--text-2)" :disabled="submitting" @click="submit('unknown')">不会做<small>回到第 1 轮</small></button>
-          </div>
-        </template>
-
-        <div v-else class="rv-fb" :class="{ 'rv-fb--ok': lastResult === 'correct' }">
-          <div class="rv-fb__t">{{ feedbackTitle }}</div>
-          <div class="rv-fb__m">
-            <span class="wb-mono wb-muted">{{ Math.round(feedback.mastery_before * 100) }}%</span>
-            <MasteryBar :value="shownMastery" :height="8" />
-            <b class="wb-mono" :style="{ color: lastResult === 'correct' ? 'var(--green)' : 'var(--amber)' }">{{ Math.round(feedback.mastery_after * 100) }}%</b>
-          </div>
-          <div class="wb-muted rv-fb__s">{{ feedback.status === 'mastered' ? '这道题已经攻克啦 🎉' : feedback.mastery_text }}<template v-if="feedback.next_review_at && feedback.status !== 'mastered'"> · 下次复习：{{ dayjs(feedback.next_review_at).format('M 月 D 日') }}</template></div>
-          <el-button type="primary" style="margin-top: 12px" @click="next">{{ queue.length > 1 ? '下一题' : '完成' }}</el-button>
+      <!-- ① 未作答 -->
+      <template v-if="phase === 'answering'">
+        <ReviewAnswer :key="cur.id" :item="cur" :disabled="busy" @change="body = $event" />
+        <div class="wb-row rv-act">
+          <span class="wb-muted rv-act__tip">{{ submitting && needsAi ? '这道题由 AI 批改，请稍等一会儿' : '提交后就不能再改了；直接看答案，这道题会回到第 1 轮' }}</span>
+          <el-button :disabled="busy" @click="reveal">查看答案</el-button>
+          <el-button type="primary" :disabled="!body" :loading="submitting" @click="submit">
+            <template #icon><SvgIcon name="submit_answer" :size="14" /></template>{{ submitting ? '批改中…' : '提交答案' }}
+          </el-button>
         </div>
       </template>
+
+      <!-- AI 判不了：答案已展示，孩子对照后自评 -->
+      <template v-else-if="phase === 'self_check'">
+        <div class="wb-callout" style="--c: var(--indigo)"><b>对照答案，自己判断</b><span>这道题 AI 暂时没法批改，请对照下面的答案看看自己做得怎么样。</span></div>
+        <div class="rv-ans"><ReviewAnswerView :view="answer" /></div>
+        <div class="rate">
+          <button type="button" class="rate__btn" style="--c: var(--green)" :disabled="busy" @click="selfJudge('correct')">我做对了<small>进入下一轮</small></button>
+          <button type="button" class="rate__btn" style="--c: var(--amber)" :disabled="busy" @click="selfJudge('wrong')">我做错了<small>回到第 1 轮</small></button>
+        </div>
+      </template>
+
+      <!-- ②③④ 已有结果 -->
+      <template v-else>
+        <div class="rv-fb" :class="{ 'rv-fb--ok': tone === 'ok' }">
+          <div class="rv-fb__t">{{ feedbackTitle }}</div>
+          <div v-if="aiReason" class="rv-fb__r"><WbTag color="var(--indigo)">AI 判断</WbTag><span>{{ aiReason }}</span></div>
+          <div v-if="change" class="rv-fb__m">
+            <span class="wb-mono wb-muted">{{ Math.round(change.mastery_before * 100) }}%</span>
+            <MasteryBar :value="shownMastery" :height="8" />
+            <b class="wb-mono" :style="{ color: tone === 'ok' ? 'var(--green)' : 'var(--amber)' }">{{ Math.round(change.mastery_after * 100) }}%</b>
+          </div>
+          <div v-if="change" class="wb-muted rv-fb__s">{{ change.status === 'mastered' ? '这道题已经攻克啦 🎉' : change.mastery_text }}<template v-if="change.next_review_at && change.status !== 'mastered'"> · 下次复习：{{ dayjs(change.next_review_at).format('M 月 D 日') }}</template></div>
+        </div>
+        <div v-if="answer" class="rv-ans"><ReviewAnswerView :view="answer" /></div>
+        <div class="wb-row rv-act">
+          <span v-if="!answer" class="wb-muted rv-act__tip">现在查看答案，不会影响这次的结果</span>
+          <el-button v-if="!answer" :loading="revealing" @click="reveal">查看答案</el-button>
+          <el-button type="primary" @click="next">{{ queue.length > 1 ? '下一题' : '完成' }}</el-button>
+        </div>
+      </template>
+    </article>
     </div>
   </div>
 </template>
@@ -82,68 +119,138 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import StudentPickerBar from '@/components/StudentPickerBar.vue'
-import AiSolutionCard from '@/components/AiSolutionCard.vue'
 import WbTitle from '@/components/wrong-book/WbTitle.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import MasteryBar from '@/components/wrong-book/MasteryBar.vue'
 import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
-import { wrongBookApi, type ReviewItem, type ReviewResult } from '@/api/wrongBook'
+import DifficultyBadge from '@/components/wrong-book/DifficultyBadge.vue'
+import ReviewAnswer from '@/components/wrong-book/ReviewAnswer.vue'
+import ReviewAnswerView from '@/components/wrong-book/ReviewAnswerView.vue'
+import { wrongBookApi, type ReviewAnswerView as AnswerData, type ReviewChange, type ReviewItem, type ReviewSubmitBody } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
-import { POWER_ICONS, POWER_NAMES, powerColor } from './constants'
+import { POWER_ICONS, POWER_NAMES, SOURCE_TYPES, powerColor, sourceText } from './constants'
 import './wrongBook.css'
+
+/** 单题的四种状态（docs 11 §3.2）：answering 未作答；self_check AI 判不了等自评；result 已有结果（提交 / 作答前查看 / 自评之后） */
+type Phase = 'answering' | 'self_check' | 'result'
+type Outcome = 'correct' | 'wrong' | 'unknown'
 
 const router = useRouter()
 const acting = useActingStudentStore()
 
 const loading = ref(true)
 const queue = ref<ReviewItem[]>([])
+const done = ref(false)
 const reviewed = ref(0)
 const correct = ref(0)
-const done = ref(false)
-const revealed = ref(false)
+const advanced = ref(0)
+const reset = ref(0)
+
+const phase = ref<Phase>('answering')
+const body = ref<ReviewSubmitBody | null>(null)
 const submitting = ref(false)
-const feedback = ref<ReviewResult | null>(null)
-const lastResult = ref<'correct' | 'wrong' | 'unknown'>('correct')
+const revealing = ref(false)
+const judging = ref(false)
+const outcome = ref<Outcome>('correct')
+const change = ref<ReviewChange | null>(null)
+const aiReason = ref<string | null>(null)
+const answer = ref<AnswerData | null>(null)
 const shownMastery = ref(0)     // 掌握度条从「复习前」长到「复习后」
 
 const cur = computed(() => queue.value[0])
+const busy = computed(() => submitting.value || revealing.value || judging.value)
+const needsAi = computed(() => cur.value?.answer_mode === 'text')
 const totalCount = computed(() => Math.min(reviewed.value + queue.value.length, 30))
-const feedbackTitle = computed(() => lastResult.value === 'correct' ? '做得好！这道题往前走了一步'
-  : lastResult.value === 'wrong' ? '没关系，错的地方正好是要补的地方' : '不会也没关系，看过解答就是进步')
+const tone = computed(() => (outcome.value === 'correct' ? 'ok' : 'warn'))
+const feedbackTitle = computed(() => {
+  if (outcome.value === 'correct') return '答对了，这道题往前走了一步'
+  if (outcome.value === 'wrong') return '这次没答对，先看看解析吧，明天再来一次'
+  return '不会也没关系，先把解析看懂，明天再来一次'
+})
+const summaryText = computed(() => (reset.value === 0 ? '今天的题都往前走了，继续保持！' : '回到第 1 轮的题，明天会再来一次，多看一遍就记住啦。'))
 
 async function load() {
   if (!acting.currentId) return
   loading.value = true
   done.value = false
-  reviewed.value = 0
-  correct.value = 0
+  reviewed.value = correct.value = advanced.value = reset.value = 0
   try {
     queue.value = (await wrongBookApi.reviewToday({ student_id: acting.studentParam })).items
-    revealed.value = false
-    feedback.value = null
+    resetCard()
   } finally { loading.value = false }
 }
 
-async function submit(result: 'correct' | 'wrong' | 'unknown') {
+function resetCard() {
+  phase.value = 'answering'
+  body.value = null
+  change.value = null
+  aiReason.value = null
+  answer.value = null
+}
+
+/** 记下一次「结果事件」（提交 / 作答前查看 / 自评），更新进度和小结的数字，并让掌握度条动起来 */
+async function record(result: Outcome, c: ReviewChange) {
+  outcome.value = result
+  change.value = c
+  shownMastery.value = c.mastery_before
+  reviewed.value++
+  if (result === 'correct') correct.value++
+  if (result === 'correct' && (c.stage_after > c.stage_before || !c.next_review_at)) advanced.value++
+  if (result !== 'correct') reset.value++
+  phase.value = 'result'
+  await nextTick()
+  requestAnimationFrame(() => { shownMastery.value = c.mastery_after })
+}
+
+async function submit() {
+  if (!body.value) return
   submitting.value = true
   try {
-    const r = await wrongBookApi.submitReview(cur.value.id, result, acting.studentParam)
-    lastResult.value = result
-    shownMastery.value = r.mastery_before
-    feedback.value = r
-    reviewed.value++
-    if (result === 'correct') correct.value++
-    await nextTick()
-    requestAnimationFrame(() => { shownMastery.value = r.mastery_after })
-  } catch { /* 拦截器已提示 */ } finally { submitting.value = false }
+    const r = await wrongBookApi.submitReview(cur.value.id, body.value, acting.studentParam)
+    if (r.judged === 'need_self_check') {
+      answer.value = { correct_answer: r.correct_answer, ai_solution: r.ai_solution }
+      phase.value = 'self_check'
+      return
+    }
+    aiReason.value = r.judged_by === 'ai' ? r.ai_reason : null
+    await record(r.judged, r)
+  } catch (e) { await handleError(e) } finally { submitting.value = false }
+}
+
+async function reveal() {
+  const before = phase.value
+  if (before === 'answering') {
+    try {
+      await ElMessageBox.confirm('看了答案，这道题将回到第 1 轮，确定吗？', '查看答案', { confirmButtonText: '确定看答案', cancelButtonText: '先不看', type: 'warning' })
+    } catch { return }
+  }
+  revealing.value = true
+  try {
+    const r = await wrongBookApi.revealReview(cur.value.id, acting.studentParam)
+    answer.value = { correct_answer: r.correct_answer, ai_solution: r.ai_solution }
+    if (r.penalized && r.mastery_before !== undefined) await record('unknown', r as ReviewChange)
+    else if (before === 'answering') phase.value = 'self_check'   // 已有待自评（AI 判不了时答案给过了）
+  } catch (e) { await handleError(e) } finally { revealing.value = false }
+}
+
+async function selfJudge(result: 'correct' | 'wrong') {
+  judging.value = true
+  try {
+    await record(result, await wrongBookApi.selfJudgeReview(cur.value.id, result, acting.studentParam))
+  } catch (e) { await handleError(e) } finally { judging.value = false }
+}
+
+/** 这道题今天已经复习过了（比如另一个窗口先做了）：直接跳到下一题，其余错误由拦截器提示 */
+async function handleError(e: unknown) {
+  if ((e as { response?: { status?: number } })?.response?.status === 409) next()
 }
 
 function next() {
   queue.value = queue.value.slice(1)
-  revealed.value = false
-  feedback.value = null
+  resetCard()
   if (!queue.value.length) done.value = true
 }
 
@@ -157,28 +264,52 @@ onMounted(load)
 .rv-seg i.d { background: var(--indigo); }
 .rv-seg i.c { background: var(--amber); }
 
+/* 剩余空间上 35% / 下 65% 分配，相当于比正中间再往上偏 15%；卡片撑满空间时两端留白为 0，不会顶出去 */
+.rv-stage { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; padding: 4px 0; }
+.rv-stage::before, .rv-stage::after { content: ''; flex-shrink: 1; flex-basis: 0; }
+.rv-stage::before { flex-grow: 35; }
+.rv-stage::after { flex-grow: 65; }
 .rv-card { position: relative; width: 100%; max-width: 760px; margin: 0 auto; overflow: hidden; }
 .rv-center { text-align: center; }
-.rv-top { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--c); border-radius: 4px 4px 0 0; }
+
+/* 卡片：与「我的错题本」的 .q 一致 */
+.q { display: flex; flex-direction: column; padding: 16px 18px 18px 21px; }
+.q__top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.q__kps { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.q__m { display: flex; align-items: center; gap: 10px; padding-top: 14px; font-size: 12px; color: var(--text-2); }
+.q__foot { display: flex; align-items: center; gap: 10px; margin-top: 9px; font-size: 12px; color: var(--text-3); }
+.q__src { display: inline-flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
+.q__src :deep(.svg-icon) { flex-shrink: 0; opacity: 0.85; }
+.q__src-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q__round { flex-shrink: 0; }
+
 .rv-stem { margin: 14px 0 4px; font-size: 17px; line-height: 1.85; color: var(--text-1); white-space: pre-wrap; }
 .rv-img { width: 100%; max-height: 360px; margin-top: 10px; border-radius: 4px; }
-.rv-answer { padding: 10px 12px; border-radius: 4px; font-size: 14px; color: var(--text-1); white-space: pre-wrap; background: var(--bg-muted); }
-.rv-answer span { margin-right: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.rv-answer--muted { color: var(--text-3); font-size: 13px; }
+.rv-sep { height: 1px; margin: 16px 0 0; background: var(--border); }
+.rv-act { margin-top: 16px; flex-wrap: wrap; justify-content: flex-end; }   /* 操作按钮靠右下角，提示语留在左边 */
+.rv-act__tip { margin-right: auto; font-size: 12.5px; }
+.rv-ans { margin-top: 14px; }
 
-/* 自评：给学生点的选择块（比 30px 按钮大，4px 圆角，语义色） */
-.rate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+/* AI 判不了时的自评：给学生点的选择块（比 30px 按钮大，4px 圆角，语义色） */
+.rate { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
 .rate__btn { padding: 14px 10px; border-radius: 4px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--c);
   border: 1px solid color-mix(in srgb, var(--c) 36%, transparent); background: color-mix(in srgb, var(--c) 9%, transparent); transition: background 0.15s, border-color 0.15s; }
 .rate__btn small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--text-2); }
 .rate__btn:hover:not(:disabled) { background: color-mix(in srgb, var(--c) 18%, transparent); border-color: var(--c); }
 .rate__btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.rv-fb { margin-top: 10px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--amber) 9%, transparent); border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent); }
+.rv-fb { margin-top: 16px; padding: 10px 12px; border-radius: 4px; background: color-mix(in srgb, var(--amber) 9%, transparent); border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent); }
 .rv-fb--ok { background: color-mix(in srgb, var(--green) 9%, transparent); border-color: color-mix(in srgb, var(--green) 28%, transparent); }
 .rv-fb__t { font-size: 14px; font-weight: 700; color: var(--text-1); }
+.rv-fb__r { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--text-2); }
 .rv-fb__m { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .rv-fb__s { margin-top: 8px; font-size: 12.5px; }
 
-@media (max-width: 860px) { .rate { grid-template-columns: 1fr; } }
+.sum { display: flex; justify-content: center; gap: 14px; margin-bottom: 12px; }
+.sum__i { min-width: 96px; padding: 10px 14px; border-radius: 4px; background: color-mix(in srgb, var(--c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--c) 26%, transparent); }
+.sum__i b { display: block; font-size: 24px; color: var(--c); }
+.sum__i span { font-size: 12px; color: var(--text-2); }
+.sum__t { margin-bottom: 14px; font-size: 13px; }
+
+@media (max-width: 860px) { .rate { grid-template-columns: 1fr; } .sum { flex-wrap: wrap; } }
 </style>

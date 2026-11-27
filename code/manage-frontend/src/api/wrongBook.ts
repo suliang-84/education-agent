@@ -81,13 +81,27 @@ export interface WrongItemDetail extends WrongItem {
   error_cause_reason: string | null
   cause_options: { code: string; name: string; power: string | null }[]
 }
+/** 答题区形态：single / multiple 有选项，judge 对错二选一，blank 按空填写，text 自由作答（应用题、拍照题，或选项拆不出来时） */
+export type AnswerMode = 'single' | 'multiple' | 'judge' | 'blank' | 'text'
+/** 今日复习的题：不含标准答案 / AI 解答，要看答案走 revealReview */
 export interface ReviewItem extends WrongItem {
-  stem: string; image: string | null; correct_answer: string | null; ai_solution: AiSolution | null
+  stem: string; image: string | null
+  answer_mode: AnswerMode; options: { key: string; text: string }[] | null; blank_count: number | null
 }
-export interface ReviewResult {
+export interface ReviewChange {
   mastery_before: number; mastery_after: number; stage_before: number; stage_after: number
   status: 'pending' | 'mastered'; next_review_at: string | null; mastery_text: string
 }
+export interface ReviewAnswerView { correct_answer: string | null; ai_solution: AiSolution | null }
+export interface ReviewSubmitBody { student_answer?: string; student_answers?: string[]; final_answer?: string }
+/** 提交结果；judged = need_self_check 时 AI 没能判分，已返回答案，等孩子自评（此时没有 ReviewChange 字段） */
+export type ReviewSubmitResult =
+  | (ReviewChange & { judged: 'correct' | 'wrong'; judged_by: 'rule' | 'ai'; ai_reason: string | null })
+  | ({ judged: 'need_self_check'; judged_by: null } & ReviewAnswerView)
+export type ReviewRevealResult = ReviewAnswerView & { penalized: boolean } & Partial<ReviewChange>
+export type ReviewSelfJudgeResult = ReviewChange & { judged: 'correct' | 'wrong'; judged_by: 'self' }
+/** 旧自评接口的返回，复习页已不再使用 */
+export type ReviewResult = ReviewChange
 
 export const wrongBookApi = {
   overview: (p: { student_id?: number; subject_code?: string }): Promise<Overview> => http.get('/wrong-book/overview', { params: p }),
@@ -97,8 +111,11 @@ export const wrongBookApi = {
   /** 学生改错因（null = 清空）；改过的错因 AI 不再覆盖 */
   saveCause: (id: string, error_cause: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { error_cause }, { params: { student_id } }),
   reviewToday: (p: { student_id?: number; subject_code?: string }): Promise<{ total: number; items: ReviewItem[] }> => http.get('/wrong-book/review/today', { params: p }),
-  submitReview: (id: string, result: 'correct' | 'wrong' | 'unknown', student_id?: number): Promise<ReviewResult> =>
-    http.post(`/wrong-book/review/${id}/result`, { result }, { params: { student_id } }),
+  submitReview: (id: string, body: ReviewSubmitBody, student_id?: number): Promise<ReviewSubmitResult> =>
+    http.post(`/wrong-book/review/${id}/submit`, body, { params: { student_id } }),
+  revealReview: (id: string, student_id?: number): Promise<ReviewRevealResult> => http.post(`/wrong-book/review/${id}/reveal`, null, { params: { student_id } }),
+  selfJudgeReview: (id: string, result: 'correct' | 'wrong', student_id?: number): Promise<ReviewSelfJudgeResult> =>
+    http.post(`/wrong-book/review/${id}/self-judge`, { result }, { params: { student_id } }),
 
   createExternal: (form: FormData): Promise<{ item_id: string; status: string }> => http.post('/wrong-book/external', form),
   listExternal: (student_id?: number): Promise<{ items: ExternalListItem[] }> => http.get('/wrong-book/external', { params: { student_id } }),
