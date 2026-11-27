@@ -103,6 +103,20 @@ export type ReviewSelfJudgeResult = ReviewChange & { judged: 'correct' | 'wrong'
 /** 旧自评接口的返回，复习页已不再使用 */
 export type ReviewResult = ReviewChange
 
+/** 举一反三的一道新题：不含标准答案，提交后才返回 */
+export interface PracticeQuestion {
+  index: number; question_id: number; question_type: string | null; difficulty: string | null
+  answer_mode: AnswerMode; stem: string; options: { key: string; text: string }[] | null; blank_count: number | null
+}
+export interface PracticeGroup { session_id: string; total: number; questions: PracticeQuestion[] }
+export interface PracticeAnswerResult extends ReviewAnswerView {
+  already_answered: boolean; is_correct: boolean
+  /** 原错题掌握度的变化（按 ×0.7 权重回写）；重复提交（already_answered）时没有这些字段 */
+  mastery_before?: number; mastery_after?: number; stage_before?: number; stage_after?: number
+  status?: 'pending' | 'mastered'; next_review_at?: string | null; mastery_text?: string
+}
+export interface PracticeSummary { session_id: string; total_questions: number; answered: number; correct_count: number }
+
 export const wrongBookApi = {
   overview: (p: { student_id?: number; subject_code?: string }): Promise<Overview> => http.get('/wrong-book/overview', { params: p }),
   items: (p: Record<string, unknown>): Promise<{ total: number; page: number; size: number; items: WrongItem[] }> => http.get('/wrong-book/items', { params: p }),
@@ -116,6 +130,13 @@ export const wrongBookApi = {
   revealReview: (id: string, student_id?: number): Promise<ReviewRevealResult> => http.post(`/wrong-book/review/${id}/reveal`, null, { params: { student_id } }),
   selfJudgeReview: (id: string, result: 'correct' | 'wrong', student_id?: number): Promise<ReviewSelfJudgeResult> =>
     http.post(`/wrong-book/review/${id}/self-judge`, { result }, { params: { student_id } }),
+
+  /** 举一反三：按这道错题的知识点出一组同类新题 */
+  similarStart: (id: string, student_id?: number): Promise<PracticeGroup> => http.post(`/wrong-book/items/${id}/similar`, null, { params: { student_id } }),
+  similarAnswer: (id: string, sessionId: string, body: ReviewSubmitBody & { index: number; time_spent_sec?: number }, student_id?: number): Promise<PracticeAnswerResult> =>
+    http.post(`/wrong-book/items/${id}/similar/${sessionId}/answer`, body, { params: { student_id } }),
+  similarComplete: (id: string, sessionId: string, student_id?: number): Promise<PracticeSummary> =>
+    http.post(`/wrong-book/items/${id}/similar/${sessionId}/complete`, null, { params: { student_id } }),
 
   createExternal: (form: FormData): Promise<{ item_id: string; status: string }> => http.post('/wrong-book/external', form),
   listExternal: (student_id?: number): Promise<{ items: ExternalListItem[] }> => http.get('/wrong-book/external', { params: { student_id } }),

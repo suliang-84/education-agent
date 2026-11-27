@@ -14,7 +14,7 @@
     </div>
 
     <!-- 答题卡在剩余空间里水平 + 垂直居中；卡片比空间高时撑开，页面内部滚动 -->
-    <div class="rv-stage">
+    <div class="rv-stage" :class="{ 'rv-stage--split': practiceOpen && !!cur && !done }">
     <div v-if="loading" class="surface wb-pad rv-card"><el-skeleton :rows="5" animated /></div>
 
     <div v-else-if="!queue.length && !done" class="surface wb-pad rv-card rv-center">
@@ -75,7 +75,7 @@
         <ReviewAnswer :key="cur.id" :item="cur" :disabled="busy" @change="body = $event" />
         <div class="wb-row rv-act">
           <span class="wb-muted rv-act__tip">{{ submitting && needsAi ? '这道题由 AI 批改，请稍等一会儿' : '提交后就不能再改了；直接看答案，这道题会回到第 1 轮' }}</span>
-          <el-button :disabled="busy" @click="reveal">查看答案</el-button>
+          <el-button :disabled="busy" @click="reveal"><template #icon><SvgIcon name="view_answer" :size="14" /></template>查看答案</el-button>
           <el-button type="primary" :disabled="!body" :loading="submitting" @click="submit">
             <template #icon><SvgIcon name="submit_answer" :size="14" /></template>{{ submitting ? '批改中…' : '提交答案' }}
           </el-button>
@@ -107,11 +107,15 @@
         <div v-if="answer" class="rv-ans"><ReviewAnswerView :view="answer" /></div>
         <div class="wb-row rv-act">
           <span v-if="!answer" class="wb-muted rv-act__tip">现在查看答案，不会影响这次的结果</span>
-          <el-button v-if="!answer" :loading="revealing" @click="reveal">查看答案</el-button>
-          <el-button type="primary" @click="next">{{ queue.length > 1 ? '下一题' : '完成' }}</el-button>
+          <el-button v-if="!answer" :loading="revealing" @click="reveal"><template #icon><SvgIcon name="view_answer" :size="14" /></template>查看答案</el-button>
+          <el-button v-if="!practiceOpen" @click="practiceOpen = true"><template #icon><SvgIcon name="sparkle" :size="14" /></template>举一反三</el-button>
+          <el-button type="primary" @click="next"><template #icon><SvgIcon :name="queue.length > 1 ? 'next_question' : 'check_circle'" :size="14" /></template>{{ queue.length > 1 ? '下一题' : '完成' }}</el-button>
         </div>
       </template>
     </article>
+
+    <!-- 举一反三：答题卡往左靠，右侧出现一组同知识点的新题 -->
+    <ReviewPractice v-if="practiceOpen && cur && !done" ref="practiceRef" :key="cur.id" :record-id="cur.id" :student-id="acting.studentParam" @close="practiceOpen = false" />
     </div>
   </div>
 </template>
@@ -129,6 +133,7 @@ import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
 import DifficultyBadge from '@/components/wrong-book/DifficultyBadge.vue'
 import ReviewAnswer from '@/components/wrong-book/ReviewAnswer.vue'
 import ReviewAnswerView from '@/components/wrong-book/ReviewAnswerView.vue'
+import ReviewPractice from '@/components/wrong-book/ReviewPractice.vue'
 import { wrongBookApi, type ReviewAnswerView as AnswerData, type ReviewChange, type ReviewItem, type ReviewSubmitBody } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
 import { POWER_ICONS, POWER_NAMES, SOURCE_TYPES, powerColor, sourceText } from './constants'
@@ -150,6 +155,8 @@ const advanced = ref(0)
 const reset = ref(0)
 
 const phase = ref<Phase>('answering')
+const practiceOpen = ref(false)
+const practiceRef = ref<InstanceType<typeof ReviewPractice> | null>(null)
 const body = ref<ReviewSubmitBody | null>(null)
 const submitting = ref(false)
 const revealing = ref(false)
@@ -184,6 +191,7 @@ async function load() {
 }
 
 function resetCard() {
+  practiceOpen.value = false
   phase.value = 'answering'
   body.value = null
   change.value = null
@@ -248,7 +256,8 @@ async function handleError(e: unknown) {
   if ((e as { response?: { status?: number } })?.response?.status === 409) next()
 }
 
-function next() {
+async function next() {
+  await practiceRef.value?.finish()   // 举一反三没收起就换题：先把这组练习结束掉，不留进行中的
   queue.value = queue.value.slice(1)
   resetCard()
   if (!queue.value.length) done.value = true
@@ -269,6 +278,10 @@ onMounted(load)
 .rv-stage::before, .rv-stage::after { content: ''; flex-shrink: 1; flex-basis: 0; }
 .rv-stage::before { flex-grow: 35; }
 .rv-stage::after { flex-grow: 65; }
+/* 举一反三打开时：左右两栏，答题卡靠左，右侧是练习面板；顶部对齐，不再做垂直偏移 */
+.rv-stage--split { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; align-items: stretch; width: 100%; max-width: 1320px; margin: 0 auto; }
+.rv-stage--split::before, .rv-stage--split::after { display: none; }
+.rv-stage--split > .rv-card { max-width: none; margin: 0; align-self: start; max-height: 100%; overflow-y: auto; }   /* 左右各自在页面内滚动 */
 .rv-card { position: relative; width: 100%; max-width: 760px; margin: 0 auto; overflow: hidden; }
 .rv-center { text-align: center; }
 
@@ -286,7 +299,8 @@ onMounted(load)
 .rv-stem { margin: 14px 0 4px; font-size: 17px; line-height: 1.85; color: var(--text-1); white-space: pre-wrap; }
 .rv-img { width: 100%; max-height: 360px; margin-top: 10px; border-radius: 4px; }
 .rv-sep { height: 1px; margin: 16px 0 0; background: var(--border); }
-.rv-act { margin-top: 16px; flex-wrap: wrap; justify-content: flex-end; }   /* 操作按钮靠右下角，提示语留在左边 */
+.rv-act { margin-top: 16px; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.rv-act :deep(.el-button + .el-button) { margin-left: 0; }   /* 操作按钮靠右下角，提示语留在左边 */
 .rv-act__tip { margin-right: auto; font-size: 12.5px; }
 .rv-ans { margin-top: 14px; }
 
@@ -311,5 +325,6 @@ onMounted(load)
 .sum__i span { font-size: 12px; color: var(--text-2); }
 .sum__t { margin-bottom: 14px; font-size: 13px; }
 
+@media (max-width: 1100px) { .rv-stage--split { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .rv-stage--split > .rv-card { max-height: none; overflow: visible; } }
 @media (max-width: 860px) { .rate { grid-template-columns: 1fr; } .sum { flex-wrap: wrap; } }
 </style>
