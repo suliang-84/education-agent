@@ -130,6 +130,7 @@ async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict
     cfg = await wrong_book_config.load(db)
     r = (await db.execute(text(f"""{SELECT_COLS}, r.student_answer, r.correct_answer, r.note, r.question_id, r.external_item_id::text external_item_id,
         r.error_cause, r.error_cause_source, r.error_cause_reason, ec.power ec_power,
+        r.correct_streak, r.last_review_at, COALESCE(q.question_type, x.question_type) question_type, r.external_item_id IS NOT NULL is_external,
         x.image_path, x.ai_solution, x.student_note, q.answer q_answer
         {BASE_FROM} AND r.id = CAST(:rid AS uuid)"""), {"sid": student_id, "rid": record_id})).mappings().first()
     if not r:
@@ -137,14 +138,22 @@ async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict
     names = await _kp_names(db, {i for i in (r["kps"] or []) if isinstance(i, int)})
     now = datetime.now(UTC)
     d = _row(dict(r), names, now)
-    logs = (await db.execute(text("SELECT method, result, mastery_after, created_at FROM wb_review_logs WHERE wrong_record_id = CAST(:rid AS uuid) ORDER BY created_at DESC LIMIT 20"), {"rid": record_id})).mappings().all()
-    d.update({"stem": r["stem"], "image": wrong_files.url(r["image_path"]), "student_answer": r["student_answer"], "correct_answer": r["correct_answer"], "note": r["note"],
-              "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": r["ai_solution"],
+    from app.services.wrong_review import answer_display, input_spec   # 延迟导入：同 review_today
+    spec = input_spec(r["stem"] or "", r["question_type"], r["q_answer"], r["is_external"])   # 选择题把选项从题干里拆出来，详情里单独排版
+    ref = answer_display(r["q_answer"], r["correct_answer"], r["ai_solution"])                # 参考答案：没有存文本时，从题库的标准答案里还原
+    logs = (await db.execute(text("""SELECT method, result, stage_before, stage_after, mastery_before, mastery_after, created_at FROM wb_review_logs
+        WHERE wrong_record_id = CAST(:rid AS uuid) ORDER BY created_at DESC LIMIT 20"""), {"rid": record_id})).mappings().all()
+    stat = (await db.execute(text("""SELECT count(*) total, count(*) FILTER (WHERE result = 'correct') correct FROM wb_review_logs
+        WHERE wrong_record_id = CAST(:rid AS uuid) AND method <> 'manual'"""), {"rid": record_id})).mappings().one()
+    d.update({"stem": spec["stem"], "options": spec["options"], "question_type": r["question_type"], "image": wrong_files.url(r["image_path"]), "student_answer": r["student_answer"],
+              "correct_answer": ref["correct_answer"], "note": r["note"], "correct_streak": r["correct_streak"], "last_review_at": r["last_review_at"],
+              "review_total": stat["total"], "review_correct": stat["correct"],
+              "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": ref["ai_solution"],
               "mastery_text": mastery_text(d["mastery_prob"], cfg["threshold"], r["review_stage"], r["review_status"]),
               "error_cause": {"code": r["error_cause"], "name": r["cause_label"], "power": r["ec_power"]} if r["error_cause"] else None,
               "error_cause_source": r["error_cause_source"], "error_cause_reason": r["error_cause_reason"],
               "cause_options": await cause_options(db),
-              "review_logs": [{**dict(l), "mastery_after": float(l["mastery_after"])} for l in logs]})
+              "review_logs": [{**dict(l), "mastery_before": float(l["mastery_before"]), "mastery_after": float(l["mastery_after"])} for l in logs]})
     return d
 
 
