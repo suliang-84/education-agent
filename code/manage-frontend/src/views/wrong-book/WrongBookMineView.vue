@@ -81,74 +81,8 @@
     <el-pagination v-if="total > query.size" v-model:current-page="query.page" :page-size="query.size" :total="total" layout="prev, pager, next" class="pager" @current-change="load" />
 
     <!-- 详情抽屉 -->
-    <el-drawer v-model="drawer" size="540px" title="错题详情" destroy-on-close>
-      <div v-if="detail" class="dt">
-        <div class="wb-row wb-wrap">
-          <WbTag :color="reviewState(detail).color" dot>{{ reviewState(detail).text }}</WbTag>
-          <WbTag v-if="detail.teacher_flag" color="var(--amber)">★ 老师重点</WbTag>
-        </div>
-        <h3 class="dt__stem">{{ detail.stem }}</h3>
-        <div class="dt__src"><SvgIcon :name="(SOURCE_TYPES[detail.source_type] ?? SOURCE_TYPES.training).icon" :size="12" />来源：{{ sourceText(detail.source_type, detail.source_note) }}</div>
-        <div class="wb-row wb-wrap" style="margin-top: 8px">
-          <WbTag>{{ detail.subject }}</WbTag>
-          <WbTag v-for="k in detail.knowledge_points" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
-          <WbTag v-if="detail.power" :color="powerColor(detail.power)"><SvgIcon :name="POWER_ICONS[detail.power]" :size="12" />{{ detail.power_tip }}</WbTag>
-        </div>
-        <el-image v-if="detail.image" :src="detail.image" :preview-src-list="[detail.image]" fit="contain" class="dt__img" />
-
-        <div class="surface dt__mastery">
-          <div class="wb-row">
-            <span class="wb-mono dt__pct" :style="{ color: masteryColor(detail.mastery_prob) }">{{ Math.round(detail.mastery_prob * 100) }}%</span>
-            <div style="flex: 1"><MasteryBar :value="detail.mastery_prob" :height="8" /><div class="wb-muted" style="font-size: 12px; margin-top: 6px">{{ detail.mastery_text }}</div></div>
-          </div>
-          <div class="wb-row" style="margin-top: 10px; justify-content: space-between">
-            <span class="wb-muted" style="font-size: 12px">复习进度 · 第 <b class="wb-round-n" :style="{ '--c': detail.overdue_days > 0 ? 'var(--red)' : 'var(--amber)' }">{{ detail.review_stage }}</b> 轮</span>
-            <ReviewLadder :stage="detail.review_stage" :mastered="detail.status === 'mastered'" :overdue="detail.overdue_days > 0" />
-          </div>
-        </div>
-
-        <div v-if="detail.teacher_note" class="wb-callout" style="--c: var(--amber); margin-top: 10px"><b>★ 老师说</b><span>{{ detail.teacher_note }}</span></div>
-
-        <h4>错因</h4>
-        <div class="wb-row wb-wrap">
-          <el-select v-model="causeDraft" clearable placeholder="选择错因" style="width: 220px" :loading="savingCause" @change="saveCause">
-            <el-option v-for="c in detail.cause_options" :key="c.code" :label="c.name" :value="c.code" />
-          </el-select>
-          <WbTag v-if="detail.error_cause_source === 'ai'" color="var(--indigo)"><SvgIcon name="sparkle" :size="12" style="margin-right: 4px" />AI 判断</WbTag>
-          <WbTag v-else-if="detail.error_cause_source === 'student'">我选的</WbTag>
-          <WbTag v-if="detail.power" :color="powerColor(detail.power)"><SvgIcon :name="POWER_ICONS[detail.power]" :size="12" />{{ detail.power_tip }}</WbTag>
-        </div>
-        <div v-if="detail.error_cause_source === 'ai' && detail.error_cause_reason" class="wb-muted dt__why">AI 的依据：{{ detail.error_cause_reason }}。判断不准的话，可以直接改。</div>
-        <div v-else-if="!detail.error_cause && detail.error_cause_source !== 'student'" class="wb-muted dt__why">还没有判断出错因，可以自己选一个。</div>
-
-        <template v-if="detail.student_answer"><h4>我的错误解答</h4><div class="dt__txt">{{ detail.student_answer }}</div></template>
-        <template v-if="detail.ai_solution"><h4>AI 解答</h4><AiSolutionCard :solution="detail.ai_solution" /></template>
-        <template v-else-if="detail.correct_answer"><h4>参考答案</h4><div class="dt__txt">{{ detail.correct_answer }}</div></template>
-
-        <h4>我的笔记</h4>
-        <el-input v-model="noteDraft" type="textarea" :autosize="{ minRows: 3 }" maxlength="500" show-word-limit resize="none" placeholder="记下这道题的关键点" />
-        <div class="wb-row" style="margin-top: 8px; justify-content: flex-end"><el-button type="primary" :loading="savingNote" @click="saveNote">保存笔记</el-button></div>
-
-        <template v-if="detail.review_logs.length">
-          <h4>复习记录</h4>
-          <div v-for="(l, i) in detail.review_logs" :key="i" class="dt__log">
-            <span class="wb-mono wb-muted">{{ formatTime(l.created_at) }}</span>
-            <WbTag :color="RESULT_COLOR[l.result]" dot>{{ logText(l) }}</WbTag>
-            <span class="wb-mono wb-muted">掌握 {{ Math.round(l.mastery_after * 100) }}%</span>
-          </div>
-        </template>
-      </div>
-      <template v-if="detail" #footer>
-        <div class="dt__foot">
-          <el-button v-if="detail.source_type !== 'training'" type="danger" plain :loading="busyAction === 'remove'" :disabled="!!busyAction" @click="removeItem">
-            <template #icon><SvgIcon name="delete" :size="14" /></template>移出错题本
-          </el-button>
-          <el-button v-if="detail.status !== 'mastered'" type="primary" :loading="busyAction === 'master'" :disabled="!!busyAction" @click="markMastered">
-            <template #icon><SvgIcon name="check_circle" :size="14" /></template>标记已掌握
-          </el-button>
-        </div>
-      </template>
-    </el-drawer>
+    <WrongDetailDrawer v-model="drawer" :detail="detail" :saving-note="savingNote" :saving-cause="savingCause" :busy-action="busyAction"
+                       @save-cause="saveCause" @save-note="saveNote" @master="markMastered" @remove="removeItem" />
   </div>
 </template>
 
@@ -158,7 +92,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import StudentPickerBar from '@/components/StudentPickerBar.vue'
-import AiSolutionCard from '@/components/AiSolutionCard.vue'
+import WrongDetailDrawer from '@/components/wrong-book/WrongDetailDrawer.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import WbSeg from '@/components/wrong-book/WbSeg.vue'
 import MasteryBar from '@/components/wrong-book/MasteryBar.vue'
@@ -166,18 +100,13 @@ import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
 import { wrongBookApi, type Overview, type WrongItem, type WrongItemDetail } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
 import { useAuthStore } from '@/stores/auth'
-import { POWER_ICONS, POWER_NAMES, ROAD_STEPS, SOURCE_TYPES, SUBJECTS, powerColor, sourceText } from './constants'
+import { POWER_ICONS, POWER_NAMES, ROAD_STEPS, SOURCE_TYPES, SUBJECTS, powerColor, reviewState, sourceText } from './constants'
 import DifficultyBadge from '@/components/wrong-book/DifficultyBadge.vue'
 import './wrongBook.css'
 
 const router = useRouter()
 const acting = useActingStudentStore()
 const authStore = useAuthStore()
-
-const RESULT_TEXT: Record<string, string> = { correct: '做对了', wrong: '做错了', unknown: '不会做' }
-/** 复习记录的文案：手动标记单独写明；举一反三加前缀，免得和正式复习混淆 */
-const logText = (l: { method: string; result: string }) => (l.method === 'manual' ? '手动标记已掌握' : `${l.method === 'practice' ? '举一反三 · ' : ''}${RESULT_TEXT[l.result]}`)
-const RESULT_COLOR: Record<string, string> = { correct: 'var(--green)', wrong: 'var(--amber)', unknown: 'var(--text-2)' }
 
 const overview = ref<Overview | null>(null)
 const items = ref<WrongItem[]>([])
@@ -194,9 +123,7 @@ function checkClamp(e: MouseEvent, id: string) {
 
 const drawer = ref(false)
 const detail = ref<WrongItemDetail | null>(null)
-const noteDraft = ref('')
 const savingNote = ref(false)
-const causeDraft = ref<string | null>(null)
 const savingCause = ref(false)
 const busyAction = ref<'remove' | 'master' | null>(null)   // 抽屉底部两个操作哪个在进行
 
@@ -217,18 +144,6 @@ const roadSegments = computed(() => {
 const roadLabel = computed(() => '掌握之路：' + roadSegments.value.map((g) => `${g.label} ${g.count} 道`).join('，'))
 const unconfirmed = computed(() => (overview.value?.to_confirm_count ?? 0) + (overview.value?.parsing_count ?? 0))
 
-/** 复习状态标签：已逾期（橙）/ 今天复习（琥珀）/ 明天 · N 天后复习（天蓝）/ 已掌握（绿） */
-function reviewState(it: Pick<WrongItem, 'status' | 'overdue_days' | 'next_review_at'>) {
-  if (it.status === 'mastered') return { text: '已掌握', color: 'var(--green)' }
-  if (!it.next_review_at) return { text: '复习已完成', color: 'var(--green)' }
-  if (it.overdue_days > 0) return { text: `已逾期 ${it.overdue_days} 天`, color: 'var(--red)' }
-  const days = dayjs(it.next_review_at).startOf('day').diff(dayjs().startOf('day'), 'day')
-  if (days <= 0) return { text: '今天复习', color: 'var(--amber)' }
-  return { text: days === 1 ? '明天复习' : `${days} 天后复习`, color: 'var(--sky)' }   // 天蓝：比主色薰衣草蓝更醒目，又和逾期（橙）、今天（琥珀）、已掌握（绿）分得开
-}
-const masteryColor = (p: number) => (p >= 0.8 ? 'var(--green)' : p >= 0.4 ? 'var(--teal)' : 'var(--amber)')
-const formatTime = (t: string) => dayjs(t).format('MM-DD HH:mm')
-
 async function load() {
   if (!acting.currentId) return
   loading.value = true
@@ -247,8 +162,6 @@ async function reloadAll() {
 
 async function openDetail(id: string) {
   detail.value = await wrongBookApi.itemDetail(id, acting.studentParam)
-  noteDraft.value = detail.value.note || ''
-  causeDraft.value = detail.value.error_cause?.code ?? null
   drawer.value = true
 }
 /** 学生改错因：保存后刷新详情和列表卡片（色带、五力标签、「错因」行都会跟着变），改过的 AI 不再覆盖 */
@@ -258,10 +171,9 @@ async function saveCause(code: string | null) {
   try {
     await wrongBookApi.saveCause(detail.value.id, code || null, acting.studentParam)
     detail.value = await wrongBookApi.itemDetail(detail.value.id, acting.studentParam)
-    causeDraft.value = detail.value.error_cause?.code ?? null
     await load()
     ElMessage.success('错因已更新')
-  } catch { causeDraft.value = detail.value?.error_cause?.code ?? null } finally { savingCause.value = false }
+  } catch { if (detail.value) detail.value = { ...detail.value } /* 触发抽屉里的草稿还原成已保存的错因 */ } finally { savingCause.value = false }
 }
 
 /** 标记已掌握：只把状态改成已攻克，掌握概率和复习日程不动；之后再作答，状态仍按概率重新判断 */
@@ -294,12 +206,12 @@ async function removeItem() {
   } catch { /* 拦截器已提示 */ } finally { busyAction.value = null }
 }
 
-async function saveNote() {
+async function saveNote(text: string) {
   if (!detail.value) return
   savingNote.value = true
   try {
-    await wrongBookApi.saveNote(detail.value.id, noteDraft.value || null, acting.studentParam)
-    detail.value.note = noteDraft.value || null
+    await wrongBookApi.saveNote(detail.value.id, text || null, acting.studentParam)
+    detail.value.note = text || null
     ElMessage.success('笔记已保存')
   } catch { /* */ } finally { savingNote.value = false }
 }
@@ -359,20 +271,6 @@ onMounted(reloadAll)
 .q__src :deep(.svg-icon) { flex-shrink: 0; opacity: 0.85; }
 .q__src-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q__round { flex-shrink: 0; }
-.dt__foot { display: flex; justify-content: flex-end; gap: 10px; }
-.dt__foot :deep(.el-button + .el-button) { margin-left: 0; }
 .q__note { margin-top: 9px; padding: 5px 9px; border-radius: 4px; font-size: 12.5px; color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
 .pager { justify-content: center; }
-
-/* 抽屉 */
-.dt__stem { margin: 12px 0 0; font-size: 16px; line-height: 1.6; font-weight: 700; color: var(--text-1); white-space: pre-wrap; }
-.dt__img { width: 100%; margin-top: 10px; border-radius: 4px; }
-.dt__mastery { margin-top: 14px; padding: 14px 15px; }
-.dt__pct { font-size: 28px; font-weight: 700; }
-.dt h4 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-3); }
-.dt__txt { font-size: 14px; line-height: 1.75; color: var(--text-1); white-space: pre-wrap; }
-.dt__src { display: flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
-.dt__why { margin-top: 8px; font-size: 12.5px; line-height: 1.6; }
-.dt__log { display: flex; align-items: center; gap: 14px; padding: 5px 0; font-size: 12.5px; }
-
 </style>

@@ -1,3 +1,4 @@
+import dayjs from 'dayjs'
 export const SUBJECTS = [
   { code: 'MATH', name: '数学' },
   { code: 'PHYSICS', name: '物理' },
@@ -55,3 +56,14 @@ export const ROAD_STEPS = [
   { label: '第 5 轮', days: '15 天', color: 'var(--teal)' },
   { label: '第 6 轮', days: '30 天', color: 'color-mix(in srgb, var(--teal) 55%, var(--green))' },
 ]
+
+/** 复习状态标签：已逾期（红）/ 今天复习（琥珀）/ 明天 · N 天后复习（天蓝）/ 已掌握（绿）；列表卡片和详情头部共用 */
+export function reviewState(it: { status: string; overdue_days: number; next_review_at: string | null }) {
+  if (it.status === 'mastered') return { text: '已掌握', color: 'var(--green)' }
+  if (!it.next_review_at) return { text: '复习已完成', color: 'var(--green)' }
+  if (it.overdue_days > 0) return { text: `已逾期 ${it.overdue_days} 天`, color: 'var(--red)' }
+  const days = dayjs(it.next_review_at).startOf('day').diff(dayjs().startOf('day'), 'day')
+  if (days <= 0) return { text: '今天复习', color: 'var(--amber)' }
+  return { text: days === 1 ? '明天复习' : `${days} 天后复习`, color: 'var(--sky)' }
+}
+export const masteryColor = (p: number) => (p >= 0.8 ? 'var(--green)' : p >= 0.4 ? 'var(--teal)' : 'var(--amber)')

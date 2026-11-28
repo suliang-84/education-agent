@@ -74,7 +74,13 @@ export interface WrongItem {
 export interface WrongItemDetail extends WrongItem {
   stem: string; image: string | null; student_answer: string | null; correct_answer: string | null; note: string | null
   source_note: string | null; student_note: string | null; ai_solution: AiSolution | null; mastery_text: string
-  review_logs: { method: string; result: string; mastery_after: number; created_at: string }[]
+  review_logs: { method: string; result: string; stage_before: number; stage_after: number; mastery_before: number; mastery_after: number; created_at: string }[]
+  /** 选择题从题干拆出来的选项（stem 已是纯题干）；拆不出来为 null */
+  options: { key: string; text: string }[] | null
+  question_type: string | null
+  correct_streak: number; last_review_at: string | null
+  /** 累计复习次数 / 其中做对次数（不含手动标记） */
+  review_total: number; review_correct: number
   /** 错因：AI 判断（source = ai）或学生自己选 / 清空（student）；cause_options 是可选的错因字典 */
   error_cause: { code: string; name: string; power: string | null } | null
   error_cause_source: 'ai' | 'student' | null
