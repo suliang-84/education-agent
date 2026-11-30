@@ -65,7 +65,7 @@ async def chat(system_prompt: str, user_content: str) -> str:
     return content
 
 
-async def chat_messages(messages: list[dict], max_tokens: int | None = None, temperature: float | None = None, vision: bool = False) -> dict:
+async def chat_messages(messages: list[dict], max_tokens: int | None = None, temperature: float | None = None, vision: bool = False, extra: dict | None = None) -> dict:
     """多轮对话：messages 为 OpenAI 格式（system / user / assistant）。
     返回 {"text": 回复文本, "usage": {"prompt_tokens", "completion_tokens", "total_tokens"}, "model": 模型名}"""
     settings = get_settings()
@@ -83,6 +83,8 @@ async def chat_messages(messages: list[dict], max_tokens: int | None = None, tem
     }
     if temperature is not None:
         payload["temperature"] = temperature
+    if extra:           # 模型专有参数，如 {"thinking": {"type": "disabled"}}（关闭推理模型的长思考）
+        payload.update(extra)
 
     resp = await _post(
         f"{base}/chat/completions",

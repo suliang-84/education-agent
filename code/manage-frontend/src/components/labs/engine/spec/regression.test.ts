@@ -43,3 +43,23 @@ describe('函数图像', () => {
     expect(validateSpec(bad).some(i => i.message.includes('自变量'))).toBe(true)
   })
 })
+
+import { reflectionSpec } from './reflection.fixture'
+import { validateSpec } from './validate'
+describe('光的反射（line 部件）', () => {
+  it('反射角由几何端点算出，恒等于入射角', () => {
+    for (const i of [0, 15, 40, 80]) {
+      const sim = new Simulation(reflectionSpec.lessons[0]); sim.setParam('i', i)
+      expect(sim.value('ra')).toBeCloseTo(i, 9)
+      expect(sim.value('ra - i')).toBeCloseTo(0, 9)
+    }
+  })
+  it('line 部件的写法被校验：粗细范围、布尔值、端点维度与表达式', () => {
+    const mk = (part: Record<string, unknown>) => { const s = structuredClone(reflectionSpec); s.lessons[0].scene.push(part as never); return validateSpec(s) }
+    expect(mk({ part: 'line', from: [0, 0, 0], to: [1, 1, 0], width: 0.05, arrow: true, dashed: true })).toEqual([])
+    expect(mk({ part: 'line', from: [0, 0, 0], to: [1, 1, 0], width: 0.5 }).some(i => i.path.endsWith('.width'))).toBe(true)
+    expect(mk({ part: 'line', from: [0, 0, 0], to: [1, 1, 0], arrow: 'yes' }).some(i => i.path.endsWith('.arrow'))).toBe(true)
+    expect(mk({ part: 'line', from: [0, 0], to: [1, 1, 0] }).some(i => i.message.includes('3 维'))).toBe(true)
+    expect(mk({ part: 'line', from: [0, 0, 0], to: ['zz', 1, 0] }).length).toBeGreaterThan(0)
+  })
+})

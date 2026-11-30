@@ -8,7 +8,8 @@ import { ElMessage } from 'element-plus'
 import { TOKEN_KEY, USER_KEY } from '@/utils/constants'
 import router from '@/router'
 
-const http = axios.create({ baseURL: '/api/v1', timeout: 30000 })
+/** 学习者端（学生 / 家长）的请求实例：带令牌、统一解包、401 回登录；实验室接口（api/lab.ts）也用它 */
+export const http = axios.create({ baseURL: '/api/v1', timeout: 30000 })
 
 http.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)

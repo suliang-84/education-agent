@@ -109,6 +109,10 @@
             <span class="nav-item__icon"><SvgIcon name="analyse" :size="16" /></span>
             <span class="nav-item__label">错题识别监控</span>
           </router-link>
+          <router-link to="/labs/manage" class="nav-item" :class="{ active: route.path.startsWith('/labs/manage') }">
+            <span class="nav-item__icon"><SvgIcon name="physics" :size="16" /></span>
+            <span class="nav-item__label">实验管理</span>
+          </router-link>
         </div>
         </template>
       </nav>

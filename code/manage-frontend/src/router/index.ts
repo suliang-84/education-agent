@@ -56,6 +56,25 @@ const router = createRouter({
           component: () => import('@/views/labs/LabCatalogView.vue'),
           meta: { title: '实验室', forStudentParent: true },
         },
+        // 实验管理（管理端）：不带 forStudentParent，只有管理员能进；manage 必须写在 labs/:id 之前，否则会被当成实验 id
+        {
+          path: 'labs/manage',
+          name: 'LabManage',
+          component: () => import('@/views/labs/LabManageView.vue'),
+          meta: { title: '实验管理' },
+        },
+        {
+          path: 'labs/manage/:id/ai',
+          name: 'LabAiStudio',
+          component: () => import('@/views/labs/LabAiStudioView.vue'),
+          meta: { title: 'AI 创建实验' },
+        },
+        {
+          path: 'labs/manage/:id',
+          name: 'LabManageDetail',
+          component: () => import('@/views/labs/LabManageDetailView.vue'),
+          meta: { title: '实验详情' },
+        },
         {
           path: 'labs/:id',
           name: 'LabPlayer',

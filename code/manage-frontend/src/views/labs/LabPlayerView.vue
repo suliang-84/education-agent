@@ -17,21 +17,27 @@
       </div>
       <LabPlayer :spec="spec" />
     </template>
-    <el-empty v-else description="实验不存在" class="surface" />
+    <el-empty v-else-if="!loading" description="实验不存在或已停用" class="surface" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LabPlayer from '@/components/labs/LabPlayer.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
-import { findLab, SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
+import { labApi } from '@/api/lab'
+import type { LabSpec } from '@/components/labs/engine'
+import { SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
 import '@/views/wrong-book/wrongBook.css'
 
 const route = useRoute()
 const router = useRouter()
-const spec = computed(() => findLab(String(route.params.id)))
+const spec = ref<LabSpec | null>(null)
+const loading = ref(true)
+onMounted(async () => {
+  try { spec.value = (await labApi.spec(String(route.params.id))).spec } catch { /* 不存在或已停用：显示空状态 */ } finally { loading.value = false }
+})
 </script>
 
 <style scoped>

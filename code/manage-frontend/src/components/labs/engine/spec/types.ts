@@ -50,6 +50,8 @@ export type PartSpec =
   | { part: 'grid'; y?: number; size?: number; divisions?: number; plane?: 'xz' | 'xy' }
   | { part: 'axes'; size?: number; step?: number }
   | { part: 'curve'; id?: string; fn: string; from: number; to: number; color?: string; dashed?: boolean }
+  /** 线段 / 光线：两个端点（可为表达式，随参数实时变化）；arrow 在 to 端画箭头；dashed 为虚线（法线、辅助线）；width 为粗细（世界单位，默认 0.02） */
+  | { part: 'line'; id?: string; from: Vec3; to: Vec3; color?: string; width?: number; dashed?: boolean; arrow?: boolean }
   | { part: 'lever'; pivot?: [number, number, number]; length: number; angle: Num; left: LeverSide; right: LeverSide }
   | { part: 'spring'; id?: string; from: Vec3; to: Vec3; coils?: number; radius?: number; color?: string }
   | { part: 'arrow'; id?: string; from: Vec3; vec: Vec3; color?: string }

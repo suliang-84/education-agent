@@ -188,6 +188,45 @@ export class LabScene {
         }
         upd(); this.scene.add(line); this.updaters.push(upd); break
       }
+      case 'line': {
+        const color = col(p.color, '#e5484d')
+        const root = new THREE.Group()
+        const w = p.width ?? 0.02
+        let body: THREE.Object3D
+        let dashedLine: THREE.Line | null = null
+        if (p.dashed) {
+          // 虚线：WebGL 线宽固定 1px，用 LineDashedMaterial（辅助线、法线够用）
+          const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)])
+          dashedLine = new THREE.Line(geo, new THREE.LineDashedMaterial({ color, dashSize: 0.12, gapSize: 0.08 }))
+          dashedLine.frustumCulled = false
+          body = dashedLine
+        } else {
+          // 实线：细圆柱（有粗细），沿 +Y 摆放后用四元数转到 from→to 方向
+          body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), new THREE.MeshBasicMaterial({ color }))
+        }
+        const head = p.arrow ? new THREE.Mesh(new THREE.ConeGeometry(1, 1, 14), new THREE.MeshBasicMaterial({ color })) : null
+        root.add(body); if (head) root.add(head)
+        const up = new THREE.Vector3(0, 1, 0)
+        const upd = () => {
+          const a = this.vec(sim, p.from), b = this.vec(sim, p.to)
+          const dir = b.clone().sub(a), len = dir.length()
+          root.visible = len > 1e-4
+          if (!root.visible) return
+          dir.normalize()
+          const q = new THREE.Quaternion().setFromUnitVectors(up, dir)
+          const headLen = head ? Math.min(0.22, len * 0.35) : 0
+          const bodyLen = Math.max(1e-4, len - headLen)
+          if (dashedLine) {
+            const pos = dashedLine.geometry.attributes.position as THREE.BufferAttribute
+            pos.setXYZ(0, a.x, a.y, a.z); pos.setXYZ(1, a.x + dir.x * bodyLen, a.y + dir.y * bodyLen, a.z + dir.z * bodyLen); pos.needsUpdate = true
+            dashedLine.computeLineDistances()
+          } else {
+            body.position.copy(a).addScaledVector(dir, bodyLen / 2); body.quaternion.copy(q); body.scale.set(w, bodyLen, w)
+          }
+          if (head) { head.position.copy(b).addScaledVector(dir, -headLen / 2); head.quaternion.copy(q); head.scale.set(w * 3.2, headLen, w * 3.2) }
+        }
+        upd(); this.scene.add(root); this.updaters.push(upd); break
+      }
       case 'lever': {
         const pv = new THREE.Vector3(...(p.pivot ?? [0, 0, 0]))
         const beam = new THREE.Mesh(new THREE.BoxGeometry(p.length, 0.08, 0.2), new THREE.MeshStandardMaterial({ color: '#b08a5a' }))

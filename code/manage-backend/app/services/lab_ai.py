@@ -1,0 +1,300 @@
+"""AI 创建实验：管理员用对话让 AI 生成 / 修改实验规格（docs 12 §15）。
+
+流程：管理员发一句话 → 提示词（框架说明 + 当前规格 + 最近几轮对话）→ 大模型 → 解析出整份规格或 JSON Patch →
+结构校验 → 写成一个新版本（旧版本保留）。「表达式合法 / 数值稳定」的框架自检在前端预览页里完成，结果再回写（lab_service.record_check）。
+省 token：AI 只输出规格而不是代码；改稿只发 patch；只带当前规格和最近几轮对话。
+纯函数（parse_reply / apply_patch / build_messages / quota_left / fix_request）可单测；其余是数据库和大模型调用。
+"""
+import asyncio
+import copy
+import json
+import re
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
+
+from loguru import logger
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import llm
+from app.core.exceptions import AppException
+from app.services import lab_service
+from app.services.lab_ai_prompt import SYSTEM_PROMPT
+from app.services.plain_math import to_plain
+
+DAILY_LIMIT = 30              # 每位管理员每天最多调用次数（含失败、自动重试）
+MAX_OUTPUT_TOKENS = 8000      # 单次输出上限（不思考时：一份规格约 2～4 千 token，8000 绰绰有余）
+DEEP_OUTPUT_TOKENS = 16000    # 开启「深度思考」时的输出上限：思考过程也占 token，实测 8000 会被截断（只剩思考没有 JSON）
+NO_THINKING = {"thinking": {"type": "disabled"}}   # 默认关闭推理模型的长思考：规格是结构化输出，不需要长篇推理，关掉后快 3～5 倍、便宜得多
+HISTORY_TURNS = 6             # 只带最近几轮对话
+MESSAGE_MAX = 1000            # 管理员单条消息长度上限
+PATCH_MAX_OPS = 60
+TIMEOUT = 240
+BJ = timezone(timedelta(hours=8))
+PROTECTED = ("/schema_version", "/meta/code")
+
+
+# ── 纯函数 ──
+def _extract_json(raw: str) -> dict | None:
+    """容忍代码块围栏、JSON 前后多余的文字"""
+    t = (raw or "").strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", t, re.S)
+    if fence:
+        t = fence.group(1).strip()
+    candidates = [t]
+    i, j = t.find("{"), t.rfind("}")
+    if 0 <= i < j:
+        candidates.append(t[i:j + 1])
+    for c in candidates:
+        try:
+            d = json.loads(c)
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            return d
+    return None
+
+
+def parse_reply(raw: str) -> dict:
+    """解析大模型输出：{reply, assumptions, change_note, spec | patch}；格式不对抛 ValueError"""
+    d = _extract_json(raw)
+    if not d:
+        raise ValueError("AI 没有返回有效的 JSON")
+    spec, patch = d.get("spec"), d.get("patch")
+    if isinstance(spec, dict) and spec:
+        patch = None
+    elif isinstance(patch, list) and patch:
+        spec = None
+    else:
+        raise ValueError("AI 的回复里既没有 spec 也没有 patch")
+    s = lambda k, n: (str(d.get(k) or "").strip()[:n])   # noqa: E731
+    return {"reply": s("reply", 600), "assumptions": s("assumptions", 1500), "change_note": s("change_note", 200), "spec": spec, "patch": patch}
+
+
+def _pointer(path: str) -> list[str]:
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ValueError(f"patch 路径不合法：{path!r}")
+    return [p.replace("~1", "/").replace("~0", "~") for p in path[1:].split("/")]
+
+
+def apply_patch(spec: dict, ops) -> dict:
+    """应用 JSON Patch（只支持 add / replace / remove），返回新规格，不改原对象；路径不存在 / 越界 / 动了受保护字段抛 ValueError"""
+    if not isinstance(ops, list) or not ops:
+        raise ValueError("patch 必须是非空数组")
+    if len(ops) > PATCH_MAX_OPS:
+        raise ValueError(f"一次最多 {PATCH_MAX_OPS} 条改动")
+    out = copy.deepcopy(spec)
+    for n, op in enumerate(ops, 1):
+        if not isinstance(op, dict) or op.get("op") not in ("add", "replace", "remove"):
+            raise ValueError(f"第 {n} 条改动的 op 只能是 add / replace / remove")
+        path = op.get("path")
+        if any(path == p or str(path).startswith(p + "/") for p in PROTECTED):
+            raise ValueError(f"不能修改 {path}")
+        keys = _pointer(path)
+        if len(keys) == 1 and keys[0] == "":
+            raise ValueError("不能替换整份规格，请用 spec")
+        parent = out
+        try:
+            for k in keys[:-1]:
+                parent = parent[int(k)] if isinstance(parent, list) else parent[k]
+            last = keys[-1]
+            if isinstance(parent, list):
+                idx = len(parent) if last == "-" else int(last)
+                if op["op"] == "add":
+                    if not 0 <= idx <= len(parent):
+                        raise IndexError
+                    parent.insert(idx, copy.deepcopy(op.get("value")))
+                elif op["op"] == "replace":
+                    parent[idx] = copy.deepcopy(op.get("value"))
+                else:
+                    del parent[idx]
+            elif isinstance(parent, dict):
+                if op["op"] == "remove":
+                    del parent[last]
+                elif op["op"] == "replace":
+                    if last not in parent:
+                        raise KeyError(last)
+                    parent[last] = copy.deepcopy(op.get("value"))
+                else:
+                    parent[last] = copy.deepcopy(op.get("value"))
+            else:
+                raise KeyError(last)
+        except (KeyError, IndexError, ValueError, TypeError):
+            raise ValueError(f"第 {n} 条改动的路径 {path} 不存在或越界")
+    return out
+
+
+def sanitize_text(spec: dict) -> dict:
+    """模型仍输出 LaTeX / $ 时兜底转成普通符号（讲解、步骤、任务、标注文字）；不改表达式字段"""
+    out = copy.deepcopy(spec)
+    for l in out.get("lessons") or []:
+        if not isinstance(l, dict):
+            continue
+        for k in ("title", "explain"):
+            if isinstance(l.get(k), str):
+                l[k] = to_plain(l[k])
+        if isinstance(l.get("steps"), list):
+            l["steps"] = [to_plain(s) if isinstance(s, str) else s for s in l["steps"]]
+        if isinstance(l.get("task"), dict):
+            for k in ("goal", "summary"):
+                if isinstance(l["task"].get(k), str):
+                    l["task"][k] = to_plain(l["task"][k])
+        for p in l.get("scene") or []:
+            if isinstance(p, dict) and isinstance(p.get("text"), str):
+                p["text"] = to_plain(p["text"])
+    return out
+
+
+def build_messages(history: list[dict], current_spec: dict | None, user_message: str, exp: dict) -> list[dict]:
+    """history：[{role, content}]（旧→新，只带最近几轮）。当前规格放在最新这条用户消息里，对话历史里不重复带"""
+    ctx = [f"【实验标识】{exp['code']}（meta.code 必须保持这个值）", f"【名称】{exp['name']}　【学科】{exp['subject']}" + (f"　【年级】{exp['grade']}" if exp.get("grade") else "")]
+    if exp.get("summary"):
+        ctx.append(f"【简介】{exp['summary']}")
+    if current_spec:
+        ctx.append("【当前规格】" + json.dumps(current_spec, ensure_ascii=False, separators=(",", ":")))
+        ctx.append("请按下面的要求修改；小改动用 patch，只改要求的部分。")
+    else:
+        ctx.append("这是首次生成，请输出完整的 spec。")
+    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    msgs += [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_TURNS * 2:]]
+    msgs.append({"role": "user", "content": "\n".join(ctx) + "\n\n【管理员的要求】" + user_message.strip()})
+    return msgs
+
+
+def quota_left(used_today: int) -> int:
+    return max(0, DAILY_LIMIT - used_today)
+
+
+def fix_request(issues: list[dict]) -> str:
+    """把前端自检发现的问题，写成一句给 AI 的修复要求"""
+    lines = [f"- {i.get('path') or '整体'}：{i.get('message', '')}" for i in issues[:10]]
+    return "框架自检发现下面这些问题，请修复（只改有问题的地方，优先用 patch）：\n" + "\n".join(lines)
+
+
+# ── 数据库 / 大模型 ──
+def _today_start() -> datetime:
+    n = datetime.now(BJ)
+    return n.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def used_today(db: AsyncSession, admin_id: int) -> int:
+    return (await db.execute(text("SELECT COALESCE(sum(calls), 0) FROM lab_generation_messages WHERE role = 'assistant' AND admin_id = :a AND created_at >= :t"),
+                             {"a": admin_id, "t": _today_start()})).scalar_one()
+
+
+async def get_session(db: AsyncSession, exp_id: int, admin_id: int) -> dict:
+    await lab_service._exp(db, exp_id)
+    rows = (await db.execute(text("""SELECT m.id, m.role, m.content, m.assumptions, m.version_id, m.failed, m.created_at, v.version_no
+        FROM lab_generation_messages m JOIN lab_generation_sessions s ON s.id = m.session_id LEFT JOIN lab_experiment_versions v ON v.id = m.version_id
+        WHERE s.experiment_id = :e ORDER BY m.id DESC LIMIT 60"""), {"e": exp_id})).mappings().all()
+    used = await used_today(db, admin_id)
+    return {"messages": [dict(r) for r in reversed(rows)], "quota": {"used": used, "limit": DAILY_LIMIT, "left": quota_left(used)}}
+
+
+async def _session_id(db: AsyncSession, exp_id: int, admin_id: int) -> int:
+    sid = (await db.execute(text("SELECT id FROM lab_generation_sessions WHERE experiment_id = :e"), {"e": exp_id})).scalar()
+    if sid:
+        return sid
+    return (await db.execute(text("INSERT INTO lab_generation_sessions (experiment_id, created_by) VALUES (:e, :a) ON CONFLICT (experiment_id) DO UPDATE SET updated_at = now() RETURNING id"),
+                             {"e": exp_id, "a": admin_id})).scalar_one()
+
+
+async def _add_message(db: AsyncSession, sid: int, admin_id: int, role: str, content: str, **kw) -> int:
+    return (await db.execute(text("""INSERT INTO lab_generation_messages (session_id, admin_id, role, content, assumptions, spec_patch, version_id, failed, calls, model, input_tokens, output_tokens)
+        VALUES (:s, :a, :r, :c, :as, CAST(:p AS jsonb), :v, :f, :n, :m, :i, :o) RETURNING id"""),
+                             {"s": sid, "a": admin_id, "r": role, "c": content, "as": kw.get("assumptions"), "p": json.dumps(kw["patch"], ensure_ascii=False) if kw.get("patch") else None,
+                              "v": kw.get("version_id"), "f": kw.get("failed", False), "n": kw.get("calls", 1), "m": kw.get("model"), "i": kw.get("input_tokens"), "o": kw.get("output_tokens")})).scalar_one()
+
+
+async def _history(db: AsyncSession, sid: int) -> list[dict]:
+    rows = (await db.execute(text("SELECT role, content FROM lab_generation_messages WHERE session_id = :s AND NOT failed ORDER BY id DESC LIMIT :n"), {"s": sid, "n": HISTORY_TURNS * 2})).mappings().all()
+    return [dict(r) for r in reversed(rows)]
+
+
+async def _current_spec(db: AsyncSession, exp: dict) -> dict | None:
+    if not exp.get("current_version_id"):
+        return None
+    return (await db.execute(text("SELECT spec FROM lab_experiment_versions WHERE id = :v"), {"v": exp["current_version_id"]})).scalar()
+
+
+def _materialize(parsed: dict, current: dict | None, exp: dict, subject: str) -> dict:
+    """把 AI 的回复落成一份完整规格：整份 spec 或在当前规格上应用 patch；强制 meta.code / schema_version / 名称等；再做结构校验"""
+    if parsed["spec"] is not None:
+        spec = parsed["spec"]
+    else:
+        if not current:
+            raise ValueError("还没有规格，不能用 patch 改稿")
+        spec = apply_patch(current, parsed["patch"])
+    spec = sanitize_text(spec)
+    spec["schema_version"] = "1.0"
+    spec.setdefault("meta", {})["code"] = exp["code"]
+    spec = lab_service.merge_meta(spec, exp["name"], subject, exp.get("grade"))
+    errs = lab_service.check_spec_basic(spec)
+    if errs:
+        raise ValueError("；".join(errs[:4]))
+    return spec
+
+
+async def chat(db: AsyncSession, admin_id: int, exp_id: int, message: str, call: Callable[[list[dict]], Awaitable[dict]] | None = None, deep: bool = False) -> dict:
+    message = (message or "").strip()
+    if not message:
+        raise AppException("请先写下你想要的实验或修改")
+    if len(message) > MESSAGE_MAX:
+        raise AppException(f"一条消息不超过 {MESSAGE_MAX} 字")
+    exp = await lab_service._exp(db, exp_id)
+    used = await used_today(db, admin_id)
+    if used >= DAILY_LIMIT:
+        raise AppException(f"今日 AI 额度已用完（{DAILY_LIMIT} 次），明天再来", 429)
+    subject = (await db.execute(text("SELECT lower(code) FROM subjects WHERE id = :s"), {"s": exp["subject_id"]})).scalar()
+    exp = {**exp, "subject": subject}
+    sid = await _session_id(db, exp_id, admin_id)
+    history = await _history(db, sid)
+    current = await _current_spec(db, exp)
+    do_call = call or (lambda m: llm.chat_messages(m, max_tokens=DEEP_OUTPUT_TOKENS if deep else MAX_OUTPUT_TOKENS, temperature=0.3, extra=None if deep else NO_THINKING))
+
+    messages = build_messages(history, current, message, exp)
+    in_tok = out_tok = calls = 0
+    model = None
+    parsed = spec = None
+    error = ""
+    attempts = 2 if used + 1 < DAILY_LIMIT else 1       # 规格校验失败最多自动重试 1 次，重试也计入额度；额度只剩 1 次时不重试
+    for attempt in range(attempts):
+        try:
+            res = await asyncio.wait_for(do_call(messages), timeout=TIMEOUT)
+        except Exception as e:      # noqa: BLE001
+            calls += 1
+            logger.warning("AI 创建实验：大模型调用失败 exp={} err={!r}", exp_id, e)
+            error = "AI 服务暂时没有响应，请稍后再试"
+            break
+        calls += 1
+        usage = res.get("usage") or {}
+        in_tok += usage.get("prompt_tokens", 0); out_tok += usage.get("completion_tokens", 0); model = res.get("model")
+        if res.get("truncated"):
+            error = "AI 的输出被截断了。" + ("请把需求拆小一点再试，比如先做一个课时。" if deep else "可以把需求拆小一点，或勾选「深度思考」再试一次。")
+            break
+        try:
+            parsed = parse_reply(res["text"])
+            spec = _materialize(parsed, current, exp, subject)
+            error = ""
+            break
+        except ValueError as e:
+            error = f"AI 生成的规格不合格：{e}"
+            logger.info("AI 创建实验：规格不合格 exp={} attempt={} err={}", exp_id, attempt, e)
+            if attempt + 1 < attempts:
+                messages = messages + [{"role": "assistant", "content": res["text"][:3000]}, {"role": "user", "content": f"上面的回复无法使用：{e}。请重新输出符合格式的 JSON（只输出 JSON）。"}]
+    if error or spec is None:
+        # 失败也记录（计入额度），并立即提交：抛异常会让请求事务回滚
+        await _add_message(db, sid, admin_id, "user", message)
+        await _add_message(db, sid, admin_id, "assistant", f"（生成失败）{error}", failed=True, calls=max(calls, 1), model=model, input_tokens=in_tok, output_tokens=out_tok)
+        await db.execute(text("UPDATE lab_generation_sessions SET total_input_tokens = total_input_tokens + :i, total_output_tokens = total_output_tokens + :o, updated_at = now() WHERE id = :s"), {"i": in_tok, "o": out_tok, "s": sid})
+        await db.commit()
+        raise AppException(error or "生成失败", 502)
+
+    vid = await lab_service.new_version(db, admin_id, exp_id, spec, None, parsed["change_note"] or message[:40])
+    vno = (await db.execute(text("SELECT version_no FROM lab_experiment_versions WHERE id = :v"), {"v": vid})).scalar()
+    await _add_message(db, sid, admin_id, "user", message)
+    await _add_message(db, sid, admin_id, "assistant", parsed["reply"] or f"已生成 v{vno}", assumptions=parsed["assumptions"], patch=parsed["patch"], version_id=vid, calls=max(calls, 1), model=model, input_tokens=in_tok, output_tokens=out_tok)
+    await db.execute(text("UPDATE lab_generation_sessions SET total_input_tokens = total_input_tokens + :i, total_output_tokens = total_output_tokens + :o, updated_at = now() WHERE id = :s"), {"i": in_tok, "o": out_tok, "s": sid})
+    used = await used_today(db, admin_id)
+    return {"reply": parsed["reply"], "assumptions": parsed["assumptions"], "change_note": parsed["change_note"], "version_id": vid, "version_no": vno,
+            "mode": "patch" if parsed["patch"] else "spec", "tokens": {"input": in_tok, "output": out_tok}, "quota": {"used": used, "limit": DAILY_LIMIT, "left": quota_left(used)}}

@@ -237,7 +237,7 @@ function drawCharts() {
 .lp__mask ul { margin: 0; padding-left: 18px; font-size: 12px; }
 
 /* 悬浮控制条（毛玻璃） */
-.lp__bar { position: absolute; left: 50%; bottom: 14px; z-index: 2; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 5px 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(12px) saturate(1.3); box-shadow: 0 8px 28px rgba(15, 23, 42, 0.28); }
+.lp__bar { white-space: nowrap; position: absolute; left: 50%; bottom: 14px; z-index: 2; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 5px 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(12px) saturate(1.3); box-shadow: 0 8px 28px rgba(15, 23, 42, 0.28); }
 .lp__btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: #e6eaf5; cursor: pointer; transition: background 0.12s; }
 .lp__btn:hover { background: rgba(255, 255, 255, 0.14); }
 .lp__sep { width: 1px; height: 18px; margin: 0 4px; background: rgba(255, 255, 255, 0.2); }
@@ -245,7 +245,7 @@ function drawCharts() {
 .lp__speed button { height: 26px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12px; color: #c3cadb; cursor: pointer; }
 .lp__speed button:hover { color: #fff; }
 .lp__speed button.on { color: #fff; background: rgba(255, 255, 255, 0.18); font-weight: 600; }
-.lp__rec { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-left: 4px; padding: 0 14px; border: 0; border-radius: 4px; font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; background: linear-gradient(135deg, #7aa2ff, #5e8df9); box-shadow: 0 2px 10px rgba(94, 141, 249, 0.45); }
+.lp__rec { flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-left: 4px; padding: 0 14px; border: 0; border-radius: 4px; font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; background: linear-gradient(135deg, #7aa2ff, #5e8df9); box-shadow: 0 2px 10px rgba(94, 141, 249, 0.45); }
 .lp__rec:hover { background: linear-gradient(135deg, #6e9bff, #4a77f0); }
 
 /* 右栏卡片 */

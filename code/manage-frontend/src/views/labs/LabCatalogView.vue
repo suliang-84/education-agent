@@ -8,12 +8,12 @@
           <p class="ov__p">动手调参数、看现象、记数据，把抽象的概念做出来。</p>
         </div>
         <div class="ov__stats">
-          <div class="ov__stat" style="--c: var(--indigo)"><b class="wb-mono">{{ LAB_SPECS.length }}</b><span>个实验</span></div>
+          <div class="ov__stat" style="--c: var(--indigo)"><b class="wb-mono">{{ labs.length }}</b><span>个实验</span></div>
           <div class="ov__stat" style="--c: var(--teal)"><b class="wb-mono">{{ lessonCount }}</b><span>个课时</span></div>
           <div class="ov__stat" style="--c: var(--amber)"><b class="wb-mono">{{ taskCount }}</b><span>个探究任务</span></div>
         </div>
         <div class="ov__actions">
-          <el-button type="primary" :disabled="!LAB_SPECS.length" @click="router.push(`/labs/${LAB_SPECS[0].meta.code}`)">开始第一个实验</el-button>
+          <el-button type="primary" :disabled="!labs.length" @click="router.push(`/labs/${labs[0].code}`)">开始第一个实验</el-button>
         </div>
       </div>
       <div class="ov__road">
@@ -34,24 +34,24 @@
     </div>
 
     <!-- 实验卡片 -->
-    <div class="cards">
-      <el-empty v-if="!list.length" description="没有找到匹配的实验" class="surface" />
-      <article v-for="s in list" :key="s.meta.code" class="surface lab" :style="{ '--c': SUBJECT_META[s.meta.subject].color }" @click="router.push(`/labs/${s.meta.code}`)">
+    <div v-loading="loading" class="cards">
+      <el-empty v-if="!loading && !list.length" :description="labs.length ? '没有找到匹配的实验' : '实验室还没有开放的实验'" class="surface" />
+      <article v-for="s in list" :key="s.code" class="surface lab" :style="{ '--c': SUBJECT_META[s.subject].color }" @click="router.push(`/labs/${s.code}`)">
         <span class="wb-stripe" />
         <div class="lab__top">
-          <WbTag :color="SUBJECT_META[s.meta.subject].color" dot>{{ SUBJECT_LABEL[s.meta.subject] }}</WbTag>
-          <WbTag v-if="s.meta.grade">{{ s.meta.grade }}</WbTag>
-          <span class="lab__n wb-sp">{{ s.lessons.length }} 个课时</span>
+          <WbTag :color="SUBJECT_META[s.subject].color" dot>{{ SUBJECT_LABEL[s.subject] }}</WbTag>
+          <WbTag v-if="s.grade">{{ s.grade }}</WbTag>
+          <span class="lab__n wb-sp">{{ s.lessons }} 个课时</span>
         </div>
-        <h3 class="lab__name">{{ s.meta.name }}</h3>
-        <p class="lab__desc">{{ s.lessons[0].explain }}</p>
+        <h3 class="lab__name">{{ s.name }}</h3>
+        <p class="lab__desc">{{ s.explain || s.summary }}</p>
         <div class="lab__kps">
-          <WbTag v-for="k in (s.suggested_kps ?? []).slice(0, 3)" :key="k" color="var(--indigo)">{{ k }}</WbTag>
+          <WbTag v-for="k in s.kps.slice(0, 3)" :key="k" color="var(--indigo)">{{ k }}</WbTag>
         </div>
         <div class="lab__foot">
-          <span class="lab__goal" :title="s.lessons[0].task?.goal">
+          <span class="lab__goal" :title="s.goal ?? undefined">
             <SvgIcon name="wb_check_list" :size="12" />
-            <span class="lab__goal-t">{{ s.lessons[0].task ? `任务：${s.lessons[0].task.goal}` : '自由探索' }}</span>
+            <span class="lab__goal-t">{{ s.goal ? `任务：${s.goal}` : '自由探索' }}</span>
           </span>
           <span class="lab__go">开始实验 ›</span>
         </div>
@@ -61,23 +61,29 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import WbSeg from '@/components/wrong-book/WbSeg.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
-import { LAB_SPECS, SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
+import { labApi, type LabCard } from '@/api/lab'
+import { SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
 import '@/views/wrong-book/wrongBook.css'
 
 const router = useRouter()
 const subject = ref('')
 const kw = ref('')
+const labs = ref<LabCard[]>([])
+const loading = ref(true)
+onMounted(async () => {
+  try { labs.value = (await labApi.list()).items } catch { /* 请求拦截器已提示 */ } finally { loading.value = false }
+})
 
-const list = computed(() => LAB_SPECS.filter((s) =>
-  (!subject.value || s.meta.subject === subject.value) &&
-  (!kw.value || s.meta.name.includes(kw.value) || (s.suggested_kps ?? []).some((k) => k.includes(kw.value)))))
-const lessonCount = computed(() => LAB_SPECS.reduce((n, s) => n + s.lessons.length, 0))
-const taskCount = computed(() => LAB_SPECS.reduce((n, s) => n + s.lessons.filter((l) => l.task).length, 0))
-const roadSegments = computed(() => Object.entries(SUBJECT_LABEL).map(([key, label]) => ({ key, label, color: SUBJECT_META[key].color, count: LAB_SPECS.filter((s) => s.meta.subject === key).length })))
+const list = computed(() => labs.value.filter((s) =>
+  (!subject.value || s.subject === subject.value) &&
+  (!kw.value || s.name.includes(kw.value) || s.kps.some((k) => k.includes(kw.value)))))
+const lessonCount = computed(() => labs.value.reduce((n, s) => n + s.lessons, 0))
+const taskCount = computed(() => labs.value.reduce((n, s) => n + s.tasks, 0))
+const roadSegments = computed(() => Object.entries(SUBJECT_LABEL).map(([key, label]) => ({ key, label, color: SUBJECT_META[key].color, count: labs.value.filter((s) => s.subject === key).length })))
 </script>
 
 <style scoped>

@@ -127,6 +127,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 from app.api.v1.admin import router as admin_router  # noqa: E402
 from app.api.v1.miniapp import router as miniapp_router  # noqa: E402
 from app.api.v1.wrong_book import router as wrong_book_router  # noqa: E402
+from app.api.v1.labs import router as labs_router  # noqa: E402
 from app.api.v1.files import router as files_router  # noqa: E402
 from app.api.v1.web_auth import router as web_auth_router  # noqa: E402
 
@@ -146,6 +147,7 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 app.include_router(admin_router, prefix="/api/v1/admin")
 app.include_router(miniapp_router, prefix="/api/v1")
 app.include_router(wrong_book_router, prefix="/api/v1/wrong-book", tags=["错题本（学生/家长）"])
+app.include_router(labs_router, prefix="/api/v1/labs", tags=["实验室（学生/家长）"])
 app.include_router(web_auth_router, prefix="/api/v1/web-auth")
 app.include_router(files_router, prefix="/api/v1/files")
 

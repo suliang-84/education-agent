@@ -2,7 +2,7 @@ import { compile, ExprError, NAME_RE, RESERVED_NAMES } from '../solver/expr'
 import { LIMITS, SUPPORTED_SCHEMA_MAJOR, type LabSpec, type LessonSpec, type Num, type SpecIssue } from './types'
 
 const SUBJECTS = ['math', 'physics', 'chemistry']
-const PARTS = ['ball', 'box', 'plane', 'grid', 'spring', 'arrow', 'label', 'axes', 'curve', 'lever']
+const PARTS = ['ball', 'box', 'plane', 'grid', 'spring', 'arrow', 'label', 'axes', 'curve', 'lever', 'line']
 
 /** 课时内可用的名字：参数、状态变量、派生量（t 为内置） */
 export function lessonNames(l: LessonSpec): Set<string> {
@@ -114,6 +114,10 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
       if (allowed.has('x')) add(sp, '含 curve 的课时不能声明名为 x 的参数 / 状态 / 派生量（x 是曲线自变量）')
       if (!(Number.isFinite(s.from) && Number.isFinite(s.to) && s.from < s.to)) add(sp, 'from 须小于 to')
       check(s.fn, `${sp}.fn`, new Set([...allowed, 'x']))
+    }
+    if (s.part === 'line') {
+      if (s.width !== undefined && !(typeof s.width === 'number' && s.width >= 0.005 && s.width <= 0.2)) add(`${sp}.width`, 'width 须在 0.005～0.2 之间')
+      for (const k of ['dashed', 'arrow'] as const) if (s[k] !== undefined && typeof s[k] !== 'boolean') add(`${sp}.${k}`, `${k} 必须是 true / false`)
     }
     if (s.part === 'lever') {
       if (!(s.length > 0 && s.length <= 20)) add(`${sp}.length`, 'length 须在 (0, 20]')
