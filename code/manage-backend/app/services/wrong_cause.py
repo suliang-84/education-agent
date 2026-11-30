@@ -128,6 +128,9 @@ async def diagnose_record(record_id: str, call: Callable[[list[dict]], Awaitable
         UPDATE wrong_answer_records SET error_cause = :c, error_cause_reason = :why, error_cause_source = 'ai'
         WHERE id = CAST(:r AS uuid) AND (error_cause IS NULL OR error_cause = '') AND error_cause_source IS DISTINCT FROM 'student'"""),
                              {"c": out["cause"], "why": out["reason"], "r": record_id})
+    if res_u.rowcount:
+        from app.services.wrong_cause_entry import log_change   # 延迟导入：wrong_cause_entry 依赖本模块的 JSON 解析
+        await log_change(db, record_id, (None, row["error_cause_source"]), (out["cause"], "ai"), "ai_training", reason=out["reason"])
     await db.commit()
     return "set" if res_u.rowcount else "skip"
 

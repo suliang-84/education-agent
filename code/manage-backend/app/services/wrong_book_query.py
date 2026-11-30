@@ -129,9 +129,9 @@ def mastery_text(mastery: float, threshold: float, stage: int, status: str) -> s
 async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict:
     cfg = await wrong_book_config.load(db)
     r = (await db.execute(text(f"""{SELECT_COLS}, r.student_answer, r.correct_answer, r.note, r.question_id, r.external_item_id::text external_item_id,
-        r.error_cause, r.error_cause_source, r.error_cause_reason, ec.power ec_power,
+        r.error_cause, r.error_cause_source, r.error_cause_reason, r.error_cause_text, r.ai_suggest_cause, r.ai_suggest_reason, ec.power ec_power,
         r.correct_streak, r.last_review_at, COALESCE(q.question_type, x.question_type) question_type, r.external_item_id IS NOT NULL is_external,
-        x.image_path, x.ai_solution, x.student_note, q.answer q_answer
+        x.image_path, x.ai_solution, x.student_note, q.answer q_answer, q.solution q_solution
         {BASE_FROM} AND r.id = CAST(:rid AS uuid)"""), {"sid": student_id, "rid": record_id})).mappings().first()
     if not r:
         raise AppException("错题不存在", 404)
@@ -140,38 +140,83 @@ async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict
     d = _row(dict(r), names, now)
     from app.services.wrong_review import answer_display, input_spec   # 延迟导入：同 review_today
     spec = input_spec(r["stem"] or "", r["question_type"], r["q_answer"], r["is_external"])   # 选择题把选项从题干里拆出来，详情里单独排版
-    ref = answer_display(r["q_answer"], r["correct_answer"], r["ai_solution"])                # 参考答案：没有存文本时，从题库的标准答案里还原
+    ref = answer_display(r["q_answer"], r["correct_answer"], r["ai_solution"], r["q_solution"])                # 参考答案：没有存文本时，从题库的标准答案里还原
     logs = (await db.execute(text("""SELECT method, result, stage_before, stage_after, mastery_before, mastery_after, created_at FROM wb_review_logs
         WHERE wrong_record_id = CAST(:rid AS uuid) ORDER BY created_at DESC LIMIT 20"""), {"rid": record_id})).mappings().all()
     stat = (await db.execute(text("""SELECT count(*) total, count(*) FILTER (WHERE result = 'correct') correct FROM wb_review_logs
         WHERE wrong_record_id = CAST(:rid AS uuid) AND method <> 'manual'"""), {"rid": record_id})).mappings().one()
+    cause_logs = [dict(l) for l in (await db.execute(text("""SELECT l.trigger, l.cause_text, l.reason, l.new_source, l.created_at, o.label old_name, n.label new_name
+        FROM wb_error_cause_logs l LEFT JOIN wb_error_causes o ON o.code = l.old_cause LEFT JOIN wb_error_causes n ON n.code = l.new_cause
+        WHERE l.wrong_record_id = CAST(:rid AS uuid) ORDER BY l.created_at DESC, l.id DESC LIMIT 20"""), {"rid": record_id})).mappings().all()]
+    # AI 建议只对学生自己选的错因出现（AI 判的错因由 AI 自己按规则更新，不需要学生拍板）
+    suggestion = None
+    if r["ai_suggest_cause"] and r["error_cause_source"] == "student" and r["ai_suggest_cause"] != r["error_cause"]:
+        nm = (await db.execute(text("SELECT label FROM wb_error_causes WHERE code = :c AND is_active"), {"c": r["ai_suggest_cause"]})).scalar()
+        if nm:
+            suggestion = {"code": r["ai_suggest_cause"], "name": nm, "reason": r["ai_suggest_reason"]}
     d.update({"stem": spec["stem"], "options": spec["options"], "question_type": r["question_type"], "image": wrong_files.url(r["image_path"]), "student_answer": r["student_answer"],
               "correct_answer": ref["correct_answer"], "note": r["note"], "correct_streak": r["correct_streak"], "last_review_at": r["last_review_at"],
-              "review_total": stat["total"], "review_correct": stat["correct"],
-              "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": ref["ai_solution"],
+              "review_total": stat["total"], "review_correct": stat["correct"], "mastery_threshold": cfg["threshold"],
+              "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": ref["ai_solution"], "solution_text": ref["solution_text"],   # 题库来源的错题：解析在 questions.solution，没有 AI 解答时用它
               "mastery_text": mastery_text(d["mastery_prob"], cfg["threshold"], r["review_stage"], r["review_status"]),
               "error_cause": {"code": r["error_cause"], "name": r["cause_label"], "power": r["ec_power"]} if r["error_cause"] else None,
-              "error_cause_source": r["error_cause_source"], "error_cause_reason": r["error_cause_reason"],
+              "error_cause_source": r["error_cause_source"], "error_cause_reason": r["error_cause_reason"], "error_cause_text": r["error_cause_text"],
+              "cause_logs": cause_logs, "cause_suggestion": suggestion,
               "cause_options": await cause_options(db),
               "review_logs": [{**dict(l), "mastery_before": float(l["mastery_before"]), "mastery_after": float(l["mastery_after"])} for l in logs]})
     return d
 
 
 async def cause_options(db: AsyncSession) -> list[dict]:
-    rows = (await db.execute(text("SELECT code, label, power FROM wb_error_causes WHERE is_active ORDER BY sort_order, code"))).all()
-    return [{"code": r[0], "name": r[1], "power": r[2]} for r in rows]
+    rows = (await db.execute(text("SELECT code, label, power, description FROM wb_error_causes WHERE is_active ORDER BY sort_order, code"))).all()
+    return [{"code": r[0], "name": r[1], "power": r[2], "desc": r[3]} for r in rows]
 
 
-async def set_cause(db: AsyncSession, student_id: int, record_id: str, code: str | None) -> None:
-    """学生自己选 / 清空错因：记为 student 来源，之后 AI 不再覆盖（清空也算学生的决定）"""
-    if code is not None:
-        ok = (await db.execute(text("SELECT 1 FROM wb_error_causes WHERE code = :c AND is_active"), {"c": code})).first()
-        if not ok:
-            raise AppException("错因不存在")
-    res = await db.execute(text("""UPDATE wrong_answer_records SET error_cause = :c, error_cause_source = 'student', error_cause_reason = NULL
-        WHERE id = CAST(:rid AS uuid) AND student_id = :s"""), {"c": code, "rid": record_id, "s": student_id})
-    if res.rowcount == 0:
+async def set_cause(db: AsyncSession, student_id: int, record_id: str, code: str | None, mode: str | None = None, custom_text: str | None = None) -> None:
+    """学生在详情里改错因：从字典选 / 手写 / 不确定让 AI 判断。错因必填，不再支持「清空」（旧客户端传 null 当作「不确定」）。
+    选择和手写记为 student 来源（AI 只能给建议，第三步）；「不确定」记为 ai 来源，交给 AI 以后判断。每次变更留痕。"""
+    from app.services import wrong_cause_entry
+    if mode is None and code is None and not custom_text:
+        mode = "unsure"
+    old = (await db.execute(text("SELECT error_cause, error_cause_source FROM wrong_answer_records WHERE id = CAST(:rid AS uuid) AND student_id = :s"),
+                            {"rid": record_id, "s": student_id})).first()
+    if not old:
         raise AppException("错题不存在", 404)
+    codes = {c for c, _, _ in await wrong_cause_entry.active_causes(db)}
+    try:
+        choice = wrong_cause_entry.resolve_choice(mode, code, custom_text, None, codes)
+    except ValueError as e:
+        raise AppException(str(e))
+    if choice["normalize"]:
+        choice["cause"] = await wrong_cause_entry.normalize_text(db, choice["text"])
+    await db.execute(text("""UPDATE wrong_answer_records SET error_cause = :c, error_cause_source = :src, error_cause_reason = NULL, error_cause_text = :t,
+        ai_suggest_cause = NULL, ai_suggest_reason = NULL, ai_suggest_at = NULL, ai_suggest_ignored = NULL
+        WHERE id = CAST(:rid AS uuid) AND student_id = :s"""), {"c": choice["cause"], "src": choice["source"], "t": choice["text"], "rid": record_id, "s": student_id})
+    await wrong_cause_entry.log_change(db, record_id, (old[0], old[1]), (choice["cause"], choice["source"]), "student_edit", cause_text=choice["text"])
+
+
+async def accept_suggestion(db: AsyncSession, student_id: int, record_id: str) -> None:
+    """采纳 AI 对学生所选错因的修改建议：错因改成建议的那一项，记为学生自己确认的，留痕"""
+    from app.services import wrong_cause_entry
+    row = (await db.execute(text("SELECT error_cause, error_cause_source, ai_suggest_cause FROM wrong_answer_records WHERE id = CAST(:rid AS uuid) AND student_id = :s FOR UPDATE"),
+                            {"rid": record_id, "s": student_id})).first()
+    if not row:
+        raise AppException("错题不存在", 404)
+    if not row[2]:
+        raise AppException("这条建议已经处理过了", 409)
+    if row[2] not in {c for c, _, _ in await wrong_cause_entry.active_causes(db)}:
+        raise AppException("建议的错因已不可用")
+    await db.execute(text("""UPDATE wrong_answer_records SET error_cause = :c, error_cause_source = 'student', error_cause_reason = NULL, error_cause_text = NULL,
+        ai_suggest_cause = NULL, ai_suggest_reason = NULL, ai_suggest_at = NULL, ai_suggest_ignored = NULL WHERE id = CAST(:rid AS uuid)"""), {"c": row[2], "rid": record_id})
+    await wrong_cause_entry.log_change(db, record_id, (row[0], row[1]), (row[2], "student"), "suggest_accept")
+
+
+async def ignore_suggestion(db: AsyncSession, student_id: int, record_id: str) -> None:
+    """忽略 AI 建议：错因不变，记下忽略的那一项，之后不再重复建议"""
+    res = await db.execute(text("""UPDATE wrong_answer_records SET ai_suggest_ignored = ai_suggest_cause, ai_suggest_cause = NULL, ai_suggest_reason = NULL, ai_suggest_at = NULL
+        WHERE id = CAST(:rid AS uuid) AND student_id = :s AND ai_suggest_cause IS NOT NULL"""), {"rid": record_id, "s": student_id})
+    if res.rowcount == 0:
+        raise AppException("这条建议已经处理过了", 409)
 
 
 async def update_note(db: AsyncSession, student_id: int, record_id: str, note: str | None) -> None:

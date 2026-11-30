@@ -7,6 +7,8 @@
 import json
 import re
 
+from app.services.plain_math import to_plain
+from app.services.question_no import strip_question_no
 from app.services.wrong_power import POWERS
 
 QUESTION_TYPES = ("SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "FILL_BLANK", "APPLICATION")
@@ -15,7 +17,7 @@ ATTENTION_THRESHOLD = 0.7
 
 SYSTEM = """你是一名{grade}{subject}老师，负责把学生的错题整理进错题本。请阅读用户给的题目（图片或文字），只输出一个 JSON 对象，不要任何多余文字。
 字段：
-- stem：完整题干（保留原文，公式用 LaTeX，如 $x^2+1$；选择题把选项也写进题干）
+- stem：完整题干（去掉开头的题号，如「2.」「2、」「第3题」「例2」；小问序号「（1）（2）」要保留；其余保留原文；数学符号一律用普通文字，不要用 LaTeX、不要出现 $ 符号（写成 x²、≤、≥、≠、×、÷、√、π、∠A、35°，分数写成 1/2），例如「x²+1≤5」；选择题把选项也写进题干）
 - question_type：只能是 {types} 之一
 - difficulty：只能是 basic（基础）/ advanced（进阶）/ challenge（挑战）之一
 - knowledge_points：这道题考查的知识点，**只能从下面的候选里选**（写名称），最多 3 个：{kps}
@@ -81,9 +83,9 @@ def parse_result(raw: str, kps: list[tuple[int, str]], cause_codes: set[str]) ->
             ids.append(kid)
     conf = d.get("confidence")
     conf = 0.5 if isinstance(conf, bool) or not isinstance(conf, (int, float)) else min(1.0, max(0.0, float(conf)))
-    text = lambda k: (d.get(k).strip() if isinstance(d.get(k), str) and d.get(k).strip() else None)   # noqa: E731
+    text = lambda k: (to_plain(d.get(k).strip()) if isinstance(d.get(k), str) and d.get(k).strip() else None)   # noqa: E731   # 模型仍输出 LaTeX 时兜底转成普通符号
     return {
-        "stem": stem.strip(),
+        "stem": strip_question_no(to_plain(stem.strip())),   # 题号不属于题目内容；模型没去掉时兜底
         "question_type": d.get("question_type") if d.get("question_type") in QUESTION_TYPES else None,
         "difficulty": d.get("difficulty") if d.get("difficulty") in DIFFICULTIES else None,
         "knowledge_point_ids": ids,

@@ -40,8 +40,9 @@ def input_spec(stem: str, question_type: str | None, answer: dict | None, is_ext
     return spec
 
 
-def answer_display(answer: dict | None, correct_answer: str | None, ai_solution: dict | None) -> dict:
-    """查看答案时返回的内容：{correct_answer: 文本, ai_solution: {steps, answer, pitfalls} | None}"""
+def answer_display(answer: dict | None, correct_answer: str | None, ai_solution: dict | None, solution_text: str | None = None) -> dict:
+    """查看答案时返回的内容：{correct_answer: 文本, ai_solution: {steps, answer, pitfalls} | None, solution_text: 题库解析 | None}
+    题库来源的错题没有 AI 解答，解析在 questions.solution；有 AI 解答时前端优先展示 AI 解答"""
     text_answer = (correct_answer or "").strip() or None
     solution = ai_solution
     if answer:
@@ -59,7 +60,7 @@ def answer_display(answer: dict | None, correct_answer: str | None, ai_solution:
             text_answer = text_answer or (str(answer["final_answer"]) if answer.get("final_answer") else None)
             if not solution and isinstance(answer.get("key_steps"), list):
                 solution = {"steps": answer["key_steps"], "answer": answer.get("final_answer") or "", "pitfalls": [], "diagnosis": None, "power_view": None}
-    return {"correct_answer": text_answer, "ai_solution": solution}
+    return {"correct_answer": text_answer, "ai_solution": solution, "solution_text": (solution_text or "").strip() or None}
 
 
 # ── 数据库 ──
@@ -72,7 +73,7 @@ async def _lock(db: AsyncSession, student_id: int, record_id: str) -> WrongAnswe
 
 async def _context(db: AsyncSession, record_id: str) -> dict:
     r = (await db.execute(text("""SELECT r.correct_answer, r.external_item_id IS NOT NULL is_external,
-            COALESCE(q.stem, x.stem_text) stem, COALESCE(q.question_type, x.question_type) question_type, q.answer q_answer, x.ai_solution
+            COALESCE(q.stem, x.stem_text) stem, COALESCE(q.question_type, x.question_type) question_type, q.answer q_answer, x.ai_solution, q.solution q_solution
         FROM wrong_answer_records r LEFT JOIN questions q ON q.id = r.question_id LEFT JOIN wb_external_items x ON x.id = r.external_item_id
         WHERE r.id = CAST(:rid AS uuid)"""), {"rid": record_id})).mappings().one()
     return dict(r)
@@ -134,7 +135,7 @@ async def submit(db: AsyncSession, student_id: int, record_id: str, student_answ
             await db.execute(text("""INSERT INTO wb_review_pending_checks (wrong_record_id, student_id, student_answer) VALUES (CAST(:r AS uuid), :s, CAST(:a AS jsonb))
                 ON CONFLICT (wrong_record_id) DO UPDATE SET student_answer = EXCLUDED.student_answer, created_at = now()"""),
                              {"r": record_id, "s": student_id, "a": json.dumps(stored, ensure_ascii=False)})
-            return {"judged": "need_self_check", "judged_by": None, **answer_display(ctx["q_answer"], ctx["correct_answer"], ctx["ai_solution"])}
+            return {"judged": "need_self_check", "judged_by": None, **answer_display(ctx["q_answer"], ctx["correct_answer"], ctx["ai_solution"], ctx["q_solution"])}
         ok, by, reason = verdict[0] == "correct", "ai", verdict[1]
 
     out = await _apply(db, rec, student_id, "correct" if ok else "wrong", student_answer=stored, judged_by=by, ai_reason=reason)
@@ -144,7 +145,7 @@ async def submit(db: AsyncSession, student_id: int, record_id: str, student_answ
 async def reveal(db: AsyncSession, student_id: int, record_id: str) -> dict:
     rec = await _lock(db, student_id, record_id)
     ctx = await _context(db, record_id)
-    shown = answer_display(ctx["q_answer"], ctx["correct_answer"], ctx["ai_solution"])
+    shown = answer_display(ctx["q_answer"], ctx["correct_answer"], ctx["ai_solution"], ctx["q_solution"])
     ev = await _today_event(db, record_id)
     if ev:   # 提交之后再看：只是查看，不改任何状态
         if not ev["viewed_answer"]:

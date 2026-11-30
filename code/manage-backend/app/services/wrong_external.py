@@ -21,7 +21,7 @@ from app.core import llm
 from app.core.database import AsyncSessionLocal
 from app.core.exceptions import AppException
 from app.models.student import Student, WbExternalItem, WbRecognitionTask, WrongAnswerRecord
-from app.services import wrong_book_config, wrong_files, wrong_mastery, wrong_recognition, wrong_solution
+from app.services import wrong_book_config, wrong_cause_entry, wrong_files, wrong_mastery, wrong_recognition, wrong_solution
 from app.services.assistant import core as asst_core
 from app.services.wrong_power import POWERS
 
@@ -30,7 +30,7 @@ STEM_MAX, TEXT_MAX, NOTE_MAX, KP_MAX = 5000, 5000, 100, 5
 STUDENT_NOTE_MAX = 200
 PENDING_CONFIRM_DAYS = 7
 BJ = timezone(timedelta(hours=8))
-PATCH_FIELDS = ("stem", "question_type", "difficulty", "knowledge_point_ids", "answer_text", "solution", "student_answer", "error_cause", "primary_power", "source_note")
+PATCH_FIELDS = ("stem", "question_type", "difficulty", "knowledge_point_ids", "answer_text", "solution", "student_answer", "error_cause", "error_cause_mode", "error_cause_text", "primary_power", "source_note")
 
 
 # ── 纯函数：校验 ──
@@ -98,6 +98,12 @@ def clean_item_patch(body: dict, kp_ids: set[int], cause_codes: set[str]) -> dic
         if body["error_cause"] is not None and body["error_cause"] not in cause_codes:
             raise ValueError("错因不存在")
         out["error_cause"] = body["error_cause"]
+    if "error_cause_mode" in body:
+        if body["error_cause_mode"] is not None and body["error_cause_mode"] not in wrong_cause_entry.MODES:
+            raise ValueError("错因选择方式不合法")
+        out["error_cause_mode"] = body["error_cause_mode"]
+    if "error_cause_text" in body:
+        out["error_cause_text"] = _text(body["error_cause_text"], "错因", wrong_cause_entry.TEXT_MAX)
     if "knowledge_point_ids" in body:
         ids = body["knowledge_point_ids"]
         if not isinstance(ids, list) or any(isinstance(i, bool) or not isinstance(i, int) for i in ids):
@@ -292,7 +298,7 @@ def _fail_reason(e: Exception, has_image: bool = False) -> str:
 
 
 async def _causes(db: AsyncSession) -> list[dict]:
-    rows = (await db.execute(text("SELECT code, label, is_active FROM wb_error_causes ORDER BY sort_order, code"))).mappings().all()
+    rows = (await db.execute(text("SELECT code, label, power, description, is_active FROM wb_error_causes ORDER BY sort_order, code"))).mappings().all()
     return [dict(r) for r in rows]
 
 
@@ -339,17 +345,26 @@ async def confirm(db: AsyncSession, item_id: str, student_id: int) -> WrongAnswe
         check_confirmable({"status": item.status, "stem_text": item.stem_text})
     except ValueError as e:
         raise AppException(str(e))
+    # 错因必填：从字典选 / 手写 / 不确定让 AI 判断（手写的由 AI 归并到字典里最接近的一项，原话保留）
+    codes = {c for c, _, _ in await wrong_cause_entry.active_causes(db)}
+    try:
+        choice = wrong_cause_entry.resolve_choice(item.error_cause_mode, item.error_cause, item.error_cause_text, None, codes)
+    except ValueError as e:
+        raise AppException(str(e))
+    if choice["normalize"]:
+        choice["cause"] = await wrong_cause_entry.normalize_text(db, choice["text"])
     cfg = await wrong_book_config.load(db)
     now = datetime.now(UTC)
     rec = WrongAnswerRecord(id=str(uuid.uuid4()), student_id=item.student_id, question_id=None, external_item_id=item.id, source_module="external",
                             source_session_id=f"external:{item.id}", student_answer=item.student_answer, correct_answer=item.answer_text,
-                            review_status=wrong_mastery.PENDING, created_at=now, source_type=item.source_type, error_cause=item.error_cause,
-                            error_cause_source="student" if item.error_cause else None)
+                            review_status=wrong_mastery.PENDING, created_at=now, source_type=item.source_type, error_cause=choice["cause"],
+                            error_cause_source=choice["source"], error_cause_text=choice["text"])
     wrong_mastery.write_state(rec, wrong_mastery.new_record(now, cfg["threshold"], cfg["intervals"]), now)
     rec.last_review_at = None            # 刚入本，还没有复习过
     db.add(rec)
     item.status, item.confirmed_at, item.updated_at = "confirmed", now, now
     await db.flush()
+    await wrong_cause_entry.log_change(db, rec.id, (None, None), (choice["cause"], choice["source"]), "entry", cause_text=choice["text"])
     return rec
 
 

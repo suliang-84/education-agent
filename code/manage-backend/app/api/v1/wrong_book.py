@@ -12,7 +12,7 @@ from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_student_or_parent
 from app.models.student import Student
-from app.services import wrong_external, wrong_files, wrong_access, wrong_actions, wrong_book_query, wrong_practice, wrong_review
+from app.services import wrong_cause_review, wrong_external, wrong_files, wrong_access, wrong_actions, wrong_book_query, wrong_practice, wrong_review
 
 router = APIRouter()
 IMAGE_READ_LIMIT = wrong_external.IMAGE_MAX + 1
@@ -55,7 +55,9 @@ async def item_detail(record_id: str, student_id: int | None = None, who=Depends
 
 class ItemPatchReq(BaseModel):
     note: str | None = None
-    error_cause: str | None = None       # 传了（含 null = 清空）才修改；学生改过的错因，AI 不再覆盖
+    error_cause: str | None = None       # 传了才修改；错因必填，传 null 等同「不确定，让 AI 判断」
+    error_cause_mode: str | None = None  # pick（从字典选）/ custom（手写）/ unsure（不确定）；不传按 error_cause 是否有值判断
+    error_cause_text: str | None = None  # custom 时的手写原话
 
 
 @router.patch("/items/{record_id}", summary="写笔记 / 修改错因")
@@ -63,8 +65,24 @@ async def patch_item(record_id: str, body: ItemPatchReq, student_id: int | None 
     stu = await target_student(who, student_id, db)
     if "note" in body.model_fields_set:
         await wrong_book_query.update_note(db, stu.id, record_id, body.note)
-    if "error_cause" in body.model_fields_set:
-        await wrong_book_query.set_cause(db, stu.id, record_id, body.error_cause)
+    if body.model_fields_set & {"error_cause", "error_cause_mode", "error_cause_text"}:
+        await wrong_book_query.set_cause(db, stu.id, record_id, body.error_cause, body.error_cause_mode, body.error_cause_text)
+    await db.commit()
+    return ok_response(None)
+
+
+@router.post("/items/{record_id}/cause-suggestion/accept", summary="采纳 AI 的错因修改建议")
+async def accept_cause_suggestion(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    await wrong_book_query.accept_suggestion(db, stu.id, record_id)
+    await db.commit()
+    return ok_response(None)
+
+
+@router.post("/items/{record_id}/cause-suggestion/ignore", summary="忽略 AI 的错因修改建议")
+async def ignore_cause_suggestion(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    await wrong_book_query.ignore_suggestion(db, stu.id, record_id)
     await db.commit()
     return ok_response(None)
 
@@ -111,18 +129,22 @@ class ReviewSubmitReq(BaseModel):
 
 
 @router.post("/review/{record_id}/submit", summary="今日复习：提交作答，系统判分并更新轮次 / 掌握度")
-async def review_submit(record_id: str, body: ReviewSubmitReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+async def review_submit(record_id: str, body: ReviewSubmitReq, bg: BackgroundTasks, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     data = await wrong_review.submit(db, stu.id, record_id, body.student_answer, body.student_answers, body.final_answer)
     await db.commit()
+    if data.get("judged") == "wrong":      # 做错：后台让 AI 结合这次作答重判错因（失败不影响答题；每天最多一次）
+        bg.add_task(wrong_cause_review.reconsider, record_id)
     return ok_response(data)
 
 
 @router.post("/review/{record_id}/reveal", summary="今日复习：查看答案（作答前查看记为不会做，提交后查看不改结果）")
-async def review_reveal(record_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+async def review_reveal(record_id: str, bg: BackgroundTasks, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     data = await wrong_review.reveal(db, stu.id, record_id)
     await db.commit()
+    if data.get("penalized"):              # 作答前直接看答案 = 不会做
+        bg.add_task(wrong_cause_review.reconsider, record_id)
     return ok_response(data)
 
 
@@ -131,10 +153,12 @@ class SelfJudgeReq(BaseModel):
 
 
 @router.post("/review/{record_id}/self-judge", summary="今日复习：AI 判不了时对照答案自评")
-async def review_self_judge(record_id: str, body: SelfJudgeReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+async def review_self_judge(record_id: str, body: SelfJudgeReq, bg: BackgroundTasks, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     data = await wrong_review.self_judge(db, stu.id, record_id, body.result)
     await db.commit()
+    if data.get("judged") == "wrong":
+        bg.add_task(wrong_cause_review.reconsider, record_id)
     return ok_response(data)
 
 
@@ -153,10 +177,12 @@ class PracticeAnswerReq(ReviewSubmitReq):
 
 
 @router.post("/items/{record_id}/similar/{session_id}/answer", summary="举一反三：提交一道题的作答，判分并回写原错题掌握度")
-async def similar_answer(record_id: str, session_id: str, body: PracticeAnswerReq, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+async def similar_answer(record_id: str, session_id: str, body: PracticeAnswerReq, bg: BackgroundTasks, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     data = await wrong_practice.answer(db, stu.id, record_id, session_id, body.index, body.student_answer, body.student_answers, body.final_answer, body.time_spent_sec)
     await db.commit()
+    if data.get("is_correct") is False and not data.get("already_answered"):   # 举一反三里又做错
+        bg.add_task(wrong_cause_review.reconsider, record_id)
     return ok_response(data)
 
 
@@ -201,12 +227,13 @@ async def _item_view(db: AsyncSession, student_id: int, item_id: str) -> dict:
     low = []
     if d.get("confidence") is not None and d.get("needs_attention"):
         low.append("knowledge_points" if (d.get("unmapped_kps") or not d["knowledge_points"]) else "overall")
-    causes = [{"code": c["code"], "name": c["label"]} for c in await wrong_external._causes(db) if c["is_active"]]
+    causes = [{"code": c["code"], "name": c["label"], "power": c["power"], "desc": c["description"]} for c in await wrong_external._causes(db) if c["is_active"]]
     return {
         "id": d["id"], "status": d["status"], "fail_reason": d["fail_reason"], "subject": d["subject"], "source_note": d["source_note"],
         "stem_text": d["stem_text"], "image": wrong_files.url(d["image_path"]), "student_answer": d["student_answer"], "student_note": d["student_note"],
         "knowledge_points": d["knowledge_points"], "unmapped_knowledge_points": d["unmapped_kps"], "question_type": d["question_type"], "difficulty": d["difficulty"],
-        "error_cause": cause, "power_tip": wrong_book_query.power_tip(cause["power"] if cause else None), "primary_power": d["primary_power"],
+        "error_cause": cause, "error_cause_mode": d.get("error_cause_mode"), "error_cause_text": d.get("error_cause_text"),
+        "power_tip": wrong_book_query.power_tip(cause["power"] if cause else None), "primary_power": d["primary_power"],
         "confidence": d["confidence"], "needs_attention": d["needs_attention"], "low_confidence_fields": low,
         "ai_solution": d["ai_solution"], "kp_candidates": d["candidates"], "cause_options": causes,
         "created_at": d["created_at"],

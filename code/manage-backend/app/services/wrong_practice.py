@@ -140,7 +140,7 @@ async def answer(db: AsyncSession, student_id: int, record_id: str, session_id: 
     if index < 0 or index >= len(qids):
         raise AppException("题目序号不对", 400)
     question = (await db.execute(select(Question).where(Question.id == qids[index]))).scalar_one()
-    shown = answer_display(question.answer, None, None)
+    shown = answer_display(question.answer, None, None, question.solution)
 
     prior = await _existing(db, session_id, index)
     if prior:   # 重复提交（连点 / 网络重试）：返回已有结果，不再改掌握度

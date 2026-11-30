@@ -198,6 +198,12 @@ class WrongAnswerRecord(Base):
     error_cause: Mapped[str | None] = mapped_column(String(30), nullable=True)
     error_cause_source: Mapped[str | None] = mapped_column(String(10), nullable=True)      # ai / student
     error_cause_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)     # AI 判断依据
+    error_cause_text: Mapped[str | None] = mapped_column(String(100), nullable=True)       # 学生手写的错因原话（已归并到 error_cause 的字典项）
+    ai_suggest_cause: Mapped[str | None] = mapped_column(String(30), nullable=True)        # AI 复习后的待定 / 建议错因
+    ai_suggest_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    ai_suggest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_suggest_ignored: Mapped[str | None] = mapped_column(String(30), nullable=True)      # 学生忽略过的建议错因，不再重复建议
+    error_cause_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # 最近一次 AI 重判
     updated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
@@ -222,6 +228,8 @@ class WbExternalItem(Base):
     answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     solution: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_cause: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    error_cause_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)       # pick / custom / unsure
+    error_cause_text: Mapped[str | None] = mapped_column(String(100), nullable=True)
     primary_power: Mapped[str | None] = mapped_column(String(20), nullable=True)
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(3, 2), nullable=True)
     needs_attention: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

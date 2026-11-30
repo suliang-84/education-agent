@@ -7,6 +7,7 @@
 import json
 import re
 
+from app.services.plain_math import to_plain
 from app.services.wrong_power import POWER_LABELS, POWERS
 
 STEPS_MAX, PITFALLS_MAX = 12, 3
@@ -14,7 +15,7 @@ STEPS_MAX, PITFALLS_MAX = 12, 3
 SYSTEM = """你是一名耐心的{grade}{subject}老师，正在给学生讲解他遇到的一道错题。请只输出一个 JSON 对象，不要任何多余文字。
 字段：
 - answer：标准答案（简短）
-- steps：分步解析，字符串数组，3~8 步，每步一句话，公式用 LaTeX（如 $2x+6=14$）
+- steps：分步解析，字符串数组，3~8 步，每步一句话，数学符号一律用普通文字，不要用 LaTeX、不要出现 $ 符号（写成 2x+6=14、x²、≤、×、÷、√、π、∠A、35°，分数写成 1/2）
 - pitfalls：这类题最容易错的地方，字符串数组，最多 3 条
 - diagnosis：学生给了「错误解答」时，指出他错在哪一步、为什么；没有给错误解答就留空字符串
 {view}语气要求：用鼓励、平等的口吻，像老师在旁边讲；不要批评，也不要出现「弱」「差」「笨」等字眼。"""
@@ -55,12 +56,12 @@ def _extract_json(raw: str) -> dict:
 def _clean_list(v, limit: int) -> list[str]:
     if not isinstance(v, list):
         return []
-    out = [str(x).strip() for x in v if isinstance(x, (str, int, float)) and not isinstance(x, bool) and str(x).strip()]
+    out = [to_plain(str(x).strip()) for x in v if isinstance(x, (str, int, float)) and not isinstance(x, bool) and str(x).strip()]
     return out[:limit]
 
 
 def _text(v) -> str | None:
-    return v.strip() or None if isinstance(v, str) else None
+    return to_plain(v.strip()) or None if isinstance(v, str) else None
 
 
 def parse_solution(raw: str, power_view: str | None) -> dict:
