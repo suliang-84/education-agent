@@ -13,7 +13,7 @@
       <div v-if="view && !readonly && (view.status === 'to_confirm' || view.status === 'failed')" class="wb-row wb-sp res-actions">
         <el-button v-if="view.status === 'to_confirm'" :loading="busy" @click="retry"><SvgIcon name="slot_review" :size="14" style="margin-right: 4px" />重新识别</el-button>
         <el-button :loading="busy" @click="discard"><SvgIcon name="pause" :size="14" style="margin-right: 4px" />暂不入本</el-button>
-        <el-button type="primary" :loading="busy" :disabled="!draft.stem.trim()" title="确认后进入「我的错题本」，明天开始复习" @click="confirm"><SvgIcon name="check_circle" :size="14" style="margin-right: 4px" />确认入本</el-button>
+        <el-button type="primary" :loading="busy" :disabled="!draft.stem.trim() || !isCauseFilled(draft.cause)" :title="isCauseFilled(draft.cause) ? '确认后进入「我的错题本」，明天开始复习' : '请先选择错因（不确定可选「不确定，让 AI 判断」）'" @click="confirm"><SvgIcon name="check_circle" :size="14" style="margin-right: 4px" />确认入本</el-button>
       </div>
     </div>
 
@@ -70,11 +70,9 @@
                   </el-select>
                 </div>
               </div>
-              <div class="wb-field" :class="{ 'is-warn': view.status === 'to_confirm' && view.needs_attention && !draft.cause }"><label>错因</label>
+              <div class="wb-field" :class="{ 'is-warn': view.status === 'to_confirm' && !readonly && !isCauseFilled(draft.cause) }"><label><b class="wb-req">*</b>错因</label>
                 <div class="wb-row wb-wrap">
-                  <el-select v-model="draft.cause" clearable placeholder="选择错因" :disabled="readonly" style="width: 240px">
-                    <el-option v-for="c in view.cause_options" :key="c.code" :label="c.name" :value="c.code" />
-                  </el-select>
+                  <CauseSelect v-model="draft.cause" :options="view.cause_options" :disabled="readonly" />
                   <WbTag v-if="causePower" :color="POWER_COLORS[causePower]"><SvgIcon :name="POWER_ICONS[causePower]" :size="12" />这题主要练「{{ POWER_NAMES[causePower] }}」</WbTag>
                 </div>
               </div>
@@ -99,6 +97,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AiSolutionCard from '@/components/AiSolutionCard.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
+import CauseSelect from '@/components/wrong-book/CauseSelect.vue'
+import { causeBody, choiceFrom, emptyChoice, isCauseFilled, type CauseChoice } from '@/components/wrong-book/causeChoice'
 import { wrongBookApi, type ExternalView } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
 import { DIFFICULTIES, POWER_COLORS, POWER_ICONS, POWER_NAMES, QUESTION_TYPES } from './constants'
@@ -110,8 +110,8 @@ const acting = useActingStudentStore()
 const id = route.params.id as string
 
 const view = ref<ExternalView | null>(null)
-const draft = reactive<{ stem: string; kps: number[]; question_type: string | null; difficulty: string | null; cause: string | null }>({
-  stem: '', kps: [], question_type: null, difficulty: null, cause: null,
+const draft = reactive<{ stem: string; kps: number[]; question_type: string | null; difficulty: string | null; cause: CauseChoice }>({
+  stem: '', kps: [], question_type: null, difficulty: null, cause: emptyChoice(),
 })
 const busy = ref(false)
 const regenerating = ref(false)
@@ -133,7 +133,7 @@ const steps = computed(() => {
 const kpWarn = computed(() => view.value?.status === 'to_confirm' && !draft.kps.length)
 const causePower = computed(() => {
   const c = view.value?.error_cause
-  return c && c.code === draft.cause ? c.power : null
+  return c && draft.cause.mode === 'pick' && c.code === draft.cause.code ? c.power : null
 })
 
 function fillDraft(v: ExternalView) {
@@ -141,7 +141,7 @@ function fillDraft(v: ExternalView) {
   draft.kps = v.knowledge_points.map((k) => k.id)
   draft.question_type = v.question_type
   draft.difficulty = v.difficulty
-  draft.cause = v.error_cause?.code ?? null
+  draft.cause = choiceFrom(v)
 }
 
 async function load(first = false) {
@@ -159,7 +159,7 @@ function startPolling() {
 }
 
 function body() {
-  return { stem: draft.stem, knowledge_point_ids: draft.kps, question_type: draft.question_type, difficulty: draft.difficulty, error_cause: draft.cause }
+  return { stem: draft.stem, knowledge_point_ids: draft.kps, question_type: draft.question_type, difficulty: draft.difficulty, ...causeBody(draft.cause) }
 }
 
 async function confirm() {

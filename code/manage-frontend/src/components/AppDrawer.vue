@@ -21,5 +21,6 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
       </span>
     </template>
     <slot />
+    <template v-if="$slots.footer" #footer><slot name="footer" /></template>
   </el-drawer>
 </template>

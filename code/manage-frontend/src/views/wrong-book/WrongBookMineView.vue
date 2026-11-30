@@ -82,7 +82,7 @@
 
     <!-- 详情抽屉 -->
     <WrongDetailDrawer v-model="drawer" :detail="detail" :saving-note="savingNote" :saving-cause="savingCause" :busy-action="busyAction"
-                       @save-cause="saveCause" @save-note="saveNote" @master="markMastered" @remove="removeItem" />
+                       @save-cause="saveCause" @accept-suggestion="handleSuggestion(true)" @ignore-suggestion="handleSuggestion(false)" @save-note="saveNote" @master="markMastered" @remove="removeItem" />
   </div>
 </template>
 
@@ -165,15 +165,29 @@ async function openDetail(id: string) {
   drawer.value = true
 }
 /** 学生改错因：保存后刷新详情和列表卡片（色带、五力标签、「错因」行都会跟着变），改过的 AI 不再覆盖 */
-async function saveCause(code: string | null) {
+async function saveCause(body: { error_cause: string | null; error_cause_mode: string; error_cause_text: string | null }) {
   if (!detail.value) return
   savingCause.value = true
   try {
-    await wrongBookApi.saveCause(detail.value.id, code || null, acting.studentParam)
+    await wrongBookApi.saveCause(detail.value.id, body, acting.studentParam)
     detail.value = await wrongBookApi.itemDetail(detail.value.id, acting.studentParam)
     await load()
     ElMessage.success('错因已更新')
   } catch { if (detail.value) detail.value = { ...detail.value } /* 触发抽屉里的草稿还原成已保存的错因 */ } finally { savingCause.value = false }
+}
+
+/** 采纳 / 忽略 AI 的错因建议：采纳会改错因，忽略只是不再提示；都刷新详情和列表 */
+async function handleSuggestion(accept: boolean) {
+  if (!detail.value) return
+  savingCause.value = true
+  try {
+    await (accept ? wrongBookApi.acceptCauseSuggestion : wrongBookApi.ignoreCauseSuggestion)(detail.value.id, acting.studentParam)
+    detail.value = await wrongBookApi.itemDetail(detail.value.id, acting.studentParam)
+    await load()
+    ElMessage.success(accept ? '错因已按建议更新' : '已忽略这条建议')
+  } catch { /* 请求拦截器已提示；建议可能已被处理过，刷新一下状态 */
+    if (detail.value) detail.value = await wrongBookApi.itemDetail(detail.value.id, acting.studentParam).catch(() => detail.value)
+  } finally { savingCause.value = false }
 }
 
 /** 标记已掌握：只把状态改成已攻克，掌握概率和复习日程不动；之后再作答，状态仍按概率重新判断 */

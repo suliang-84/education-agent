@@ -1,8 +1,11 @@
 <template>
   <div>
     <AiSolutionCard v-if="view.ai_solution" :solution="view.ai_solution" />
-    <div v-else-if="view.correct_answer" class="ra-ans"><span>参考答案</span>{{ view.correct_answer }}</div>
-    <div v-else class="ra-ans ra-ans--muted">这道题没有保存参考答案，可以在「我的错题本」里查看详情。</div>
+    <template v-else>
+      <div v-if="view.correct_answer" class="ra-ans"><span>参考答案</span>{{ view.correct_answer }}</div>
+      <div v-if="view.solution_text" class="ra-ans ra-sol"><span>解析</span>{{ view.solution_text }}</div>
+      <div v-if="!view.correct_answer && !view.solution_text" class="ra-ans ra-ans--muted">这道题没有保存参考答案，可以在「我的错题本」里查看详情。</div>
+    </template>
   </div>
 </template>
 
@@ -17,5 +20,8 @@ defineProps<{ view: ReviewAnswerView }>()
 <style scoped>
 .ra-ans { padding: 10px 12px; border-radius: 4px; font-size: 14px; color: var(--text-1); white-space: pre-wrap; background: var(--bg-muted); }
 .ra-ans span { margin-right: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.ra-ans + .ra-ans { margin-top: 8px; }
+.ra-sol { line-height: 1.75; background: color-mix(in srgb, var(--indigo) 7%, transparent); border-left: 3px solid var(--indigo); }
+.ra-sol span { display: block; margin: 0 0 4px; }
 .ra-ans--muted { color: var(--text-3); font-size: 13px; }
 </style>

@@ -219,7 +219,7 @@ async function submit() {
   try {
     const r = await wrongBookApi.submitReview(cur.value.id, body.value, acting.studentParam)
     if (r.judged === 'need_self_check') {
-      answer.value = { correct_answer: r.correct_answer, ai_solution: r.ai_solution }
+      answer.value = { correct_answer: r.correct_answer, ai_solution: r.ai_solution, solution_text: r.solution_text }
       phase.value = 'self_check'
       return
     }
@@ -238,7 +238,7 @@ async function reveal() {
   revealing.value = true
   try {
     const r = await wrongBookApi.revealReview(cur.value.id, acting.studentParam)
-    answer.value = { correct_answer: r.correct_answer, ai_solution: r.ai_solution }
+    answer.value = { correct_answer: r.correct_answer, ai_solution: r.ai_solution, solution_text: r.solution_text }
     if (r.penalized && r.mastery_before !== undefined) await record('unknown', r as ReviewChange)
     else if (before === 'answering') phase.value = 'self_check'   // 已有待自评（AI 判不了时答案给过了）
   } catch (e) { await handleError(e) } finally { revealing.value = false }

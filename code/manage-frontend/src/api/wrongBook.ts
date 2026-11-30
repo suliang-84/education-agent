@@ -57,8 +57,10 @@ export interface ExternalView {
   knowledge_points: KnowledgePoint[]; unmapped_knowledge_points: (string | number)[]
   question_type: string | null; difficulty: string | null
   error_cause: { code: string; name: string; power: string | null } | null; power_tip: string | null
+  /** 录入时选错因的方式：pick（字典）/ custom（手写）/ unsure（不确定，让 AI 判断）；error_cause_text 是手写原话 */
+  error_cause_mode?: 'pick' | 'custom' | 'unsure' | null; error_cause_text?: string | null
   confidence: number | null; needs_attention: boolean; low_confidence_fields: string[]
-  ai_solution: AiSolution | null; kp_candidates: KnowledgePoint[]; cause_options: { code: string; name: string }[]
+  ai_solution: AiSolution | null; kp_candidates: KnowledgePoint[]; cause_options: { code: string; name: string; power?: string | null; desc?: string | null }[]
   created_at: string
 }
 export interface ExternalListItem {
@@ -79,13 +81,23 @@ export interface WrongItemDetail extends WrongItem {
   options: { key: string; text: string }[] | null
   question_type: string | null
   correct_streak: number; last_review_at: string | null
+  /** 题库解析（题库来源的错题没有 AI 解答时，用它说明「为什么是这个答案」） */
+  solution_text?: string | null
+  /** 已攻克阈值（0~1），走势图画虚线用；旧后端可能没有 */
+  mastery_threshold?: number
   /** 累计复习次数 / 其中做对次数（不含手动标记） */
   review_total: number; review_correct: number
   /** 错因：AI 判断（source = ai）或学生自己选 / 清空（student）；cause_options 是可选的错因字典 */
   error_cause: { code: string; name: string; power: string | null } | null
   error_cause_source: 'ai' | 'student' | null
   error_cause_reason: string | null
-  cause_options: { code: string; name: string; power: string | null }[]
+  /** 手写的错因原话（已由 AI 归并到 error_cause 的字典项，归并不了则 error_cause 为空） */
+  error_cause_text?: string | null
+  /** AI 对学生所选错因的修改建议（学生自己选的错因 AI 不直接改，由学生采纳或忽略）；AI 判的错因不出现 */
+  cause_suggestion?: { code: string; name: string; reason: string | null } | null
+  /** 错因变更记录，新 → 旧 */
+  cause_logs?: { trigger: 'entry' | 'student_edit' | 'ai_training' | 'ai_review' | 'suggest_accept'; old_name: string | null; new_name: string | null; new_source: string | null; cause_text: string | null; reason: string | null; created_at: string }[]
+  cause_options: { code: string; name: string; power: string | null; desc?: string | null }[]
 }
 /** 答题区形态：single / multiple 有选项，judge 对错二选一，blank 按空填写，text 自由作答（应用题、拍照题，或选项拆不出来时） */
 export type AnswerMode = 'single' | 'multiple' | 'judge' | 'blank' | 'text'
@@ -98,7 +110,7 @@ export interface ReviewChange {
   mastery_before: number; mastery_after: number; stage_before: number; stage_after: number
   status: 'pending' | 'mastered'; next_review_at: string | null; mastery_text: string
 }
-export interface ReviewAnswerView { correct_answer: string | null; ai_solution: AiSolution | null }
+export interface ReviewAnswerView { correct_answer: string | null; ai_solution: AiSolution | null; solution_text?: string | null }
 export interface ReviewSubmitBody { student_answer?: string; student_answers?: string[]; final_answer?: string }
 /** 提交结果；judged = need_self_check 时 AI 没能判分，已返回答案，等孩子自评（此时没有 ReviewChange 字段） */
 export type ReviewSubmitResult =
@@ -128,8 +140,11 @@ export const wrongBookApi = {
   items: (p: Record<string, unknown>): Promise<{ total: number; page: number; size: number; items: WrongItem[] }> => http.get('/wrong-book/items', { params: p }),
   itemDetail: (id: string, student_id?: number): Promise<WrongItemDetail> => http.get(`/wrong-book/items/${id}`, { params: { student_id } }),
   saveNote: (id: string, note: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { note }, { params: { student_id } }),
-  /** 学生改错因（null = 清空）；改过的错因 AI 不再覆盖 */
-  saveCause: (id: string, error_cause: string | null, student_id?: number) => http.patch(`/wrong-book/items/${id}`, { error_cause }, { params: { student_id } }),
+  /** 学生改错因：从字典选 / 手写 / 不确定，让 AI 判断（body 见 causeChoice.causeBody）；错因必填，不能清空 */
+  saveCause: (id: string, body: { error_cause: string | null; error_cause_mode: string; error_cause_text: string | null }, student_id?: number) => http.patch(`/wrong-book/items/${id}`, body, { params: { student_id } }),
+  /** 采纳 / 忽略 AI 的错因修改建议 */
+  acceptCauseSuggestion: (id: string, student_id?: number) => http.post(`/wrong-book/items/${id}/cause-suggestion/accept`, null, { params: { student_id } }),
+  ignoreCauseSuggestion: (id: string, student_id?: number) => http.post(`/wrong-book/items/${id}/cause-suggestion/ignore`, null, { params: { student_id } }),
   /** 移出错题本：仅外部录入的题（软删除），平台训练的题不可移出 */
   removeItem: (id: string, student_id?: number) => http.post(`/wrong-book/items/${id}/remove`, null, { params: { student_id } }),
   /** 手动标记已掌握：不覆盖系统算出的掌握概率，复习日程也不动 */

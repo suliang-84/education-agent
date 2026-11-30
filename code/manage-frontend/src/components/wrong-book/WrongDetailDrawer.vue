@@ -52,58 +52,19 @@
             <div v-else class="wb-muted wd__empty">这道题还没有参考答案。</div>
           </section>
 
+          <section v-if="!detail.ai_solution && detail.solution_text" class="wd__sec">
+            <h4>解析</h4>
+            <div class="wd__txt wd__sol">{{ detail.solution_text }}</div>
+          </section>
+
           <section v-if="detail.student_answer" class="wd__sec">
             <h4>我的错误解答</h4>
             <div class="wd__txt wd__wrong">{{ detail.student_answer }}</div>
           </section>
 
           <section class="wd__sec">
-            <h4>错因</h4>
-            <div class="wb-row wb-wrap">
-              <el-select v-model="causeDraft" clearable placeholder="选择错因" style="width: 200px" :loading="savingCause" @change="emit('save-cause', causeDraft)">
-                <el-option v-for="c in detail.cause_options" :key="c.code" :label="c.name" :value="c.code" />
-              </el-select>
-            </div>
-            <p v-if="detail.error_cause_source === 'ai' && detail.error_cause_reason" class="wb-muted wd__why">AI 的依据：{{ detail.error_cause_reason }}。判断不准的话，可以直接改。</p>
-            <p v-else-if="!detail.error_cause && detail.error_cause_source !== 'student'" class="wb-muted wd__why">还没有判断出错因，可以自己选一个。</p>
+            <CausePanel :detail="detail" :saving="savingCause" @save="emit('save-cause', $event)" @accept="emit('accept-suggestion')" @ignore="emit('ignore-suggestion')" />
           </section>
-        </template>
-
-        <!-- 复习记录：我进步了没 -->
-        <template v-else-if="tab === 'log'">
-          <div v-if="!detail.review_logs.length" class="wb-muted wd__empty">还没有复习记录。到期后在「今日复习」里作答，这里就会出现你的进步轨迹。</div>
-          <template v-else>
-            <div class="wd__stats">
-              <div><b class="wb-mono">{{ detail.review_total }}</b><span>累计作答</span></div>
-              <div><b class="wb-mono" style="color: var(--green)">{{ detail.review_correct }}</b><span>做对</span></div>
-              <div><b class="wb-mono">{{ detail.review_total ? Math.round((detail.review_correct / detail.review_total) * 100) : 0 }}%</b><span>做对率</span></div>
-              <div><b class="wb-mono">{{ detail.last_review_at ? day(detail.last_review_at) : '—' }}</b><span>最近复习</span></div>
-            </div>
-
-            <!-- 掌握度走势：每次作答后的掌握概率，柱状（不是折线，只有 1~2 个点时也不空） -->
-            <section class="wd__sec">
-              <h4>掌握度变化</h4>
-              <div class="wd__trend">
-                <div v-for="(l, i) in chrono" :key="i" class="wd__col" :title="`${full(l.created_at)} · ${Math.round(l.mastery_after * 100)}%`">
-                  <span class="wb-mono">{{ Math.round(l.mastery_after * 100) }}</span>
-                  <i :style="{ height: Math.max(6, l.mastery_after * 64) + 'px', background: masteryColor(l.mastery_after) }" />
-                </div>
-              </div>
-            </section>
-
-            <section class="wd__sec">
-              <h4>每一次</h4>
-              <ol class="wd__tl">
-                <li v-for="(l, i) in detail.review_logs" :key="i" :style="{ '--c': RESULT_COLOR[l.result] }">
-                  <i class="wd__dot" />
-                  <div class="wd__tl-main">
-                    <div class="wb-row"><WbTag :color="RESULT_COLOR[l.result]" dot>{{ logText(l) }}</WbTag><span class="wb-mono wb-muted wd__tl-t">{{ full(l.created_at) }}</span></div>
-                    <div class="wb-muted wd__tl-d">掌握 {{ Math.round(l.mastery_before * 100) }}% → <b class="wb-mono" :style="{ color: masteryColor(l.mastery_after) }">{{ Math.round(l.mastery_after * 100) }}%</b><template v-if="l.stage_after !== l.stage_before"> · 第 {{ l.stage_before }} 轮 → 第 {{ l.stage_after }} 轮</template></div>
-                  </div>
-                </li>
-              </ol>
-            </section>
-          </template>
         </template>
 
         <!-- 笔记：只属于我自己的内容 -->
@@ -112,10 +73,9 @@
             <h4>录入时我卡在哪</h4>
             <div class="wd__txt wd__stuck">{{ detail.student_note }}</div>
           </section>
-          <section class="wd__sec">
+          <section class="wd__sec wd__note">
             <h4>我的笔记</h4>
-            <el-input v-model="noteDraft" type="textarea" :autosize="{ minRows: 5 }" maxlength="500" show-word-limit resize="none" placeholder="记下这道题的关键点，下次复习前先看一眼" />
-            <div class="wb-row wd__save"><el-button type="primary" :loading="savingNote" :disabled="noteDraft === (detail.note || '')" @click="emit('save-note', noteDraft)">保存笔记</el-button></div>
+            <el-input v-model="noteDraft" type="textarea" maxlength="500" show-word-limit resize="none" placeholder="记下这道题的关键点，下次复习前先看一眼" />
           </section>
         </template>
       </div>
@@ -126,6 +86,10 @@
       <div class="wd__foot">
         <el-button v-if="detail.source_type !== 'training'" type="danger" plain :loading="busyAction === 'remove'" :disabled="!!busyAction" @click="emit('remove')">
           <template #icon><SvgIcon name="delete" :size="14" /></template>移出错题本
+        </el-button>
+        <!-- 保存笔记：只在「笔记」标签下出现，放在「标记已掌握」左边 -->
+        <el-button v-if="tab === 'note'" type="primary" :loading="savingNote" :disabled="noteDraft === (detail.note || '') || !!busyAction" @click="emit('save-note', noteDraft)">
+          <template #icon><SvgIcon name="save_note" :size="15" /></template>保存笔记
         </el-button>
         <el-button v-if="detail.status !== 'mastered'" type="primary" :loading="busyAction === 'master'" :disabled="!!busyAction" @click="emit('master')">
           <template #icon><SvgIcon name="check_circle" :size="14" /></template>标记已掌握
@@ -142,6 +106,8 @@ import AiSolutionCard from '@/components/AiSolutionCard.vue'
 import AppDrawer from '@/components/AppDrawer.vue'
 import WbTag from './WbTag.vue'
 import WbTabs from './WbTabs.vue'
+import CausePanel from './CausePanel.vue'
+import type { causeBody } from './causeChoice'
 import MasteryBar from './MasteryBar.vue'
 import ReviewLadder from './ReviewLadder.vue'
 import DifficultyBadge from './DifficultyBadge.vue'
@@ -152,27 +118,20 @@ import '@/views/wrong-book/wrongBook.css'
 /** 错题详情抽屉：头部（题干 + 掌握情况）固定，下面三个标签页——解答 / 复习记录 / 笔记，底栏是两个操作。
  *  数据和保存动作都由父页面负责，这里只管展示和草稿（错因下拉、笔记输入） */
 const props = defineProps<{ modelValue: boolean; detail: WrongItemDetail | null; savingNote?: boolean; savingCause?: boolean; busyAction?: 'remove' | 'master' | null }>()
-const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'save-cause', code: string | null): void; (e: 'save-note', text: string): void; (e: 'master'): void; (e: 'remove'): void }>()
+const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'save-cause', body: ReturnType<typeof causeBody>): void; (e: 'accept-suggestion'): void; (e: 'ignore-suggestion'): void; (e: 'save-note', text: string): void; (e: 'master'): void; (e: 'remove'): void }>()
 
-const RESULT_TEXT: Record<string, string> = { correct: '做对了', wrong: '做错了', unknown: '不会做' }
-const RESULT_COLOR: Record<string, string> = { correct: 'var(--green)', wrong: 'var(--amber)', unknown: 'var(--text-2)' }
-/** 复习记录的文案：手动标记单独写明；举一反三加前缀，免得和正式复习混淆 */
-const logText = (l: { method: string; result: string }) => (l.method === 'manual' ? '手动标记已掌握' : `${l.method === 'practice' ? '举一反三 · ' : ''}${RESULT_TEXT[l.result]}`)
 const day = (t: string) => dayjs(t).format('MM-DD')
-const full = (t: string) => dayjs(t).format('MM-DD HH:mm')
 
-const tab = ref<'answer' | 'log' | 'note'>('answer')
-const tabs = computed(() => [{ label: '解答', value: 'answer' as const }, { label: `复习记录${props.detail?.review_logs.length ? ` ${props.detail.review_logs.length}` : ''}`, value: 'log' as const }, { label: '笔记', value: 'note' as const }])
+const tab = ref<'answer' | 'note'>('answer')
+const tabs = [{ label: '解答', value: 'answer' as const }, { label: '笔记', value: 'note' as const }]
 const state = computed(() => reviewState(props.detail!))
-const chrono = computed(() => [...(props.detail?.review_logs ?? [])].reverse().slice(-12))   // 走势按时间从早到晚，最多画最近 12 次
 
 const stemOpen = ref(false)
 const longStem = computed(() => (props.detail?.stem.length ?? 0) > 120 || (props.detail?.stem.split('\n').length ?? 0) > 4)
-const causeDraft = ref<string | null>(null)
 const noteDraft = ref('')
 // 打开另一道题 / 保存后刷新：草稿跟着详情走；换题时回到第一个标签页
 watch(() => props.detail?.id, () => { tab.value = 'answer'; stemOpen.value = false })
-watch(() => props.detail, (d) => { causeDraft.value = d?.error_cause?.code ?? null; noteDraft.value = d?.note || '' }, { immediate: true })
+watch(() => props.detail, (d) => { noteDraft.value = d?.note || '' }, { immediate: true })
 </script>
 
 <style scoped>
@@ -202,32 +161,22 @@ watch(() => props.detail, (d) => { causeDraft.value = d?.error_cause?.code ?? nu
 
 /* 标签页 */
 .wd__tabs { position: sticky; top: 0; z-index: 2; width: 100%; padding: 8px 0 0; border-bottom: 1px solid var(--border); background: var(--bg-card, var(--bg)); }
-.wd__pane { padding-top: 14px; }
+.wd__pane { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-top: 14px; }
 .wd__sec + .wd__sec { margin-top: 20px; }
 .wd__sec h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; color: var(--text-3); }
 .wd__txt { padding: 10px 12px; border-radius: 4px; font-size: 14px; line-height: 1.75; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
 .wd__ans { background: color-mix(in srgb, var(--green) 10%, transparent); border-left: 3px solid var(--green); }
+.wd__sol { background: color-mix(in srgb, var(--indigo) 7%, transparent); border-left: 3px solid var(--indigo); }
 .wd__wrong { background: color-mix(in srgb, var(--amber) 10%, transparent); border-left: 3px solid var(--amber); }
 .wd__stuck { background: color-mix(in srgb, var(--indigo) 10%, transparent); border-left: 3px solid var(--indigo); }
-.wd__why { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; }
 .wd__empty { padding: 28px 8px; text-align: center; font-size: 13px; line-height: 1.7; }
-.wd__save { justify-content: flex-end; margin-top: 8px; }
+/* 笔记页：输入框自适应高度，铺满抽屉剩余空间，保存按钮贴底 */
+.wd__note { flex: 1; display: flex; flex-direction: column; min-height: 220px; }
+.wd__note :deep(.el-textarea) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+/* Element Plus 会给文本框写行内 min-height / height，必须 !important 才能盖住 */
+.wd__note :deep(.el-textarea__inner) { flex: 1 1 auto; height: auto !important; min-height: 160px !important; line-height: 1.75; }
 
 /* 复习记录 */
-.wd__stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px 0 4px; }
-.wd__stats > div { display: flex; flex-direction: column; gap: 4px; }
-.wd__stats b { font-size: 20px; line-height: 1.2; color: var(--text-1); }
-.wd__stats span { font-size: 12px; color: var(--text-3); }
-.wd__trend { display: flex; align-items: flex-end; gap: 10px; height: 92px; padding: 0 4px; }
-.wd__col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; flex: 0 1 34px; height: 100%; font-size: 11px; color: var(--text-3); }
-.wd__col i { width: 100%; border-radius: 3px 3px 0 0; transition: height 0.6s ease; }
-.wd__tl { position: relative; margin: 0; padding: 0; list-style: none; }
-.wd__tl li { position: relative; display: flex; gap: 12px; padding: 0 0 14px 2px; }
-.wd__tl li:not(:last-child)::before { content: ''; position: absolute; left: 6px; top: 14px; bottom: 0; width: 1px; background: var(--border-hover); }
-.wd__dot { flex-shrink: 0; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
-.wd__tl-main { min-width: 0; }
-.wd__tl-t { font-size: 12px; }
-.wd__tl-d { margin-top: 5px; font-size: 12.5px; }
 
 .wd__foot { display: flex; justify-content: flex-end; gap: 10px; }
 .wd__foot :deep(.el-button + .el-button) { margin-left: 0; }
