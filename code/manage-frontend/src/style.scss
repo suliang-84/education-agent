@@ -3389,3 +3389,37 @@ html[data-theme] .content-area.no-shine :is(.section-title, .block-hd__left, .su
     background: linear-gradient(180deg, var(--color-primary), color-mix(in srgb, var(--color-primary) 35%, transparent));
   }
 }
+
+/* ── 统一侧滑窗（components/AppDrawer.vue）──
+   Element Plus 默认：内边距 20px，标题下外边距 32px + 内容上内边距 20px（共 52px）。
+   这里收紧为内边距 16px、标题与内容间距 10px，标题左侧带图标。 */
+.app-drawer.el-drawer {
+  --el-drawer-padding-primary: 16px;
+  .el-drawer__header {
+    position: relative;
+    margin-bottom: 0;
+    padding-bottom: 10px;
+    // 分割线：两端透明、向中间渐变变实
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--indigo, var(--el-color-primary)) 60%, transparent) 50%, transparent);
+    }
+  }
+  .el-drawer__body { padding-top: 10px; }
+}
+.app-drawer__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--text-1, var(--el-text-color-primary));
+}
+/* 图标直接显示，不加外框 */
+.app-drawer__icon { flex-shrink: 0; color: var(--indigo, var(--el-color-primary)); }

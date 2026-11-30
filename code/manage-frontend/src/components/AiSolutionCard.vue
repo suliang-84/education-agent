@@ -59,7 +59,7 @@ function pick(key: string) {
 html[data-theme='light'] .ai__chip.on { color: #fff; }
 .ai__chip:disabled { opacity: 0.5; cursor: not-allowed; }
 .ai__answer { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--text-3); }
-.ai__answer b { font-size: 17px; color: var(--green); }
+.ai__answer b { font-size: 13.5px; color: var(--green); }
 .ai__steps { list-style: none; position: relative; margin: 12px 0 0; padding: 0; }
 .ai__steps li { position: relative; display: flex; gap: 12px; padding-bottom: 12px; }
 .ai__steps li::before { content: ''; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 1px; background: var(--indigo-border); }

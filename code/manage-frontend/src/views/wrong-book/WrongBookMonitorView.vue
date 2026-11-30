@@ -73,7 +73,7 @@
       <el-pagination v-if="total > q.size" v-model:current-page="q.page" :page-size="q.size" :total="total" layout="total, prev, pager, next" class="pager" @current-change="loadTasks" />
     </div>
 
-    <el-drawer v-model="drawer" size="540px" title="外部题详情" destroy-on-close>
+    <AppDrawer v-model="drawer" size="540px" title="外部题详情" icon="drawer_external">
       <div v-if="item" class="dt">
         <div class="wb-row wb-wrap">
           <WbTag :color="ITEM_COLOR[item.status]" dot>{{ ITEM_TEXT[item.status] || item.status }}</WbTag>
@@ -105,7 +105,7 @@
           <span class="wb-muted">{{ t.model || '' }} {{ t.cost_ms ? (t.cost_ms / 1000).toFixed(1) + 's' : '' }}</span>
         </div>
       </div>
-    </el-drawer>
+    </AppDrawer>
   </div>
 </template>
 
@@ -114,6 +114,7 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as echarts from 'echarts'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppDrawer from '@/components/AppDrawer.vue'
 import WbTitle from '@/components/wrong-book/WbTitle.vue'
 import WbSeg from '@/components/wrong-book/WbSeg.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'

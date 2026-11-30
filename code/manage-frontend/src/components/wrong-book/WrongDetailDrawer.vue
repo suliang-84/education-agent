@@ -1,12 +1,10 @@
 <template>
-  <el-drawer :model-value="modelValue" size="640px" title="错题详情" destroy-on-close class="wd" @update:model-value="emit('update:modelValue', $event)">
+  <AppDrawer :model-value="modelValue" size="640px" title="错题详情" icon="drawer_wrong" @update:model-value="emit('update:modelValue', $event)">
     <div v-if="detail" class="wd__body">
       <!-- 头部（固定）：这是什么题、现在是什么状态 -->
       <header class="wd__head">
-        <div class="wb-row wb-wrap">
-          <WbTag :color="state.color" dot>{{ state.text }}</WbTag>
+        <div v-if="detail.teacher_flag" class="wb-row wb-wrap">
           <WbTag v-if="detail.teacher_flag" color="var(--amber)">★ 老师重点</WbTag>
-          <span class="wd__src"><SvgIcon :name="(SOURCE_TYPES[detail.source_type] ?? SOURCE_TYPES.training).icon" :size="12" />{{ sourceText(detail.source_type, detail.source_note) }}<template v-if="detail.created_at"> · {{ day(detail.created_at) }} 入本</template></span>
         </div>
 
         <div v-if="detail.teacher_note" class="wb-callout wd__teacher" style="--c: var(--amber)"><b>★ 老师说</b><span>{{ detail.teacher_note }}</span></div>
@@ -19,10 +17,12 @@
         <el-image v-if="detail.image" :src="detail.image" :preview-src-list="[detail.image]" fit="contain" class="wd__img" />
 
         <div class="wb-row wb-wrap wd__tags">
+          <WbTag :color="state.color" dot>{{ state.text }}</WbTag>
           <WbTag>{{ detail.subject }}</WbTag>
           <WbTag v-if="detail.question_type && QUESTION_TYPES[detail.question_type.toUpperCase()]">{{ QUESTION_TYPES[detail.question_type.toUpperCase()] }}</WbTag>
           <DifficultyBadge :difficulty="detail.difficulty" />
           <WbTag v-for="k in detail.knowledge_points" :key="k.id" color="var(--indigo)">{{ k.name }}</WbTag>
+          <span class="wd__src"><SvgIcon :name="(SOURCE_TYPES[detail.source_type] ?? SOURCE_TYPES.training).icon" :size="12" />{{ sourceText(detail.source_type, detail.source_note) }}<template v-if="detail.created_at"> · {{ day(detail.created_at) }} 入本</template></span>
         </div>
 
         <!-- 掌握情况卡：概率 + 进度 + 轮次阶梯 + 三个关键数字 -->
@@ -63,9 +63,6 @@
               <el-select v-model="causeDraft" clearable placeholder="选择错因" style="width: 200px" :loading="savingCause" @change="emit('save-cause', causeDraft)">
                 <el-option v-for="c in detail.cause_options" :key="c.code" :label="c.name" :value="c.code" />
               </el-select>
-              <WbTag v-if="detail.error_cause_source === 'ai'" color="var(--indigo)"><SvgIcon name="sparkle" :size="12" style="margin-right: 4px" />AI 判断</WbTag>
-              <WbTag v-else-if="detail.error_cause_source === 'student'">我选的</WbTag>
-              <WbTag v-if="detail.power" :color="powerColor(detail.power)"><SvgIcon :name="POWER_ICONS[detail.power]" :size="12" />{{ detail.power_tip }}</WbTag>
             </div>
             <p v-if="detail.error_cause_source === 'ai' && detail.error_cause_reason" class="wb-muted wd__why">AI 的依据：{{ detail.error_cause_reason }}。判断不准的话，可以直接改。</p>
             <p v-else-if="!detail.error_cause && detail.error_cause_source !== 'student'" class="wb-muted wd__why">还没有判断出错因，可以自己选一个。</p>
@@ -135,20 +132,21 @@
         </el-button>
       </div>
     </template>
-  </el-drawer>
+  </AppDrawer>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import AiSolutionCard from '@/components/AiSolutionCard.vue'
+import AppDrawer from '@/components/AppDrawer.vue'
 import WbTag from './WbTag.vue'
 import WbTabs from './WbTabs.vue'
 import MasteryBar from './MasteryBar.vue'
 import ReviewLadder from './ReviewLadder.vue'
 import DifficultyBadge from './DifficultyBadge.vue'
 import type { WrongItemDetail } from '@/api/wrongBook'
-import { POWER_ICONS, QUESTION_TYPES, SOURCE_TYPES, masteryColor, powerColor, reviewState, sourceText } from '@/views/wrong-book/constants'
+import { QUESTION_TYPES, SOURCE_TYPES, masteryColor, reviewState, sourceText } from '@/views/wrong-book/constants'
 import '@/views/wrong-book/wrongBook.css'
 
 /** 错题详情抽屉：头部（题干 + 掌握情况）固定，下面三个标签页——解答 / 复习记录 / 笔记，底栏是两个操作。
