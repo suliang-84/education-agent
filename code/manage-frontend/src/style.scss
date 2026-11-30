@@ -3393,6 +3393,58 @@ html[data-theme] .content-area.no-shine :is(.section-title, .block-hd__left, .su
 /* ── 统一侧滑窗（components/AppDrawer.vue）──
    Element Plus 默认：内边距 20px，标题下外边距 32px + 内容上内边距 20px（共 52px）。
    这里收紧为内边距 16px、标题与内容间距 10px，标题左侧带图标。 */
+/* 侧滑窗的边界与过渡：
+   - 遮罩：偏冷的深蓝灰 + 轻微毛玻璃，进出场跟着渐变（颜色和模糊度一起过渡，不是突然变暗）；
+   - 抽屉：直角 + 1px 渐变左边框（同主按钮配色）+ 两层阴影（近处收边、远处铺开），和遮罩之间有清晰的边界和景深；
+   - 动效：进场用「先快后慢」的缓出曲线（0.42s），离场更快更干脆（0.26s），遮罩比抽屉略慢一点收尾；
+   - 系统开了「减少动态效果」时只保留淡入淡出，不做平移和模糊。 */
+.app-drawer-mask.el-overlay {
+  background-color: rgba(15, 23, 42, 0.34);
+  -webkit-backdrop-filter: blur(5px) saturate(1.08);
+  backdrop-filter: blur(5px) saturate(1.08);
+}
+.app-drawer-mask.el-drawer-fade-enter-active,
+.app-drawer-mask.el-drawer-fade-leave-active {
+  transition: background-color 0.42s ease, backdrop-filter 0.42s ease, -webkit-backdrop-filter 0.42s ease;
+}
+.app-drawer-mask.el-drawer-fade-enter-from,
+.app-drawer-mask.el-drawer-fade-leave-to {
+  -webkit-backdrop-filter: blur(0) saturate(1);
+  backdrop-filter: blur(0) saturate(1);
+}
+.app-drawer.el-drawer {
+  box-shadow:
+    -10px 0 24px -6px rgba(15, 23, 42, 0.14),
+    -36px 0 72px -18px rgba(15, 23, 42, 0.3);
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s ease;
+  will-change: transform;
+}
+.el-drawer-fade-leave-active .app-drawer.el-drawer {
+  transition: transform 0.26s cubic-bezier(0.4, 0, 0.9, 0.6), box-shadow 0.26s ease;
+}
+/* 左边框：1px 细线，渐变色与主按钮一致（浅色主题 #7aa2ff → #5e8df9；深色主题 #eef0ff → #b6bdf5 → #9aa4ef），不做动画 */
+.app-drawer.el-drawer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(180deg, #7aa2ff, #5e8df9);
+  opacity: 0.2;   // 很淡，只做分界提示，不抢眼
+}
+html[data-theme="dark"] .app-drawer.el-drawer::before {
+  background: linear-gradient(180deg, #eef0ff 0%, #b6bdf5 45%, #9aa4ef 100%);
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-drawer-mask.el-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .app-drawer.el-drawer, .el-drawer-fade-leave-active .app-drawer.el-drawer { transition: opacity 0.2s ease; }
+  .el-drawer-fade-enter-from .app-drawer.el-drawer, .el-drawer-fade-leave-to .app-drawer.el-drawer { transform: none !important; opacity: 0; }
+}
+
 .app-drawer.el-drawer {
   --el-drawer-padding-primary: 16px;
   .el-drawer__header {

@@ -7,4 +7,10 @@ import { leverSpec } from './engine/spec/lever.fixture'
 export const LAB_SPECS: LabSpec[] = [springSpec, functionSpec, leverSpec]
 
 export const SUBJECT_LABEL: Record<string, string> = { math: '数学', physics: '物理', chemistry: '化学' }
+/** 学科的展示色与图标（色条、分布条、标签共用；图标是系统已有的学科图标） */
+export const SUBJECT_META: Record<string, { color: string; icon: string }> = {
+  math: { color: 'var(--indigo)', icon: 'math' },
+  physics: { color: 'var(--teal, var(--indigo))', icon: 'physics' },
+  chemistry: { color: 'var(--purple)', icon: 'chemistry' },
+}
 export const findLab = (code: string) => LAB_SPECS.find(s => s.meta.code === code)

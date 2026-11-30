@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { LabEngine, type LabEvent, type LabSnapshot, type LabSpec, type SpecIssue } from './engine'
 
-const props = defineProps<{ spec: LabSpec; dark?: boolean }>()
+const props = defineProps<{ spec: LabSpec }>()
 const emit = defineEmits<{
   (e: 'ready'): void
   (e: 'spec-error', issues: SpecIssue[]): void
   (e: 'progress', p: { event: 'lesson_done'; lessonId: string }): void
 }>()
 
+const stageWrap = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 const engine = shallowRef<LabEngine>()
 const snap = ref<LabSnapshot>()
@@ -17,14 +18,26 @@ const status = ref<'loading' | 'ready' | 'error'>('loading')
 const issues = ref<SpecIssue[]>([])
 const speed = ref(1)
 const timedOut = ref(false)
-let timer = 0
+const doneLessons = ref(new Set<string>())
 const canvases = ref<HTMLCanvasElement[]>([])
+let timer = 0
+let themeObserver: MutationObserver | undefined
 
 const lesson = computed(() => props.spec.lessons[lessonIdx.value])
 const task = computed(() => lesson.value?.task)
+/** 有微分方程（随时间演化）的课时才显示时间、播放 / 重置、倍速；纯参数驱动的（如函数图像）不需要 */
+const dynamic = computed(() => (lesson.value?.equations.length ?? 0) > 0)
+const need = computed(() => task.value?.done_when.records_at_least ?? 0)
+const got = computed(() => snap.value?.records.length ?? 0)
+const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark'
 
 function handle(e: LabEvent) {
-  if (e.type === 'tick') { snap.value = e.snapshot; drawCharts(); return }
+  if (e.type === 'tick') {
+    snap.value = e.snapshot
+    if (e.snapshot.taskDone && lesson.value) doneLessons.value = new Set(doneLessons.value).add(lesson.value.id)
+    drawCharts()
+    return
+  }
   if (e.type === 'ready') { status.value = 'ready'; clearTimeout(timer); emit('ready') }
   else if (e.type === 'spec-error') { status.value = 'error'; issues.value = e.issues; emit('spec-error', e.issues) }
   else if (e.type === 'progress') emit('progress', { event: e.event, lessonId: e.lessonId })
@@ -32,31 +45,35 @@ function handle(e: LabEvent) {
 
 function mount() {
   engine.value?.dispose()
-  status.value = 'loading'; timedOut.value = false; lessonIdx.value = 0
+  status.value = 'loading'; timedOut.value = false; lessonIdx.value = 0; doneLessons.value = new Set()
   if (!host.value) return
-  const eng = new LabEngine(host.value, props.spec, props.dark)
+  const eng = new LabEngine(host.value, props.spec, isDark())
   eng.on(handle)
   engine.value = eng
   clearTimeout(timer)
   timer = window.setTimeout(() => { if (status.value === 'loading') timedOut.value = true }, 10000)
 }
 
-onMounted(mount)
-onBeforeUnmount(() => { clearTimeout(timer); engine.value?.dispose() })
+onMounted(() => {
+  mount()
+  // 跟随系统的深浅主题切换 3D 场景的底色
+  themeObserver = new MutationObserver(() => engine.value?.setTheme(isDark()))
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+})
+onBeforeUnmount(() => { clearTimeout(timer); themeObserver?.disconnect(); engine.value?.dispose() })
 watch(() => props.spec, mount)
-watch(() => props.dark, d => engine.value?.setTheme(!!d))
 
 function pick(i: number) { lessonIdx.value = i; engine.value?.openLesson(i) }
 function onParam(k: string, v: number) { engine.value?.setParam(k, v) }
 function togglePlay() { snap.value?.playing ? engine.value?.pause() : engine.value?.play() }
-function onSpeed() { engine.value?.setSpeed(speed.value) }
+function setSpeed(s: number) { speed.value = s; engine.value?.setSpeed(s) }
 function download() {
   const csv = engine.value?.toCsv(); if (!csv) return
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }))
   a.download = `${props.spec.meta.code}-records.csv`; a.click(); URL.revokeObjectURL(a.href)
 }
-function fullscreen() { host.value?.parentElement?.requestFullscreen?.() }
+function fullscreen() { stageWrap.value?.requestFullscreen?.() }
 
 function drawCharts() {
   const cs = snap.value?.charts ?? []
@@ -65,124 +82,213 @@ function drawCharts() {
     const ctx = cv.getContext('2d'); if (!ctx) return
     const w = cv.width, h = cv.height
     ctx.clearRect(0, 0, w, h)
-    ctx.strokeStyle = 'rgba(127,127,127,.35)'; ctx.strokeRect(0.5, 0.5, w - 1, h - 1)
-    const pts = c.points; if (pts.length < 2) return
+    const pts = c.points
+    if (pts.length < 2) return
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1])
     const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1e-6)
     let y0 = Math.min(...ys), y1 = Math.max(...ys)
     if (y1 - y0 < 1e-6) { y0 -= 1; y1 += 1 }
-    ctx.strokeStyle = '#4f7cff'; ctx.lineWidth = 1.5; ctx.beginPath()
-    pts.forEach(([x, y], k) => {
-      const px = 4 + ((x - x0) / (x1 - x0)) * (w - 8), py = h - 4 - ((y - y0) / (y1 - y0)) * (h - 8)
-      k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)
-    })
+    const px = (x: number) => 6 + ((x - x0) / (x1 - x0)) * (w - 12)
+    const py = (y: number) => h - 6 - ((y - y0) / (y1 - y0)) * (h - 12)
+    // 零线
+    if (y0 < 0 && y1 > 0) { ctx.strokeStyle = 'rgba(127,127,127,.3)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(0, py(0)); ctx.lineTo(w, py(0)); ctx.stroke(); ctx.setLineDash([]) }
+    const grad = ctx.createLinearGradient(0, 0, 0, h)
+    grad.addColorStop(0, 'rgba(94,141,249,.28)'); grad.addColorStop(1, 'rgba(94,141,249,0)')
+    ctx.beginPath(); pts.forEach(([x, y], k) => (k ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))))
+    ctx.lineTo(px(pts[pts.length - 1][0]), h); ctx.lineTo(px(pts[0][0]), h); ctx.closePath(); ctx.fillStyle = grad; ctx.fill()
+    ctx.strokeStyle = '#5e8df9'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath()
+    pts.forEach(([x, y], k) => (k ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))))
     ctx.stroke()
+    const [lx, ly] = pts[pts.length - 1]
+    ctx.fillStyle = '#5e8df9'; ctx.beginPath(); ctx.arc(px(lx), py(ly), 3.5, 0, Math.PI * 2); ctx.fill()
   })
 }
 </script>
 
 <template>
-  <div class="lab-player">
-    <div class="lab-stage">
-      <div ref="host" class="lab-canvas" />
-      <div v-if="status === 'loading'" class="lab-mask">
-        {{ timedOut ? '加载较慢，请检查网络或在电脑上使用' : '实验加载中…' }}
-        <el-button v-if="timedOut" size="small" @click="mount">重新加载</el-button>
-      </div>
-      <div v-else-if="status === 'error'" class="lab-mask lab-err">
-        实验规格有误，无法打开
-        <ul><li v-for="(i, k) in issues.slice(0, 5)" :key="k">{{ i.path }}：{{ i.message }}</li></ul>
-      </div>
-      <div v-else-if="snap?.diverged" class="lab-mask">
-        数值发散，请调整参数后重置 <el-button size="small" @click="engine?.reset()">重置</el-button>
-      </div>
-      <div class="lab-bar">
-        <el-button size="small" @click="togglePlay">{{ snap?.playing ? '暂停' : '播放' }}</el-button>
-        <el-button size="small" @click="engine?.reset()">重置</el-button>
-        <el-button size="small" @click="engine?.resetView()">重置视角</el-button>
-        <el-select v-model="speed" size="small" style="width: 80px" @change="onSpeed">
-          <el-option v-for="s in [0.25, 0.5, 1, 2]" :key="s" :label="`${s}x`" :value="s" />
-        </el-select>
-        <el-button size="small" @click="fullscreen">大屏</el-button>
-      </div>
+  <div class="lp">
+    <!-- 课时导航：每个课时一个步骤，完成探究任务后打勾 -->
+    <div v-if="spec.lessons.length > 1" class="surface lp__lessons">
+      <button v-for="(l, i) in spec.lessons" :key="l.id" type="button" class="lp__ls" :class="{ on: i === lessonIdx, done: doneLessons.has(l.id) }" @click="pick(i)">
+        <i class="lp__ls-n">{{ doneLessons.has(l.id) ? '✓' : i + 1 }}</i>
+        <span>{{ l.title }}</span>
+      </button>
     </div>
 
-    <aside v-if="lesson" class="lab-side">
-      <div v-if="spec.lessons.length > 1" class="lab-lessons">
-        <el-button v-for="(l, i) in spec.lessons" :key="l.id" size="small" :type="i === lessonIdx ? 'primary' : 'default'" @click="pick(i)">
-          {{ i + 1 }}. {{ l.title }}
-        </el-button>
+    <div class="lp__main">
+      <!-- 左栏：舞台 + 讲解 + 记录 -->
+      <div class="lp__left">
+        <section ref="stageWrap" class="surface lp__stage">
+          <div ref="host" class="lp__canvas" />
+          <div v-if="status === 'loading'" class="lp__mask">
+            {{ timedOut ? '加载较慢，请检查网络或在电脑上使用' : '实验加载中…' }}
+            <el-button v-if="timedOut" size="small" @click="mount">重新加载</el-button>
+          </div>
+          <div v-else-if="status === 'error'" class="lp__mask">
+            实验规格有误，无法打开
+            <ul><li v-for="(i, k) in issues.slice(0, 5)" :key="k">{{ i.path }}：{{ i.message }}</li></ul>
+          </div>
+          <div v-else-if="snap?.diverged" class="lp__mask">
+            数值发散，请调整参数后重置 <el-button size="small" @click="engine?.reset()">重置</el-button>
+          </div>
+          <div v-if="dynamic" class="lp__time wb-mono">t = {{ (snap?.t ?? 0).toFixed(2) }} s</div>
+
+          <div class="lp__bar">
+            <template v-if="dynamic">
+              <button type="button" class="lp__btn" :title="snap?.playing ? '暂停' : '播放'" @click="togglePlay"><SvgIcon :name="snap?.playing ? 'pause' : 'play'" :size="16" /></button>
+              <button type="button" class="lp__btn" title="重置实验" @click="engine?.reset()"><SvgIcon name="reset_default" :size="16" /></button>
+            </template>
+            <button type="button" class="lp__btn" title="重置视角" @click="engine?.resetView()"><SvgIcon name="lab_view" :size="16" /></button>
+            <template v-if="dynamic">
+              <span class="lp__sep" />
+              <span class="lp__speed" role="group" aria-label="播放速度">
+                <button v-for="s in [0.5, 1, 2]" :key="s" type="button" :class="{ on: speed === s }" @click="setSpeed(s)">{{ s }}×</button>
+              </span>
+            </template>
+            <span class="lp__sep" />
+            <button type="button" class="lp__btn" title="大屏（全屏）" @click="fullscreen"><SvgIcon name="lab_fullscreen" :size="16" /></button>
+            <button type="button" class="lp__rec" @click="engine?.record()"><SvgIcon name="add" :size="13" />记录数据</button>
+          </div>
+        </section>
+
+    <template v-if="lesson">
+      <section class="surface wb-pad lp__card">
+        <h4><SvgIcon name="wb_doc" :size="14" />{{ lesson.title }}</h4>
+        <p class="lp__explain">{{ lesson.explain }}</p>
+        <ol class="lp__steps"><li v-for="(s, i) in lesson.steps" :key="i"><i>{{ i + 1 }}</i><span>{{ s }}</span></li></ol>
+      </section>
+
+      <section class="surface wb-pad lp__card">
+        <h4><SvgIcon name="wb_steps" :size="14" />测量记录
+          <span class="lp__acts">
+            <button type="button" :disabled="!snap?.records.length" @click="download">导出 CSV</button>
+            <button type="button" :disabled="!snap?.records.length" @click="engine?.clearRecords()">清空</button>
+          </span>
+        </h4>
+        <el-table v-if="snap?.records.length" :data="snap.records.map(r => ({ t: r.t.toFixed(2), ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.toFixed(3)])) }))" size="small" max-height="220">
+          <el-table-column prop="t" label="t/s" width="64" />
+          <el-table-column v-for="k in Object.keys(snap.records[0].values)" :key="k" :prop="k" :label="k" min-width="84" />
+        </el-table>
+        <div v-else class="lp__empty">还没有记录。调好参数后，点舞台下方的「记录数据」把当前读数记下来。</div>
+      </section>
+      </template>
       </div>
 
-      <section>
-        <h4>{{ lesson.title }}</h4>
-        <p class="lab-explain">{{ lesson.explain }}</p>
-        <ol class="lab-steps"><li v-for="(s, i) in lesson.steps" :key="i">{{ s }}</li></ol>
-      </section>
+      <!-- 右栏：任务 / 参数 / 读数 / 图表 -->
+      <aside v-if="lesson" class="lp__side">
+        <section v-if="task" class="surface wb-pad lp__card lp__task" :class="{ 'is-done': snap?.taskDone }">
+          <h4><SvgIcon name="wb_check_list" :size="14" />探究任务<span v-if="snap?.taskDone" class="lp__ok">已完成</span></h4>
+          <p class="lp__goal">{{ task.goal }}</p>
+          <div class="lp__dots" :aria-label="`已记录 ${got} / ${need} 次`">
+            <i v-for="n in need" :key="n" :class="{ on: n <= got }" />
+            <span class="wb-mono">{{ Math.min(got, need) }} / {{ need }}</span>
+          </div>
+          <div v-if="snap?.taskDone" class="lp__sum">{{ task.summary }}</div>
+          <p v-else class="lp__hint">调整参数后点「记录数据」，记满 {{ need }} 次即完成。</p>
+        </section>
 
-      <section v-if="task">
-        <h4>探究任务 <el-tag v-if="snap?.taskDone" size="small" type="success">已完成</el-tag></h4>
-        <p>目标：{{ task.goal }}</p>
-        <p class="lab-muted">记录数据 {{ snap?.records.length ?? 0 }} / {{ task.done_when.records_at_least }} 次</p>
-        <p v-if="snap?.taskDone" class="lab-summary">总结：{{ task.summary }}</p>
-      </section>
+        <section class="surface wb-pad lp__card">
+          <h4><SvgIcon name="config" :size="14" />实验参数</h4>
+          <div v-for="p in lesson.params" :key="p.key" class="lp__param">
+            <div class="lp__param-h"><span>{{ p.label }}</span><b class="wb-mono">{{ (snap?.params[p.key] ?? p.default).toFixed(2) }}<small>{{ p.unit }}</small></b></div>
+            <el-slider :model-value="snap?.params[p.key] ?? p.default" :min="p.min" :max="p.max" :step="p.step ?? (p.max - p.min) / 100" :show-tooltip="false"
+              @update:model-value="(v: number | number[]) => onParam(p.key, v as number)" />
+          </div>
+        </section>
 
-      <section>
-        <h4>参数</h4>
-        <div v-for="p in lesson.params" :key="p.key" class="lab-param">
-          <span>{{ p.label }}</span>
-          <el-slider :model-value="snap?.params[p.key] ?? p.default" :min="p.min" :max="p.max" :step="p.step ?? (p.max - p.min) / 100"
-            size="small" @update:model-value="(v: number | number[]) => onParam(p.key, v as number)" />
-          <span class="lab-muted">{{ (snap?.params[p.key] ?? p.default).toFixed(2) }} {{ p.unit }}</span>
-        </div>
-      </section>
+        <section class="surface wb-pad lp__card">
+          <h4><SvgIcon name="wb_pulse" :size="14" />实时读数</h4>
+          <div class="lp__reads">
+            <div v-for="r in snap?.readouts ?? []" :key="r.label" class="lp__read"><span>{{ r.label }}</span><b class="wb-mono">{{ r.text }}</b></div>
+          </div>
+        </section>
 
-      <section>
-        <h4>读数</h4>
-        <div v-for="r in snap?.readouts ?? []" :key="r.label" class="lab-readout"><span>{{ r.label }}</span><b>{{ r.text }}</b></div>
-        <div class="lab-actions">
-          <el-button size="small" type="primary" @click="engine?.record()">记录数据</el-button>
-          <el-button size="small" :disabled="!snap?.records.length" @click="download">导出 CSV</el-button>
-          <el-button size="small" :disabled="!snap?.records.length" @click="engine?.clearRecords()">清空</el-button>
-        </div>
-      </section>
-
-      <section v-if="snap?.charts.length">
-        <h4>图表</h4>
-        <div v-for="(c, i) in snap.charts" :key="c.spec.title">
-          <div class="lab-muted">{{ c.spec.title }}</div>
-          <canvas :ref="el => { if (el) canvases[i] = el as HTMLCanvasElement }" width="280" height="90" class="lab-chart" />
-        </div>
-      </section>
-
-      <section v-if="snap?.records.length">
-        <h4>数据表</h4>
-        <el-table :data="snap.records.map(r => ({ t: r.t.toFixed(2), ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.toFixed(3)])) }))" size="small" max-height="180">
-          <el-table-column prop="t" label="t/s" width="60" />
-          <el-table-column v-for="k in Object.keys(snap.records[0].values)" :key="k" :prop="k" :label="k" min-width="80" />
-        </el-table>
-      </section>
-    </aside>
+        <section v-if="snap?.charts.length" class="surface wb-pad lp__card">
+          <h4><SvgIcon name="wb_bars" :size="14" />变化曲线</h4>
+          <div v-for="(c, i) in snap.charts" :key="c.spec.title" class="lp__chart">
+            <div class="lp__chart-t"><span>{{ c.spec.title }}</span><span v-if="c.spec.yLabel">{{ c.spec.yLabel }}</span></div>
+            <canvas :ref="el => { if (el) canvases[i] = el as HTMLCanvasElement }" width="360" height="110" />
+          </div>
+        </section>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.lab-player { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; min-height: 520px; }
-.lab-stage { position: relative; border-radius: 8px; overflow: hidden; min-height: 520px; }
-.lab-canvas { position: absolute; inset: 0; }
-.lab-mask { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; background: rgba(0,0,0,.45); color: #fff; z-index: 2; }
-.lab-err ul { margin: 0; padding-left: 18px; font-size: 12px; }
-.lab-bar { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 6px; z-index: 3; }
-.lab-side { overflow: auto; max-height: 640px; display: flex; flex-direction: column; gap: 10px; }
-.lab-side h4 { margin: 0 0 6px; font-size: 14px; }
-.lab-lessons { display: flex; flex-wrap: wrap; gap: 6px; }
-.lab-explain { margin: 0 0 6px; font-size: 13px; line-height: 1.6; }
-.lab-steps { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.7; }
-.lab-muted { font-size: 12px; opacity: .7; }
-.lab-summary { background: rgba(79,124,255,.1); padding: 6px 8px; border-radius: 6px; font-size: 13px; }
-.lab-param { display: grid; grid-template-columns: 64px 1fr 80px; align-items: center; gap: 8px; font-size: 13px; }
-.lab-readout { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
-.lab-actions { display: flex; gap: 6px; margin-top: 6px; }
-.lab-chart { width: 100%; height: 90px; display: block; }
-@media (max-width: 900px) { .lab-player { grid-template-columns: 1fr; } }
+.lp { display: flex; flex-direction: column; gap: 10px; }
+.lp > * { flex-shrink: 0; }
+
+/* 课时导航 */
+.lp__lessons { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px; }
+.lp__ls { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; font: inherit; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.lp__ls:hover { color: var(--indigo); background: color-mix(in srgb, var(--indigo) 6%, transparent); }
+.lp__ls-n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 22%, transparent); }
+.lp__ls.on { color: var(--text-1); font-weight: 600; border-color: color-mix(in srgb, var(--indigo) 35%, transparent); background: color-mix(in srgb, var(--indigo) 8%, transparent); }
+.lp__ls.on .lp__ls-n { color: #fff; background: var(--indigo); }
+.lp__ls.done .lp__ls-n { color: #fff; background: var(--green); }
+
+/* 主区：舞台 + 右栏 */
+.lp__main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; align-items: start; }
+.lp__stage { position: relative; height: clamp(440px, 62vh, 660px); padding: 0; overflow: hidden; }
+.lp__canvas { position: absolute; inset: 0; }
+.lp__time { position: absolute; top: 12px; left: 14px; z-index: 2; padding: 3px 9px; border-radius: 4px; font-size: 12px; color: #e6eaf5; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(6px); }
+.lp__mask { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.5); color: #fff; font-size: 13px; }
+.lp__mask ul { margin: 0; padding-left: 18px; font-size: 12px; }
+
+/* 悬浮控制条（毛玻璃） */
+.lp__bar { position: absolute; left: 50%; bottom: 14px; z-index: 2; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 5px 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(12px) saturate(1.3); box-shadow: 0 8px 28px rgba(15, 23, 42, 0.28); }
+.lp__btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: #e6eaf5; cursor: pointer; transition: background 0.12s; }
+.lp__btn:hover { background: rgba(255, 255, 255, 0.14); }
+.lp__sep { width: 1px; height: 18px; margin: 0 4px; background: rgba(255, 255, 255, 0.2); }
+.lp__speed { display: inline-flex; gap: 2px; }
+.lp__speed button { height: 26px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12px; color: #c3cadb; cursor: pointer; }
+.lp__speed button:hover { color: #fff; }
+.lp__speed button.on { color: #fff; background: rgba(255, 255, 255, 0.18); font-weight: 600; }
+.lp__rec { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-left: 4px; padding: 0 14px; border: 0; border-radius: 4px; font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; background: linear-gradient(135deg, #7aa2ff, #5e8df9); box-shadow: 0 2px 10px rgba(94, 141, 249, 0.45); }
+.lp__rec:hover { background: linear-gradient(135deg, #6e9bff, #4a77f0); }
+
+/* 右栏卡片 */
+.lp__side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lp__card h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--text-1); }
+.lp__card h4 :deep(.svg-icon) { color: var(--indigo); }
+.lp__ok { margin-left: auto; padding: 1px 9px; border-radius: 9999px; font-size: 11.5px; font-weight: 600; color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.lp__goal { margin: 0 0 10px; font-size: 14px; line-height: 1.6; color: var(--text-1); }
+.lp__dots { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.lp__dots i { width: 14px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-3) 26%, transparent); transition: background 0.25s; }
+.lp__dots i.on { background: linear-gradient(90deg, #7aa2ff, #5e8df9); }
+.lp__task.is-done .lp__dots i.on { background: var(--green); }
+.lp__dots span { margin-left: 6px; font-size: 12px; color: var(--text-2); }
+.lp__hint { margin: 8px 0 0; font-size: 12px; color: var(--text-3); }
+.lp__sum { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--green); border-radius: 4px; font-size: 13px; line-height: 1.7; color: var(--text-1); background: color-mix(in srgb, var(--green) 9%, transparent); }
+
+.lp__param + .lp__param { margin-top: 6px; }
+.lp__param-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--text-2); }
+.lp__param-h b { font-size: 13px; color: var(--text-1); }
+.lp__param-h small { margin-left: 3px; font-size: 11px; font-weight: 400; color: var(--text-3); }
+.lp__param :deep(.el-slider) { --el-slider-height: 4px; margin: 0 6px; width: auto; }
+.lp__param :deep(.el-slider__runway) { background-color: color-mix(in srgb, var(--text-3) 30%, transparent) !important; }
+
+.lp__reads { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lp__read { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 4px; background: color-mix(in srgb, var(--text-3) 9%, transparent); min-width: 0; }
+.lp__read span { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp__read b { font-size: 16px; font-weight: 700; color: var(--text-1); white-space: nowrap; }
+
+.lp__chart + .lp__chart { margin-top: 10px; }
+.lp__chart-t { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; color: var(--text-3); }
+.lp__chart canvas { display: block; width: 100%; height: 110px; border-radius: 4px; background: color-mix(in srgb, var(--text-3) 7%, transparent); }
+
+/* 下方 */
+.lp__left { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lp__left > * { flex-shrink: 0; }
+.lp__explain { margin: 0 0 12px; font-size: 13.5px; line-height: 1.8; color: var(--text-2); }
+.lp__steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.lp__steps li { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; line-height: 1.7; color: var(--text-1); }
+.lp__steps i { flex: 0 0 20px; height: 20px; margin-top: 2px; display: grid; place-items: center; border-radius: 50%; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--indigo); background: color-mix(in srgb, var(--indigo) 12%, transparent); }
+.lp__acts { margin-left: auto; display: inline-flex; gap: 12px; }
+.lp__acts button { padding: 0; border: 0; background: transparent; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--indigo); cursor: pointer; }
+.lp__acts button:disabled { color: var(--text-3); cursor: not-allowed; }
+.lp__empty { padding: 18px 8px; text-align: center; font-size: 13px; line-height: 1.7; color: var(--text-3); }
+
+@media (max-width: 1000px) { .lp__main { grid-template-columns: 1fr; } .lp__stage { height: 420px; } }
 </style>

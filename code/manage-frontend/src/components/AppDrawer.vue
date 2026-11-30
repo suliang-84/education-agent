@@ -11,6 +11,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
     v-bind="$attrs"
     :model-value="modelValue"
     class="app-drawer"
+    modal-class="app-drawer-mask"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
