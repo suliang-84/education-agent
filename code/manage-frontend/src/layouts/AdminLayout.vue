@@ -34,6 +34,11 @@
             <span class="nav-item__icon"><SvgIcon name="slot_review" :size="16" /></span>
             <span class="nav-item__label">今日复习</span>
           </router-link>
+          <div class="nav-section__label">实验室</div>
+          <router-link to="/labs" class="nav-item" :class="{ active: route.path.startsWith('/labs') }">
+            <span class="nav-item__icon"><SvgIcon name="physics" :size="16" /></span>
+            <span class="nav-item__label">3D 实验室</span>
+          </router-link>
         </div>
 
         <template v-else>

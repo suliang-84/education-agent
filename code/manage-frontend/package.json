@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.0",
@@ -15,12 +16,14 @@
     "echarts": "^5.5.0",
     "element-plus": "^2.7.0",
     "pinia": "^2.1.0",
+    "three": "^0.187.0",
     "vue": "^3.4.0",
     "vue-echarts": "^7.0.0",
     "vue-router": "^4.3.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "^5.0.0",
     "mockjs": "^1.1.0",
     "sass": "^1.104.0",
@@ -28,6 +31,7 @@
     "vite": "^5.3.0",
     "vite-plugin-mock": "^3.0.0",
     "vite-plugin-svg-icons": "^2.0.1",
+    "vitest": "^2.1.9",
     "vue-tsc": "^2.0.0"
   }
 }

@@ -49,6 +49,19 @@ const router = createRouter({
           component: () => import('@/views/wrong-book/WrongBookReviewView.vue'),
           meta: { title: '今日复习', forStudentParent: true },
         },
+        // ── 实验室（学生 / 家长）：preview 等固定路径须写在 :id 之前 ──
+        {
+          path: 'labs',
+          name: 'LabCatalog',
+          component: () => import('@/views/labs/LabCatalogView.vue'),
+          meta: { title: '实验室', forStudentParent: true },
+        },
+        {
+          path: 'labs/:id',
+          name: 'LabPlayer',
+          component: () => import('@/views/labs/LabPlayerView.vue'),
+          meta: { title: '实验', forStudentParent: true },
+        },
         {
           path: 'dashboard',
           name: 'Dashboard',
