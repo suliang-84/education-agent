@@ -7,17 +7,27 @@
 export type Num = number | string
 export type Vec3 = [Num, Num, Num]
 
+/** 参数控件：slider 滑块（默认）/ switch 开关（0 或 1）/ select 下拉（取 options 里的值） */
+export type ParamType = 'slider' | 'switch' | 'select'
 export interface ParamSpec {
   key: string
   label: string
   unit?: string
-  min: number
-  max: number
+  type?: ParamType
+  /** slider 必填；switch / select 不用写 */
+  min?: number
+  max?: number
   step?: number
   default: number
+  /** select 的选项 */
+  options?: { label: string; value: number }[]
   /** 改变该参数时重置实验（如「初始位移」） */
   resets?: boolean
 }
+
+/** 事件（离散变化）：when 的值由 ≤ 0 变为 > 0 的那一刻触发（上升沿），把 set 里的状态变量改成新值（表达式按触发前的状态求值）；halt = 实验到此结束，等待重置。
+ *  例：小球落地反弹 { when: '-y', set: { y: 0, v: '-e * v' } } */
+export interface EventSpec { when: string; set?: Record<string, Num>; halt?: boolean }
 
 export interface DerivedSpec { name: string; expr: string }
 export interface EquationSpec { d: string; expr: string }
@@ -37,25 +47,77 @@ export interface ChartSpec {
   window?: number
 }
 
+/** 所有部件共有的可选外观：旋转（度，绕自身中心 / 原点）、整体缩放、是否显示（>0 显示）、不透明度（0～1）、按数值渐变着色 */
+export interface PartBase {
+  rot?: Vec3
+  scale?: Num
+  visible?: Num
+  opacity?: Num
+  /** 颜色随表达式在 from → to 两色之间渐变（温度、pH、浓度） */
+  colorBy?: { expr: string; from: string; to: string; min: number; max: number }
+}
+
+/** 颜色随表达式渐变（温度、pH、浓度）：与 PartBase.colorBy 同结构 */
+export type ColorBy = NonNullable<PartBase['colorBy']>
+
 export interface TaskSpec {
   goal: string
   done_when: { records_at_least: number }
   summary: string
 }
 
-export type PartSpec =
-  | { part: 'ball'; id?: string; pos: Vec3; radius?: Num; color?: string }
-  | { part: 'box'; id?: string; pos: Vec3; size: [number, number, number]; color?: string }
+export type PartSpec = PartBase & (
+  | { part: 'ball'; id?: string; pos: Vec3; radius?: Num; color?: string; /** 拖尾：保留最近多少个位置点（≤ 600），画出运动轨迹 */ trail?: number }
+  | { part: 'box'; id?: string; pos: Vec3; size: [Num, Num, Num]; color?: string }
+  | { part: 'cylinder'; id?: string; pos: Vec3; radius: Num; height: Num; color?: string }
+  | { part: 'cone'; id?: string; pos: Vec3; radius: Num; height: Num; color?: string }
+  | { part: 'torus'; id?: string; pos: Vec3; radius: Num; tube?: number; color?: string }
   | { part: 'plane'; y?: number; size?: [number, number]; color?: string }
   | { part: 'grid'; y?: number; size?: number; divisions?: number; plane?: 'xz' | 'xy' }
   | { part: 'axes'; size?: number; step?: number }
   | { part: 'curve'; id?: string; fn: string; from: number; to: number; color?: string; dashed?: boolean }
+  /** 参数曲线：fn 是 x、y、z 三个表达式，自变量固定叫 s，s 从 from 走到 to（电场线、轨道、螺旋线） */
+  | { part: 'path'; id?: string; fn: [string, string, string]; from: number; to: number; color?: string; closed?: boolean }
+  /** 圆弧（标角度）：圆心、半径、起止角（度，从 +x 轴逆时针），plane 默认 xy */
+  | { part: 'arc'; id?: string; center: Vec3; radius: Num; from: Num; to: Num; color?: string; plane?: 'xy' | 'xz' | 'yz' }
   /** 线段 / 光线：两个端点（可为表达式，随参数实时变化）；arrow 在 to 端画箭头；dashed 为虚线（法线、辅助线）；width 为粗细（世界单位，默认 0.02） */
   | { part: 'line'; id?: string; from: Vec3; to: Vec3; color?: string; width?: number; dashed?: boolean; arrow?: boolean }
+  /** 折线（导线、轨道）：依次连接 points，closed 首尾相连 */
+  | { part: 'polyline'; id?: string; points: Vec3[]; color?: string; width?: number; closed?: boolean }
+  /** 分组：把几个部件当作一个整体移动 / 旋转 / 缩放；children 的坐标相对于组 */
+  | { part: 'group'; id?: string; pos?: Vec3; children: PartSpec[] }
+  // ── 电路套件（xy 平面上的元件符号；电流电压由规格里的表达式算，部件只负责显示）──
+  | { part: 'battery'; id?: string; pos: Vec3 }
+  | { part: 'resistor'; id?: string; pos: Vec3; length?: number }
+  /** 灯泡：brightness（0～1）越大越亮 */
+  | { part: 'bulb'; id?: string; pos: Vec3; radius?: number; brightness: Num }
+  /** 开关：from / to 是两个接线柱，closed > 0 为闭合，否则打开 */
+  | { part: 'switch'; id?: string; from: Vec3; to: Vec3; closed: Num }
+  /** 电表：指针按 value 在 min～max 之间偏转，label 写 A / V 等，表盘下方显示读数 */
+  | { part: 'meter'; id?: string; pos: Vec3; value: Num; min: number; max: number; label: string; radius?: number }
+  /** 电流流动：沿 points 折线移动的小圆点，speed 为速度（长度单位 / 秒，负数反向，0 静止） */
+  | { part: 'flow'; id?: string; points: Vec3[]; speed: Num; color?: string; closed?: boolean }
+  // ── 粒子与场 ──
+  /** 粒子：count 个小球在 size 大小的盒子里做无规则运动（碰壁反弹），speed 是运动速率（可随温度变化）；用来表示分子热运动、气体 */
+  | { part: 'particles'; id?: string; pos: Vec3; size: [number, number, number]; count: number; speed: Num; radius?: number; color?: string }
+  /** 矢量场：在 size 范围内按 nx × ny 排成箭头网格，每个格子中心的坐标叫 px、py，箭头方向和长度由 (fx, fy) 两个表达式给出（电场、磁场、流速场） */
+  | { part: 'vectorfield'; id?: string; pos: Vec3; size: [number, number]; nx: number; ny: number; fx: string; fy: string; /** 箭头长度 = 场强 × gain（再按格子大小软饱和） */ gain?: number; color?: string }
+  /** 声音：按 frequency（Hz）和 volume（0～1）发出声音；需要学生点「声音」按钮才会响（浏览器要求用户操作），没有画面 */
+  | { part: 'tone'; id?: string; frequency: Num; volume: Num; wave?: 'sine' | 'square' | 'triangle' | 'sawtooth' }
+  // ── 化学仪器套件 ──
+  /** 玻璃仪器：kind 选形状，level（0～1）是液面高度占容器的比例，liquid 是液体颜色，liquidBy 让液体颜色随表达式变化（如 pH） */
+  | { part: 'vessel'; id?: string; kind: 'beaker' | 'tube' | 'flask' | 'cylinder' | 'burette' | 'bottle'; pos: Vec3; level: Num; liquid?: string; liquidBy?: ColorBy }
+  /** 酒精灯：flame（0～1）是火焰大小，0 为熄灭 */
+  | { part: 'lamp'; id?: string; pos: Vec3; flame: Num }
+  /** 气泡：在 pos 为底面中心、半径 radius、高度 height 的圆柱范围内上升；rate（0～1）控制气泡多少 */
+  | { part: 'bubbles'; id?: string; pos: Vec3; radius?: number; height?: number; rate: Num }
+  /** 铁架台：底座 + 立杆 + 一根可夹持的横杆 */
+  | { part: 'stand'; id?: string; pos: Vec3; height?: number }
   | { part: 'lever'; pivot?: [number, number, number]; length: number; angle: Num; left: LeverSide; right: LeverSide }
   | { part: 'spring'; id?: string; from: Vec3; to: Vec3; coils?: number; radius?: number; color?: string }
   | { part: 'arrow'; id?: string; from: Vec3; vec: Vec3; color?: string }
   | { part: 'label'; id?: string; pos: Vec3; text: string; value?: string; digits?: number; unit?: string }
+)
 
 /** 杠杆一侧：悬挂点到支点的距离与钩码质量（均可为表达式） */
 export interface LeverSide { dist: Num; mass: Num }
@@ -72,6 +134,8 @@ export interface LessonSpec {
   derived?: DerivedSpec[]
   equations: EquationSpec[]
   measures?: MeasureSpec[]
+  /** 事件（离散变化）：碰撞反弹、到达终点停止、开关切换 */
+  events?: EventSpec[]
   scene: PartSpec[]
   camera?: { position: [number, number, number]; target?: [number, number, number] }
   readouts: ReadoutSpec[]
@@ -98,6 +162,9 @@ export const LIMITS = {
   MAX_READOUTS: 10,
   MAX_CHARTS: 4,
   MAX_STEPS: 12,
+  MAX_EVENTS: 8,
+  MAX_GROUP_DEPTH: 3,
+  MAX_TRAIL: 600,
   MAX_EXPR_LEN: 200,
   MAX_TEXT_LEN: 400,
   MAX_RECORDS_REQUIRED: 20,

@@ -11,6 +11,11 @@ export interface LabSnapshot {
   t: number
   playing: boolean
   diverged: boolean
+  /** 事件要求实验到此结束（如到达终点）：等待重置 */
+  halted: boolean
+  /** 当前课时有声音部件 / 声音是否开着 */
+  hasSound: boolean
+  soundOn: boolean
   params: Record<string, number>
   readouts: ReadoutValue[]
   charts: ChartData[]
@@ -73,6 +78,7 @@ export class LabEngine {
   reset() { this.sim.reset(); this.clearCharts() }
   resetView() { this.scene.resetView() }
   setTheme(dark: boolean) { this.scene.setTheme(dark) }
+  setSound(on: boolean) { this.scene.setSound(on); this.pushTick(true) }
   snapshotImage() { return this.scene.snapshot() }
   hasContent() { return this.scene.hasContent() }
 
@@ -142,7 +148,7 @@ export class LabEngine {
       return { label: r.label, text: Number.isFinite(v) ? `${v.toFixed(r.digits ?? 2)}${r.unit ? ' ' + r.unit : ''}` : '—' }
     }
     this.emit({ type: 'tick', snapshot: {
-      t: this.sim.t, playing: this.playing, diverged: this.sim.diverged,
+      t: this.sim.t, playing: this.playing, diverged: this.sim.diverged, halted: this.sim.halted, hasSound: this.scene.hasSound(), soundOn: this.scene.soundOn,
       params: { ...this.sim.params }, readouts: this.lesson.readouts.map(fmt),
       charts: this.charts.map(c => ({ spec: c.spec, points: c.points.slice() })),
       records: this.records.slice(), taskDone: this.done.has(this.lesson.id),

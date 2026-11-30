@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest'
+import { compile } from '../solver/expr'
+import { Simulation } from '../solver/simulation'
+import { validateSpec } from './validate'
+import { selfCheck } from '../selfcheck'
+import type { LabSpec, LessonSpec } from './types'
+
+const lesson = (over: Partial<LessonSpec> = {}): LessonSpec => ({ id: 'l1', title: 't', explain: 'e', steps: [], params: [], state: {}, equations: [], scene: [], readouts: [], ...over })
+const spec = (l: LessonSpec): LabSpec => ({ schema_version: '1.0', meta: { code: 'x-test', name: 't', subject: 'physics' }, lessons: [l] })
+const run = (s: Simulation, sec: number) => { for (let i = 0; i < sec / 0.016; i++) s.advance(0.016) }
+
+describe('表达式：条件与取模', () => {
+  const ev = (src: string, env: Record<string, number> = {}) => compile(src, new Set(Object.keys(env))).eval(env)
+  it('if / step / atan2 / mod', () => {
+    expect(ev('if(x, 10, 20)', { x: 1 })).toBe(10)
+    expect(ev('if(x, 10, 20)', { x: 0 })).toBe(20)
+    expect(ev('if(x, 10, 20)', { x: -3 })).toBe(20)
+    expect(ev('step(x)', { x: 0.1 })).toBe(1)
+    expect(ev('step(x)', { x: -0.1 })).toBe(0)
+    expect(ev('atan2(1, 1)')).toBeCloseTo(Math.PI / 4)
+    expect(ev('mod(-1, 3)')).toBe(2)
+  })
+})
+
+describe('事件（离散变化）', () => {
+  // 弹性小球：从 h 高处落下，落地时速度反向并乘以恢复系数 e
+  const ball = lesson({
+    params: [{ key: 'e', label: '恢复系数', min: 0.2, max: 0.95, default: 0.8 }],
+    state: { y: 2, v: 0 }, equations: [{ d: 'y', expr: 'v' }, { d: 'v', expr: '-9.8' }],
+    events: [{ when: '-y', set: { y: 0, v: '-e * v' } }],
+  })
+  it('落地时反弹：速度反向，高度不穿到地面以下', () => {
+    const s = new Simulation(ball); let minY = Infinity, bounces = 0, prevV = 0
+    for (let i = 0; i < 400; i++) { s.advance(0.016); minY = Math.min(minY, s.state.y); if (prevV < 0 && s.state.v > 0) bounces++; prevV = s.state.v }
+    expect(minY).toBeGreaterThanOrEqual(-1e-9)
+    expect(bounces).toBeGreaterThanOrEqual(2)
+  })
+  it('恢复系数越小，反弹越矮', () => {
+    const peak = (e: number) => { const s = new Simulation(ball); s.setParam('e', e); let seenBounce = false, prev = 0, top = 0
+      for (let i = 0; i < 300; i++) { s.advance(0.016); if (prev < 0 && s.state.v > 0) seenBounce = true; if (seenBounce) top = Math.max(top, s.state.y); prev = s.state.v }
+      return top }
+    expect(peak(0.9)).toBeGreaterThan(peak(0.4))
+  })
+  it('halt：到达终点后实验结束，不再积分，重置后恢复', () => {
+    const l = lesson({ state: { x: 0 }, equations: [{ d: 'x', expr: '1' }], events: [{ when: 'x - 1', halt: true }] })
+    const s = new Simulation(l); run(s, 3)
+    expect(s.halted).toBe(true); const x = s.state.x; run(s, 1); expect(s.state.x).toBe(x)
+    expect(x).toBeGreaterThan(0.99); expect(x).toBeLessThan(1.05)
+    s.reset(); expect(s.halted).toBe(false); expect(s.state.x).toBe(0)
+  })
+  it('初始就为真的条件不触发；只在由假变真的一刻触发一次', () => {
+    const l = lesson({ state: { n: 0, x: 5 }, equations: [{ d: 'x', expr: '0' }], events: [{ when: 'x', set: { n: 'n + 1' } }] })
+    const s = new Simulation(l); run(s, 1); expect(s.state.n).toBe(0)
+  })
+  it('事件的新值按触发前的状态一起求出（交换两个变量）', () => {
+    const l = lesson({ state: { a: 1, b: 2, g: -1 }, equations: [{ d: 'g', expr: '1' }], events: [{ when: 'g', set: { a: 'b', b: 'a' } }] })
+    const s = new Simulation(l); run(s, 2); expect([s.state.a, s.state.b]).toEqual([2, 1])
+  })
+})
+
+describe('开关与下拉参数', () => {
+  const l = lesson({
+    params: [{ key: 'mu', label: '摩擦', type: 'switch', default: 0 }, { key: 'k', label: '档位', type: 'select', default: 2, options: [{ label: '低', value: 1 }, { label: '中', value: 2 }, { label: '高', value: 5 }] }],
+    state: { v: 0 }, equations: [{ d: 'v', expr: 'k - if(mu, 1, 0)' }],
+  })
+  it('开关只取 0 / 1，下拉吸附到最近的选项', () => {
+    const s = new Simulation(l)
+    s.setParam('mu', 7); expect(s.params.mu).toBe(1)
+    s.setParam('mu', -3); expect(s.params.mu).toBe(0)
+    s.setParam('k', 3.6); expect(s.params.k).toBe(5)
+  })
+  it('校验：switch 的 default、select 的选项', () => {
+    expect(validateSpec(spec(l))).toEqual([])
+    const bad = structuredClone(l); bad.params[0].default = 0.5; expect(validateSpec(spec(bad)).some(i => i.message.includes('switch'))).toBe(true)
+    const bad2 = structuredClone(l); bad2.params[1].default = 3; expect(validateSpec(spec(bad2)).some(i => i.path.endsWith('.default'))).toBe(true)
+    const bad3 = structuredClone(l); bad3.params[1].options = [{ label: 'a', value: 1 }]; expect(validateSpec(spec(bad3)).some(i => i.path.endsWith('.options'))).toBe(true)
+  })
+  it('自检会把开关的 0 / 1 和下拉的每个选项都跑一遍', () => {
+    const bad = structuredClone(l); bad.state = { v: 1 }; bad.equations = [{ d: 'v', expr: 'if(k - 4, 100, 0) * v' }]      // 只有选到「高」档（k = 5）才发散，默认档正常
+    expect(selfCheck(spec(structuredClone(l))).ok).toBe(true)
+    const r = selfCheck(spec(bad)); expect(r.ok).toBe(false); expect(r.issues[0].path).toContain('params.k')
+  })
+})
+
+describe('事件与分组的校验', () => {
+  it('事件只能改已声明的状态变量；至少要有 set 或 halt；个数有上限', () => {
+    const l = lesson({ state: { y: 1 }, equations: [{ d: 'y', expr: '-1' }] })
+    expect(validateSpec(spec({ ...l, events: [{ when: '-y', set: { zz: 0 } }] })).some(i => i.message.includes('只能修改'))).toBe(true)
+    expect(validateSpec(spec({ ...l, events: [{ when: '-y' }] })).some(i => i.message.includes('set 或 halt'))).toBe(true)
+    expect(validateSpec(spec({ ...l, events: Array.from({ length: 9 }, () => ({ when: '-y', halt: true })) })).some(i => i.path.endsWith('.events'))).toBe(true)
+  })
+  it('分组：递归校验子部件、统计总数、限制嵌套深度', () => {
+    const g = (children: unknown[]) => ({ part: 'group', pos: [0, 0, 0], rot: [0, 0, 'zz'], children })
+    expect(validateSpec(spec(lesson({ scene: [g([{ part: 'ball', pos: [0, 0, 0] }]) as never] }))).some(i => i.path.includes('rot'))).toBe(true)
+    const deep = { part: 'group', children: [{ part: 'group', children: [{ part: 'group', children: [{ part: 'group', children: [{ part: 'ball', pos: [0, 0, 0] }] }] }] }] }
+    expect(validateSpec(spec(lesson({ scene: [deep as never] }))).some(i => i.message.includes('嵌套'))).toBe(true)
+    const many = { part: 'group', children: Array.from({ length: 41 }, () => ({ part: 'ball', pos: [0, 0, 0] })) }
+    expect(validateSpec(spec(lesson({ scene: [many as never] }))).some(i => i.message.includes('部件过多'))).toBe(true)
+  })
+  it('公共外观字段：visible / opacity 是表达式，colorBy 需要颜色与范围', () => {
+    const ok = lesson({ params: [{ key: 'T', label: 'T', min: 0, max: 100, default: 20 }], scene: [{ part: 'ball', pos: [0, 0, 0], visible: 'T', opacity: 0.5, scale: 'T / 50', rot: [0, 0, 'T'], colorBy: { expr: 'T', from: '#0000ff', to: '#ff0000', min: 0, max: 100 } } as never] })
+    expect(validateSpec(spec(ok))).toEqual([])
+    const bad = structuredClone(ok); (bad.scene[0] as { colorBy: { min: number } }).colorBy.min = 200
+    expect(validateSpec(spec(bad)).some(i => i.path.endsWith('.colorBy'))).toBe(true)
+  })
+})
+
+import { bounceSpec, inclineSpec, projectileSpec } from './mechanics.fixture'
+describe('力学示例（用到事件 / 开关 / 分组 / 拖尾）', () => {
+  const sim = (s: LabSpec, over: Record<string, number> = {}) => { const m = new Simulation(s.lessons[0]); for (const [k, v] of Object.entries(over)) m.setParam(k, v); return m }
+  it('弹跳小球：最终静止并结束，反弹次数合理，第一次反弹高度 ≈ e²h', () => {
+    const m = sim(bounceSpec, { e: 0.75 }); let top = 0, prev = 0, seen = false
+    for (let i = 0; i < 2000 && !m.halted; i++) { m.advance(0.016); if (prev < 0 && m.state.v > 0) seen = true; if (seen && m.state.n === 1) top = Math.max(top, m.state.y); prev = m.state.v }
+    expect(m.halted).toBe(true); expect(m.state.n).toBeGreaterThan(3)
+    expect(top).toBeCloseTo(0.75 * 0.75 * 3, 1)
+  })
+  it('斜面：无摩擦 a = g·sinθ；开摩擦后更小；滑到底端结束', () => {
+    const free = sim(inclineSpec, { th: 30, fr: 0 }), rough = sim(inclineSpec, { th: 30, fr: 1, mu: 0.2 })
+    expect(free.derived.a).toBeCloseTo(9.8 * Math.sin(Math.PI / 6), 6)
+    expect(rough.derived.a).toBeCloseTo(9.8 * (0.5 - 0.2 * Math.cos(Math.PI / 6)), 6)
+    run(free, 6); expect(free.halted).toBe(true); expect(free.state.s).toBeGreaterThan(3.5)
+    const flat = sim(inclineSpec, { th: 10, fr: 1, mu: 0.5 }); expect(flat.derived.a).toBe(0)       // 摩擦大于下滑分力：不动，不会倒着滑
+    run(flat, 3); expect(flat.state.v).toBe(0)
+  })
+  it('抛体：落地时的水平位移 ≈ 理论射程，45° 射程最远', () => {
+    const range = (ang: number) => { const m = sim(projectileSpec, { v0: 9, ang }); for (let i = 0; i < 1000 && !m.halted; i++) m.advance(0.016); return m.state.x }
+    expect(range(45)).toBeCloseTo((9 * 9) / 9.8, 1)
+    expect(range(45)).toBeGreaterThan(range(30)); expect(range(30)).toBeCloseTo(range(60), 1)
+  })
+})
+
+import { circuitSpec, heatingSpec, titrationSpec } from './kits.fixture'
+describe('套件示例（电路 / 滴定 / 加热）', () => {
+  const sim = (s: LabSpec, over: Record<string, number> = {}) => { const m = new Simulation(s.lessons[0]); for (const [k, v] of Object.entries(over)) m.setParam(k, v); return m }
+  it('串联电路：开关断开电流为 0；闭合后 I = U/(R+10)，两部分电压之和 = 电源电压', () => {
+    expect(sim(circuitSpec, { sw: 0 }).derived.I).toBe(0)
+    const m = sim(circuitSpec, { sw: 1, U: 9, R: 20 })
+    expect(m.derived.I).toBeCloseTo(0.3, 9)
+    expect(m.derived.UR + m.derived.UL).toBeCloseTo(9, 9)
+    expect(m.derived.P).toBeCloseTo(0.9, 9)
+  })
+  it('滴定：起点 pH = 1，终点 pH = 7，过量后碱性，终点附近最陡', () => {
+    const ph = (V: number) => sim(titrationSpec, { V }).derived.pH
+    expect(ph(0)).toBeCloseTo(1, 2); expect(ph(20)).toBe(7); expect(ph(25)).toBeCloseTo(14 + Math.log10((5 * 0.1) / 45), 6)
+    expect(ph(19.9)).toBeLessThan(5.5); expect(ph(20.1)).toBeGreaterThan(8.5)
+    expect(ph(30) > ph(21) && ph(21) > ph(20) && ph(19) > ph(10) && ph(10) > ph(0)).toBe(true)
+  })
+  it('加热水：升温后在 100 ℃ 停住，火焰越大升得越快', () => {
+    const at = (fl: number, sec: number) => { const m = sim(heatingSpec, { fl }); run(m, sec); return m }
+    expect(at(0.6, 200).state.T).toBeGreaterThan(99.5); expect(at(0.6, 200).state.T).toBeLessThanOrEqual(100.01)
+    expect(at(1, 20).state.T).toBeGreaterThan(at(0.4, 20).state.T)
+    expect(at(0.6, 200).derived.boil).toBe(1); expect(at(0.6, 1).derived.boil).toBe(0)
+  })
+  it('套件部件的写法被校验', () => {
+    const mk = (part: Record<string, unknown>) => { const s = structuredClone(circuitSpec); s.lessons[0].scene.push(part as never); return validateSpec(s) }
+    expect(mk({ part: 'vessel', kind: 'teapot', pos: [0, 0, 0], level: 0.5 }).some(i => i.path.endsWith('.kind'))).toBe(true)
+    expect(mk({ part: 'meter', pos: [0, 0, 0], value: 'I', min: 5, max: 1, label: 'A' }).some(i => i.message.includes('min < max'))).toBe(true)
+    expect(mk({ part: 'vessel', kind: 'beaker', pos: [0, 0, 0], level: 'zz' }).length).toBeGreaterThan(0)
+    expect(mk({ part: 'flow', points: [[0, 0, 0]], speed: 1 }).some(i => i.path.endsWith('.points'))).toBe(true)
+  })
+})
+
+import { efieldSpec, gasSpec, soundSpec } from './field.fixture'
+import { LAB_SPECS } from '../../registry'
+describe('粒子与场 / 声音示例', () => {
+  const sim = (s: LabSpec, over: Record<string, number> = {}) => { const m = new Simulation(s.lessons[0]); for (const [k, v] of Object.entries(over)) m.setParam(k, v); return m }
+  it('分子热运动：平均速率与 √T 成正比', () => {
+    expect(sim(gasSpec, { T: 400 }).derived.vm / sim(gasSpec, { T: 100 }).derived.vm).toBeCloseTo(2, 9)
+  })
+  it('电场：单个正电荷的场沿径向向外；加负电荷后两电荷中点场向右、且不含 NaN', () => {
+    const f = (dip: number, px: number, py: number) => { const m = sim(efieldSpec, { dip, q: 1 }); const e = (efieldSpec.lessons[0].scene[0] as { fx: string; fy: string }); return [m.bind(e.fx, ['px', 'py'])(px, py), m.bind(e.fy, ['px', 'py'])(px, py)] }
+    const [ex, ey] = f(0, 0, 2); expect(ex).toBeGreaterThan(0); expect(ey).toBeGreaterThan(0)       // 在正电荷（-1.5, 0）右上方：向右上
+    const [mx, my] = f(1, 0, 0); expect(mx).toBeGreaterThan(0); expect(Math.abs(my)).toBeLessThan(1e-9)
+    expect(f(1, -1.5, 0).every(Number.isFinite)).toBe(true)                                          // 正好在电荷上也有限（软化项）
+  })
+  it('声音与波形：振幅决定波形高度，频率决定周期；vectorfield / tone 的写法被校验', () => {
+    const m = sim(soundSpec, { f: 500, A: 1 }); const c = m.curve('2.2 * A * sin(2 * PI * f * x / 1000)')
+    expect(c(0.5)).toBeCloseTo(2.2, 6); expect(c(0)).toBeCloseTo(0, 9); expect(c(1)).toBeCloseTo(0, 6)      // 周期 2 ms，0.5 ms 处是波峰
+    const mk = (s: LabSpec, part: Record<string, unknown>) => { const t = structuredClone(s); t.lessons[0].scene.push(part as never); return validateSpec(t) }
+    expect(mk(soundSpec, { part: 'tone', frequency: 'f', volume: 'A', wave: 'noise' }).some(i => i.path.endsWith('.wave'))).toBe(true)
+    expect(mk(efieldSpec, { part: 'vectorfield', pos: [0, 0, 0], size: [4, 4], nx: 20, ny: 20, fx: '1', fy: '1' }).some(i => i.message.includes('nx × ny'))).toBe(true)
+    expect(mk(gasSpec, { part: 'particles', pos: [0, 0, 0], size: [1, 1, 1], count: 999, speed: 1 }).some(i => i.path.endsWith('.count'))).toBe(true)
+    const withPx = structuredClone(efieldSpec); withPx.lessons[0].params.push({ key: 'px', label: 'px', min: 0, max: 1, default: 0 }); expect(validateSpec(withPx).some(i => i.message.includes('px'))).toBe(true)
+  })
+})
+
+describe('字段名不能和通用外观字段撞名', () => {
+  it('部件专有字段不得叫 rot / scale / visible / opacity / colorBy（它们由所有部件共用）', () => {
+    // 回归：矢量场的箭头长度系数曾经叫 scale，被当成整体缩放，网格被放大 / 缩小
+    const efield = efieldSpec.lessons[0].scene[0] as unknown as Record<string, unknown>
+    expect(efield.scale).toBeUndefined(); expect(efield.gain).toBeGreaterThan(0)
+    for (const s of LAB_SPECS) for (const l of s.lessons) for (const part of l.scene) {
+      const p = part as unknown as Record<string, unknown>
+      if (p.scale !== undefined) expect(['number', 'string']).toContain(typeof p.scale)   // 通用缩放：数字或表达式，不是别的含义
+    }
+  })
+})

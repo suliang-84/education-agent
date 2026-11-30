@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import llm
 from app.core.exceptions import AppException
 from app.services import lab_service
-from app.services.lab_ai_prompt import SYSTEM_PROMPT
+from app.services.lab_ai_prompt import build_system_prompt
 from app.services.plain_math import to_plain
 
 DAILY_LIMIT = 30              # 每位管理员每天最多调用次数（含失败、自动重试）
@@ -155,7 +155,9 @@ def build_messages(history: list[dict], current_spec: dict | None, user_message:
         ctx.append("请按下面的要求修改；小改动用 patch，只改要求的部分。")
     else:
         ctx.append("这是首次生成，请输出完整的 spec。")
-    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    # 学科套件按需带上：看实验名称 / 简介 / 学科、最近的对话和这次的要求、当前规格里已经用到的部件
+    texts = [exp.get("name", ""), exp.get("summary") or "", user_message] + [m["content"] for m in history[-HISTORY_TURNS * 2:] if m["role"] == "user"]
+    msgs = [{"role": "system", "content": build_system_prompt(exp.get("subject"), texts, json.dumps(current_spec, ensure_ascii=False) if current_spec else "")}]
     msgs += [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_TURNS * 2:]]
     msgs.append({"role": "user", "content": "\n".join(ctx) + "\n\n【管理员的要求】" + user_message.strip()})
     return msgs

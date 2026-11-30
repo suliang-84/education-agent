@@ -128,7 +128,8 @@ function drawCharts() {
             实验规格有误，无法打开
             <ul><li v-for="(i, k) in issues.slice(0, 5)" :key="k">{{ i.path }}：{{ i.message }}</li></ul>
           </div>
-          <div v-else-if="snap?.diverged" class="lp__mask">
+          <div v-else-if="snap?.halted" class="lp__done">实验已结束 <button type="button" @click="engine?.reset()">重置</button></div>
+        <div v-else-if="snap?.diverged" class="lp__mask">
             数值发散，请调整参数后重置 <el-button size="small" @click="engine?.reset()">重置</el-button>
           </div>
           <div v-if="dynamic" class="lp__time wb-mono">t = {{ (snap?.t ?? 0).toFixed(2) }} s</div>
@@ -146,7 +147,8 @@ function drawCharts() {
               </span>
             </template>
             <span class="lp__sep" />
-            <button type="button" class="lp__btn" title="大屏（全屏）" @click="fullscreen"><SvgIcon name="lab_fullscreen" :size="16" /></button>
+            <button v-if="snap?.hasSound" type="button" class="lp__btn" :class="{ on: snap?.soundOn }" :title="snap?.soundOn ? '关闭声音' : '打开声音'" @click="engine?.setSound(!snap?.soundOn)"><SvgIcon name="lab_sound" :size="16" /></button>
+          <button type="button" class="lp__btn" title="大屏（全屏）" @click="fullscreen"><SvgIcon name="lab_fullscreen" :size="16" /></button>
             <button type="button" class="lp__rec" @click="engine?.record()"><SvgIcon name="add" :size="13" />记录数据</button>
           </div>
         </section>
@@ -189,9 +191,16 @@ function drawCharts() {
 
         <section class="surface wb-pad lp__card">
           <h4><SvgIcon name="config" :size="14" />实验参数</h4>
-          <div v-for="p in lesson.params" :key="p.key" class="lp__param">
-            <div class="lp__param-h"><span>{{ p.label }}</span><b class="wb-mono">{{ (snap?.params[p.key] ?? p.default).toFixed(2) }}<small>{{ p.unit }}</small></b></div>
-            <el-slider :model-value="snap?.params[p.key] ?? p.default" :min="p.min" :max="p.max" :step="p.step ?? (p.max - p.min) / 100" :show-tooltip="false"
+          <div v-for="p in lesson.params" :key="p.key" class="lp__param" :class="{ 'is-inline': p.type === 'switch' }">
+            <div class="lp__param-h">
+              <span>{{ p.label }}</span>
+              <el-switch v-if="p.type === 'switch'" :model-value="(snap?.params[p.key] ?? p.default) > 0" size="small" @update:model-value="(v: string | number | boolean) => onParam(p.key, v ? 1 : 0)" />
+              <b v-else-if="p.type !== 'select'" class="wb-mono">{{ (snap?.params[p.key] ?? p.default).toFixed(2) }}<small>{{ p.unit }}</small></b>
+            </div>
+            <div v-if="p.type === 'select'" class="lp__opts">
+              <button v-for="o in p.options" :key="o.value" type="button" :class="{ on: (snap?.params[p.key] ?? p.default) === o.value }" @click="onParam(p.key, o.value)">{{ o.label }}</button>
+            </div>
+            <el-slider v-else-if="p.type !== 'switch'" :model-value="snap?.params[p.key] ?? p.default" :min="p.min" :max="p.max" :step="p.step ?? ((p.max ?? 1) - (p.min ?? 0)) / 100" :show-tooltip="false"
               @update:model-value="(v: number | number[]) => onParam(p.key, v as number)" />
           </div>
         </section>
@@ -240,6 +249,7 @@ function drawCharts() {
 .lp__bar { white-space: nowrap; position: absolute; left: 50%; bottom: 14px; z-index: 2; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 5px 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(12px) saturate(1.3); box-shadow: 0 8px 28px rgba(15, 23, 42, 0.28); }
 .lp__btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: #e6eaf5; cursor: pointer; transition: background 0.12s; }
 .lp__btn:hover { background: rgba(255, 255, 255, 0.14); }
+.lp__btn.on { color: #8fb0ff; background: rgba(122, 162, 255, 0.22); }
 .lp__sep { width: 1px; height: 18px; margin: 0 4px; background: rgba(255, 255, 255, 0.2); }
 .lp__speed { display: inline-flex; gap: 2px; }
 .lp__speed button { height: 26px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12px; color: #c3cadb; cursor: pointer; }
@@ -265,6 +275,13 @@ function drawCharts() {
 .lp__param + .lp__param { margin-top: 6px; }
 .lp__param-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--text-2); }
 .lp__param-h b { font-size: 13px; color: var(--text-1); }
+.lp__param.is-inline .lp__param-h { align-items: center; }
+.lp__opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lp__opts button { padding: 3px 12px; border: 1px solid var(--border-strong, var(--border)); border-radius: 4px; background: transparent; font: inherit; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.lp__opts button:hover { color: var(--indigo); border-color: var(--indigo); }
+.lp__opts button.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, #7aa2ff, #5e8df9); }
+.lp__done { position: absolute; top: 12px; right: 14px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 4px 12px; border-radius: 4px; font-size: 12.5px; color: #fff; background: rgba(15, 23, 42, 0.62); }
+.lp__done button { padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; color: #8fb0ff; cursor: pointer; }
 .lp__param-h small { margin-left: 3px; font-size: 11px; font-weight: 400; color: var(--text-3); }
 .lp__param :deep(.el-slider) { --el-slider-height: 4px; margin: 0 6px; width: auto; }
 .lp__param :deep(.el-slider__runway) { background-color: color-mix(in srgb, var(--text-3) 30%, transparent) !important; }

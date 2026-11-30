@@ -5,7 +5,7 @@ import json
 import pytest
 
 from app.services import lab_ai as ai
-from app.services.lab_ai_prompt import SYSTEM_PROMPT
+from app.services.lab_ai_prompt import CORE, KIT_CHEM, KIT_CIRCUIT, KIT_FIELD, SYSTEM_PROMPT, build_system_prompt, select_kits
 
 SPEC = {"schema_version": "1.0", "meta": {"code": "demo", "name": "x", "subject": "physics"},
         "lessons": [{"id": "l1", "title": "t", "explain": "e", "steps": ["a"], "params": [{"key": "m", "label": "质量", "min": 0.1, "max": 2, "default": 0.5}],
@@ -67,7 +67,7 @@ def test_sanitize_text_turns_latex_into_plain_symbols_but_leaves_expressions_alo
 def test_build_messages_first_generation_and_edit():
     exp = {"code": "demo", "name": "弹簧", "subject": "physics", "grade": "高一", "summary": "s"}
     first = ai.build_messages([], None, "做一个弹簧振子", exp)
-    assert first[0]["role"] == "system" and first[0]["content"] == SYSTEM_PROMPT
+    assert first[0]["role"] == "system" and first[0]["content"].startswith(CORE)
     assert "首次生成" in first[-1]["content"] and "【当前规格】" not in first[-1]["content"] and "做一个弹簧振子" in first[-1]["content"] and "demo" in first[-1]["content"]
     hist = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}"} for i in range(20)]
     edit = ai.build_messages(hist, SPEC, "弹簧再粗一点", exp)
@@ -83,7 +83,33 @@ def test_quota_and_fix_request():
 
 
 def test_system_prompt_documents_every_part_and_the_safety_rules():
-    for part in ("ball", "box", "plane", "grid", "axes", "spring", "arrow", "label", "curve", "lever", "line"):
+    for part in ("ball", "box", "cylinder", "cone", "torus", "plane", "grid", "axes", "spring", "arrow", "label", "curve", "path", "arc", "lever", "line", "polyline", "group",
+                 "battery", "resistor", "bulb", "switch", "meter", "flow", "vessel", "lamp", "bubbles", "stand", "particles", "vectorfield", "tone"):
         assert f'"part":"{part}"' in SYSTEM_PROMPT, part
     for rule in ("JSON Pointer", "不要用 $", "schema_version", "records_at_least", "不支持"):
         assert rule in SYSTEM_PROMPT, rule
+
+
+def test_kits_are_only_attached_when_relevant():
+    assert select_kits("physics", ["做一个弹簧振子"]) == []
+    assert select_kits("physics", ["串联电路里灯泡的亮度"]) == ["circuit"]
+    assert select_kits("chemistry", ["酸碱中和滴定"]) == ["chem"]
+    assert select_kits("chemistry", ["做一个实验"]) == ["chem"]                       # 化学学科默认带仪器套件
+    assert select_kits("physics", ["分子热运动与温度"]) == ["field"]
+    assert select_kits("physics", ["电场线与点电荷"]) == ["field"]
+    assert select_kits("physics", ["音调与响度"]) == ["field"]
+    assert select_kits("physics", ["加热水到沸腾，看气泡"]) == ["chem"]
+    assert select_kits("physics", ["加热烧杯里的水，观察温度变化"]) == ["chem", "field"]    # 同时涉及仪器和温度
+    # 改稿时，当前规格里已经用到的部件也会带上对应套件（即使这次的要求里没提）
+    assert select_kits("physics", ["把亮度调大一点"], '{"part": "bulb", "pos": [0,0,0]}') == ["circuit"]
+
+
+def test_the_prompt_stays_small_for_simple_experiments_and_never_drops_the_core():
+    simple = build_system_prompt("physics", ["做一个弹簧振子"])
+    full = build_system_prompt("physics", ["串联电路 烧杯 分子 电场 声音"])
+    assert simple.startswith(CORE) and full.startswith(CORE) and CORE in SYSTEM_PROMPT
+    assert KIT_CIRCUIT not in simple and KIT_CHEM not in simple and KIT_FIELD not in simple
+    assert KIT_CIRCUIT in full and KIT_CHEM in full and KIT_FIELD in full
+    assert len(simple) < len(full) * 0.75                                           # 简单实验省下四分之一以上的输入
+    for must in ("events", "switch", "group", "if(c,a,b)", "scale"):
+        assert must in simple, must                                                  # 通用能力永远在

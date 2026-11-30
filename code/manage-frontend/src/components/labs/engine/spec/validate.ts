@@ -1,10 +1,13 @@
 import { compile, ExprError, NAME_RE, RESERVED_NAMES } from '../solver/expr'
-import { LIMITS, SUPPORTED_SCHEMA_MAJOR, type LabSpec, type LessonSpec, type Num, type SpecIssue } from './types'
+import { LIMITS, SUPPORTED_SCHEMA_MAJOR, type LabSpec, type LessonSpec, type Num, type ParamSpec, type SpecIssue } from './types'
 
 const SUBJECTS = ['math', 'physics', 'chemistry']
-const PARTS = ['ball', 'box', 'plane', 'grid', 'spring', 'arrow', 'label', 'axes', 'curve', 'lever', 'line']
+const PARTS = ['ball', 'box', 'cylinder', 'cone', 'torus', 'plane', 'grid', 'axes', 'curve', 'path', 'arc', 'line', 'polyline', 'group', 'lever', 'spring', 'arrow', 'label',
+  'battery', 'resistor', 'bulb', 'switch', 'meter', 'flow', 'vessel', 'lamp', 'bubbles', 'stand', 'particles', 'vectorfield', 'tone']
+const VESSELS = ['beaker', 'tube', 'flask', 'cylinder', 'burette', 'bottle']
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/
 
-/** 课时内可用的名字：参数、状态变量、派生量（t 为内置） */
+/** 课时内可用的名字：参数、状态变量、派生量、测量值（t 为内置） */
 export function lessonNames(l: LessonSpec): Set<string> {
   const s = new Set<string>(['t'])
   l.params?.forEach(p => s.add(p.key))
@@ -13,6 +16,22 @@ export function lessonNames(l: LessonSpec): Set<string> {
   l.measures?.forEach(m => s.add(m.name))
   return s
 }
+
+/** 参数的有效取值范围：slider 用 min / max，switch 是 0～1，select 取选项的最小 / 最大值 */
+export function paramRange(p: ParamSpec): [number, number] {
+  if (p.type === 'switch') return [0, 1]
+  if (p.type === 'select') { const v = (p.options ?? []).map(o => o.value); return v.length ? [Math.min(...v), Math.max(...v)] : [0, 0] }
+  return [p.min ?? 0, p.max ?? 0]
+}
+/** 自检要覆盖的参数边界值：slider 的两端，switch 的 0 / 1，select 的每个选项 */
+export function paramEdges(p: ParamSpec): number[] {
+  if (p.type === 'switch') return [0, 1]
+  if (p.type === 'select') return (p.options ?? []).map(o => o.value)
+  return [p.min ?? 0, p.max ?? 0]
+}
+
+/** 部件里哪些字段是「数值或表达式」（含数组）：校验和自检都按它遍历 */
+export const EXPR_KEYS = ['pos', 'from', 'to', 'vec', 'center', 'rot', 'size', 'points', 'radius', 'height', 'scale', 'visible', 'opacity', 'angle', 'value', 'level', 'brightness', 'closed', 'speed', 'flame', 'rate', 'frequency', 'volume'] as const
 
 /** 校验规格，返回问题列表（空数组 = 通过）。只做结构与表达式静态检查，数值发散由自检负责。 */
 export function validateSpec(raw: unknown): SpecIssue[] {
@@ -53,9 +72,11 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
   if (params.length > LIMITS.MAX_PARAMS) add(`${p}.params`, '参数过多')
   if (Object.keys(l.state ?? {}).length > LIMITS.MAX_STATE) add(`${p}.state`, '状态变量过多')
   if ((l.derived?.length ?? 0) > LIMITS.MAX_DERIVED) add(`${p}.derived`, '派生量过多')
-  if ((l.scene?.length ?? 0) > LIMITS.MAX_PARTS) add(`${p}.scene`, '部件过多')
   if ((l.readouts?.length ?? 0) > LIMITS.MAX_READOUTS) add(`${p}.readouts`, '读数过多')
   if ((l.charts?.length ?? 0) > LIMITS.MAX_CHARTS) add(`${p}.charts`, '图表过多')
+  if ((l.events?.length ?? 0) > LIMITS.MAX_EVENTS) add(`${p}.events`, `事件不能超过 ${LIMITS.MAX_EVENTS} 个`)
+  const total = countParts(l.scene ?? [])
+  if (total > LIMITS.MAX_PARTS) add(`${p}.scene`, `部件过多（含分组内共 ${total} 个，上限 ${LIMITS.MAX_PARTS}）`)
 
   // 名字合法且不重复
   const seen = new Set<string>()
@@ -65,8 +86,19 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
     seen.add(n)
   }
   params.forEach((q, i) => {
-    declare(q.key, `${p}.params[${i}].key`)
-    if (!(q.min < q.max) || q.default < q.min || q.default > q.max) add(`${p}.params[${i}]`, 'min < max 且 default 须在范围内')
+    const pp = `${p}.params[${i}]`
+    declare(q.key, `${pp}.key`)
+    const type = q.type ?? 'slider'
+    if (!['slider', 'switch', 'select'].includes(type)) return add(`${pp}.type`, 'type 只能是 slider / switch / select')
+    if (type === 'slider') {
+      if (typeof q.min !== 'number' || typeof q.max !== 'number' || !(q.min < q.max) || q.default < q.min || q.default > q.max) add(pp, 'slider 需要 min < max，且 default 在范围内')
+    } else if (type === 'switch') {
+      if (q.default !== 0 && q.default !== 1) add(pp, 'switch 的 default 只能是 0 或 1')
+    } else {
+      const opts = q.options
+      if (!Array.isArray(opts) || opts.length < 2 || opts.length > 8 || opts.some(o => typeof o?.label !== 'string' || !Number.isFinite(o?.value))) add(`${pp}.options`, 'select 需要 2～8 个 {label, value} 选项')
+      else if (!opts.some(o => o.value === q.default)) add(`${pp}.default`, 'default 必须是某个选项的 value')
+    }
   })
   Object.keys(l.state ?? {}).forEach(k => declare(k, `${p}.state.${k}`))
   l.derived?.forEach((d, i) => declare(d.name, `${p}.derived[${i}].name`))
@@ -94,44 +126,137 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
   })
   l.derived?.forEach((d, i) => check(d.expr, `${p}.derived[${i}].expr`))
   l.measures?.forEach((m, i) => { if (!stateKeys.has(m.of) && !allowed.has(m.of)) add(`${p}.measures[${i}].of`, `未声明：${m.of}`) })
+  l.events?.forEach((e, i) => {
+    const ep = `${p}.events[${i}]`
+    check(e.when, `${ep}.when`)
+    for (const [k, v] of Object.entries(e.set ?? {})) {
+      if (!stateKeys.has(k)) add(`${ep}.set.${k}`, `只能修改已声明的状态变量：${k}`)
+      check(v, `${ep}.set.${k}`)
+    }
+    if (!e.halt && !Object.keys(e.set ?? {}).length) add(ep, '事件至少要有 set 或 halt')
+  })
   l.readouts?.forEach((r, i) => check(r.expr, `${p}.readouts[${i}].expr`))
   l.charts?.forEach((c, i) => {
     if (c.x !== 't') check(c.x, `${p}.charts[${i}].x`)
     check(c.y, `${p}.charts[${i}].y`)
   })
 
-  l.scene?.forEach((s, i) => {
-    const sp = `${p}.scene[${i}]`
-    if (!PARTS.includes(s.part)) { add(sp, `未知部件：${(s as { part: string }).part}`); return }
-    for (const [k, v] of Object.entries(s)) {
-      if (Array.isArray(v) && (k === 'pos' || k === 'from' || k === 'to' || k === 'vec')) {
-        if (v.length !== 3) add(`${sp}.${k}`, '必须是 3 维')
-        else v.forEach((c, j) => { if (typeof c === 'string') check(c, `${sp}.${k}[${j}]`) })
-      } else if (typeof v === 'string' && ['radius', 'value'].includes(k)) check(v, `${sp}.${k}`)
-      if (typeof v === 'string' && ['text', 'id'].includes(k) && v.length > LIMITS.MAX_TEXT_LEN) add(`${sp}.${k}`, '文本过长')
-    }
-    if (s.part === 'curve') {
-      if (allowed.has('x')) add(sp, '含 curve 的课时不能声明名为 x 的参数 / 状态 / 派生量（x 是曲线自变量）')
-      if (!(Number.isFinite(s.from) && Number.isFinite(s.to) && s.from < s.to)) add(sp, 'from 须小于 to')
-      check(s.fn, `${sp}.fn`, new Set([...allowed, 'x']))
-    }
-    if (s.part === 'line') {
-      if (s.width !== undefined && !(typeof s.width === 'number' && s.width >= 0.005 && s.width <= 0.2)) add(`${sp}.width`, 'width 须在 0.005～0.2 之间')
-      for (const k of ['dashed', 'arrow'] as const) if (s[k] !== undefined && typeof s[k] !== 'boolean') add(`${sp}.${k}`, `${k} 必须是 true / false`)
-    }
-    if (s.part === 'lever') {
-      if (!(s.length > 0 && s.length <= 20)) add(`${sp}.length`, 'length 须在 (0, 20]')
-      check(s.angle, `${sp}.angle`)
-      for (const side of ['left', 'right'] as const) {
-        check(s[side]?.dist, `${sp}.${side}.dist`)
-        check(s[side]?.mass, `${sp}.${side}.mass`)
-      }
-    }
-  })
+  const usesVar = (parts: unknown[], key: 'curve' | 'path'): boolean => parts.some(x => { const q = x as { part?: string; children?: unknown[] }; return q.part === key || (q.part === 'group' && usesVar(q.children ?? [], key)) })
+  if (usesVar(l.scene ?? [], 'curve') && allowed.has('x')) add(`${p}.scene`, '含 curve 的课时不能声明名为 x 的参数 / 状态 / 派生量（x 是曲线自变量）')
+  const usesPart = (parts: unknown[], name: string): boolean => parts.some(x => { const q = x as { part?: string; children?: unknown[] }; return q.part === name || (q.part === 'group' && usesPart(q.children ?? [], name)) })
+  if (usesPart(l.scene ?? [], 'vectorfield') && (allowed.has('px') || allowed.has('py'))) add(`${p}.scene`, '含 vectorfield 的课时不能声明名为 px / py 的名字（它们是格子中心坐标）')
+  if (usesVar(l.scene ?? [], 'path') && allowed.has('s')) add(`${p}.scene`, '含 path 的课时不能声明名为 s 的参数 / 状态 / 派生量（s 是参数曲线的自变量）')
+  l.scene?.forEach((s, i) => validatePart(s as unknown as Record<string, unknown> & { part: string }, `${p}.scene[${i}]`, allowed, add, 0))
 
   if (l.task) {
     const n = l.task.done_when?.records_at_least
     if (!Number.isInteger(n) || n < 1 || n > LIMITS.MAX_RECORDS_REQUIRED) add(`${p}.task.done_when`, 'records_at_least 须为 1～20 的整数')
     if (!l.task.goal || !l.task.summary) add(`${p}.task`, '任务须带 goal 与 summary')
+  }
+}
+
+function countParts(parts: unknown[]): number {
+  return parts.reduce<number>((n, x) => n + 1 + (((x as { part?: string }).part === 'group' && Array.isArray((x as { children?: unknown[] }).children)) ? countParts((x as { children: unknown[] }).children) : 0), 0)
+}
+
+type Add = (path: string, m: string) => void
+function validatePart(s: Record<string, unknown> & { part: string }, sp: string, allowed: Set<string>, add: Add, depth: number) {
+  if (!PARTS.includes(s.part)) { add(sp, `未知部件：${s.part}`); return }
+  const check = (src: unknown, path: string, extra?: ReadonlySet<string>) => {
+    if (typeof src === 'number') { if (!Number.isFinite(src)) add(path, '数值非法'); return }
+    if (typeof src !== 'string') { add(path, '缺少表达式'); return }
+    if (src.length > LIMITS.MAX_EXPR_LEN) { add(path, '表达式过长'); return }
+    try { compile(src, extra ?? allowed) } catch (e) { add(path, e instanceof ExprError ? e.message : '表达式错误') }
+  }
+  // 通用：所有「数值 / 表达式」字段（含 3 维坐标数组、折线点列）
+  const vec3 = (v: unknown, path: string) => {
+    if (!Array.isArray(v) || v.length !== 3) return add(path, '必须是 3 维')
+    v.forEach((c, j) => check(c, `${path}[${j}]`))
+  }
+  const vecKeys = ['pos', 'vec', 'center', 'rot', ...(['line', 'spring', 'arrow', 'switch'].includes(s.part) ? ['from', 'to'] : []), ...(s.part === 'box' ? ['size'] : [])]
+  for (const k of vecKeys) if (s[k] !== undefined) vec3(s[k], `${sp}.${k}`)
+  const scalarKeys = ['radius', 'height', 'scale', 'visible', 'opacity', 'angle', 'value', 'level', 'brightness', 'closed', 'speed', 'flame', 'rate', 'frequency', 'volume', ...(s.part === 'arc' ? ['from', 'to'] : [])]
+  for (const k of scalarKeys) if (s[k] !== undefined) check(s[k], `${sp}.${k}`)
+  if (s.part === 'polyline' || s.part === 'flow') {
+    if (!Array.isArray(s.points) || s.points.length < 2 || s.points.length > 32) add(`${sp}.points`, '折线需要 2～32 个点')
+    else s.points.forEach((pt, j) => vec3(pt, `${sp}.points[${j}]`))
+  }
+  if (s.part === 'plane' && s.size !== undefined && !(Array.isArray(s.size) && s.size.length === 2 && s.size.every(Number.isFinite))) add(`${sp}.size`, 'plane 的 size 须是 [宽, 深]')
+  for (const k of ['color']) if (s[k] !== undefined && !(typeof s[k] === 'string' && COLOR_RE.test(s[k] as string))) add(`${sp}.${k}`, '颜色须是 #rrggbb')
+  if (s.colorBy !== undefined) {
+    const c = s.colorBy as { expr?: string; from?: string; to?: string; min?: number; max?: number }
+    check(c?.expr, `${sp}.colorBy.expr`)
+    if (!(c && COLOR_RE.test(c.from ?? '') && COLOR_RE.test(c.to ?? '') && Number.isFinite(c.min) && Number.isFinite(c.max) && (c.min as number) < (c.max as number))) add(`${sp}.colorBy`, 'colorBy 需要 expr、from / to 两个 #rrggbb 颜色，以及 min < max')
+  }
+
+  switch (s.part) {
+    case 'label':
+      if (typeof s.text === 'string' && s.text.length > LIMITS.MAX_TEXT_LEN) add(`${sp}.text`, '文本过长')
+      break
+    case 'curve':
+      if (!(Number.isFinite(s.from) && Number.isFinite(s.to) && (s.from as number) < (s.to as number))) add(sp, 'from 须小于 to')
+      check(s.fn, `${sp}.fn`, new Set([...allowed, 'x']))
+      break
+    case 'path': {
+      if (!(Number.isFinite(s.from) && Number.isFinite(s.to) && (s.from as number) < (s.to as number))) add(sp, 'from 须小于 to')
+      if (!Array.isArray(s.fn) || s.fn.length !== 3) add(`${sp}.fn`, 'fn 必须是 [x表达式, y表达式, z表达式]')
+      else s.fn.forEach((e, j) => check(e, `${sp}.fn[${j}]`, new Set([...allowed, 's'])))
+      break
+    }
+    case 'line':
+      if (s.width !== undefined && !(typeof s.width === 'number' && s.width >= 0.005 && s.width <= 0.2)) add(`${sp}.width`, 'width 须在 0.005～0.2 之间')
+      for (const k of ['dashed', 'arrow'] as const) if (s[k] !== undefined && typeof s[k] !== 'boolean') add(`${sp}.${k}`, `${k} 必须是 true / false`)
+      break
+    case 'polyline': case 'flow':
+      if (s.width !== undefined && !(typeof s.width === 'number' && s.width >= 0.005 && s.width <= 0.2)) add(`${sp}.width`, 'width 须在 0.005～0.2 之间')
+      break
+    case 'vessel':
+      if (!VESSELS.includes(s.kind as string)) add(`${sp}.kind`, `kind 只能是 ${VESSELS.join(' / ')}`)
+      if (s.liquid !== undefined && !(typeof s.liquid === 'string' && COLOR_RE.test(s.liquid))) add(`${sp}.liquid`, '液体颜色须是 #rrggbb')
+      if (s.liquidBy !== undefined) {
+        const c = s.liquidBy as { expr?: string; from?: string; to?: string; min?: number; max?: number }
+        check(c?.expr, `${sp}.liquidBy.expr`)
+        if (!(c && COLOR_RE.test(c.from ?? '') && COLOR_RE.test(c.to ?? '') && Number.isFinite(c.min) && Number.isFinite(c.max) && (c.min as number) < (c.max as number))) add(`${sp}.liquidBy`, 'liquidBy 需要 expr、from / to 两个 #rrggbb 颜色，以及 min < max')
+      }
+      break
+    case 'meter':
+      if (!(Number.isFinite(s.min) && Number.isFinite(s.max) && (s.min as number) < (s.max as number))) add(sp, '电表需要 min < max')
+      if (typeof s.label !== 'string' || !s.label || (s.label as string).length > 8) add(`${sp}.label`, 'label 必填，不超过 8 个字')
+      break
+    case 'particles':
+      if (!(Number.isInteger(s.count) && (s.count as number) >= 1 && (s.count as number) <= 150)) add(`${sp}.count`, 'count 须是 1～150 的整数')
+      if (!(Array.isArray(s.size) && s.size.length === 3 && s.size.every(v => typeof v === 'number' && v > 0))) add(`${sp}.size`, 'size 须是 [宽, 高, 深]，都大于 0')
+      break
+    case 'vectorfield': {
+      if (!(Array.isArray(s.size) && s.size.length === 2 && s.size.every(v => typeof v === 'number' && v > 0))) add(`${sp}.size`, 'size 须是 [宽, 高]，都大于 0')
+      const okN = (n: unknown) => Number.isInteger(n) && (n as number) >= 2 && (n as number) <= 12
+      if (!okN(s.nx) || !okN(s.ny) || (s.nx as number) * (s.ny as number) > 100) add(sp, 'nx、ny 须是 2～12 的整数，且 nx × ny ≤ 100')
+      for (const k of ['fx', 'fy']) check(s[k], `${sp}.${k}`, new Set([...allowed, 'px', 'py']))
+      if (s.gain !== undefined && !(typeof s.gain === 'number' && s.gain > 0 && s.gain <= 20)) add(`${sp}.gain`, 'gain 须是 (0, 20] 的数字')
+      break
+    }
+    case 'tone':
+      if (s.wave !== undefined && !['sine', 'square', 'triangle', 'sawtooth'].includes(s.wave as string)) add(`${sp}.wave`, 'wave 只能是 sine / square / triangle / sawtooth')
+      break
+    case 'ball':
+      if (s.trail !== undefined && !(Number.isInteger(s.trail) && (s.trail as number) >= 2 && (s.trail as number) <= LIMITS.MAX_TRAIL)) add(`${sp}.trail`, `trail 须是 2～${LIMITS.MAX_TRAIL} 的整数`)
+      break
+    case 'torus':
+      if (s.tube !== undefined && !(typeof s.tube === 'number' && s.tube > 0.01 && s.tube < 0.9)) add(`${sp}.tube`, 'tube（管径 / 半径）须在 0.01～0.9 之间')
+      break
+    case 'lever':
+      if (!((s.length as number) > 0 && (s.length as number) <= 20)) add(`${sp}.length`, 'length 须在 (0, 20]')
+      check(s.angle, `${sp}.angle`)
+      for (const side of ['left', 'right'] as const) {
+        const o = s[side] as { dist?: Num; mass?: Num } | undefined
+        check(o?.dist, `${sp}.${side}.dist`)
+        check(o?.mass, `${sp}.${side}.mass`)
+      }
+      break
+    case 'group':
+      if (depth >= LIMITS.MAX_GROUP_DEPTH) add(sp, `分组嵌套不能超过 ${LIMITS.MAX_GROUP_DEPTH} 层`)
+      else if (!Array.isArray(s.children) || !s.children.length) add(`${sp}.children`, '分组至少要有一个部件')
+      else (s.children as (Record<string, unknown> & { part: string })[]).forEach((c, j) => validatePart(c, `${sp}.children[${j}]`, allowed, add, depth + 1))
+      break
   }
 }
