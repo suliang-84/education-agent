@@ -1,8 +1,275 @@
 <template>
-  <!-- 占位：后续任务替换为正式页面 -->
-  <div class="page-root"><div class="surface wb-pad">批改结果（开发中）</div></div>
+  <div class="page-root wb-stack">
+    <div class="wb-row wb-wrap" style="flex-shrink: 0">
+      <div>
+        <WbTitle icon="summary" page>批改结果</WbTitle>
+        <div v-if="detail" class="wb-page-sub">{{ detail.title }}<span v-if="detail.subject"> · {{ detail.subject.name }}</span></div>
+      </div>
+      <div class="wb-row wb-sp">
+        <el-button v-if="detail?.pages.length" @click="openPage()">查看原图</el-button>
+        <el-button @click="router.push('/exam-grading/papers')">返回列表</el-button>
+      </div>
+    </div>
+
+    <div v-if="!detail" class="surface wb-pad" v-loading="true" style="min-height: 140px" />
+
+    <!-- 判分失败 -->
+    <div v-else-if="detail.status === 'failed'" class="surface wb-pad state">
+      <h3 class="state__bad">判分失败</h3>
+      <p>{{ FAIL_TEXT[(detail.fail_reason ?? 'other') as FailReason] }}</p>
+      <div class="wb-row" style="justify-content: center">
+        <el-button type="primary" :loading="retrying" @click="retry">重试</el-button>
+        <el-button @click="router.push('/exam-grading/papers')">返回列表</el-button>
+      </div>
+    </div>
+
+    <template v-else>
+      <!-- 判分中：只显示进度，不展示半成品 -->
+      <div v-if="detail.status === 'grading'" class="surface wb-pad grading">
+        <div class="wb-row"><span class="wb-spin" /><b>{{ detail.queued ? '排队中，前面还有试卷在处理' : '正在判分' }}</b>
+          <span class="wb-muted wb-sp wb-mono">{{ detail.progress.done }} / {{ detail.progress.total }}</span></div>
+        <el-progress :percentage="progressPct" :show-text="false" :stroke-width="6" style="margin-top: 10px" />
+        <div class="wb-muted" style="margin-top: 8px; font-size: 12.5px">判分约需 1 分钟，全部判完后才会显示结果，可以先离开。</div>
+      </div>
+
+      <!-- 汇总 -->
+      <div v-else class="surface wb-pad sum">
+        <div class="sum__acc">
+          <b class="wb-mono">{{ formatAccuracy(detail.summary.accuracy) }}</b>
+          <span class="wb-muted">正确率</span>
+        </div>
+        <div class="sum__body">
+          <div class="wb-row wb-wrap sum__counts">
+            <span class="wb-muted">共 <b class="wb-mono" style="color: var(--text-1)">{{ detail.summary.question_count }}</b> 题</span>
+            <template v-for="c in COUNTS" :key="c.key">
+              <ExamResultTag v-if="detail.summary[c.field]" :result="c.key" />
+              <b v-if="detail.summary[c.field]" class="wb-mono sum__n">{{ detail.summary[c.field] }}</b>
+            </template>
+          </div>
+          <div v-if="detail.summary.unjudged_count" class="wb-muted sum__hint">有 {{ detail.summary.unjudged_count }} 题 AI 没把握，请对照参考答案自评；正确率不含这些题。</div>
+        </div>
+      </div>
+
+      <!-- 筛选与操作 -->
+      <div class="wb-row wb-wrap tools">
+        <WbTabs v-model="filter" :options="filterOptions" />
+        <div v-if="detail.status === 'graded'" class="wb-row wb-sp">
+          <el-button :disabled="!candidates.length" type="primary" @click="importVisible = true">全部错题入本<span v-if="candidates.length">（{{ candidates.length }}）</span></el-button>
+          <el-button @click="regrade.visible = true">重新批改</el-button>
+        </div>
+      </div>
+
+      <div class="res">
+        <aside class="surface wb-pad res__sheet">
+          <ExamAnswerSheet :questions="detail.questions" :active-id="activeId" :graded="detail.status === 'graded'" @select="jumpTo" />
+        </aside>
+        <div class="res__list">
+          <el-empty v-if="!shown.length" description="没有符合条件的题" :image-size="48" />
+          <ExamQuestionCard v-for="q in shown" :key="q.id" :q="q" :active="q.id === activeId" :busy="busy[q.id] ?? null"
+                            @override="onOverride" @rejudge="onRejudge" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
+        </div>
+      </div>
+    </template>
+
+    <el-drawer v-model="drawer" title="试卷原图" size="min(560px, 92vw)" append-to-body>
+      <ExamImageViewer v-if="detail" v-model="pageNo" :pages="detail.pages" @refresh="refresh" />
+    </el-drawer>
+
+    <ExamImportDialog v-model="importVisible" :candidates="candidates" :loading="importing" :failed="importFailed" @confirm="doImport" />
+
+    <el-dialog v-model="regrade.visible" title="重新批改" width="420px" align-center>
+      <p class="wb-sub" style="margin: 0 0 12px">让 AI 重新判一遍分，大约需要 1 分钟。已加入错题本的题不受影响。</p>
+      <el-checkbox v-model="regrade.keep">保留我改判过的题</el-checkbox>
+      <template #footer>
+        <el-button @click="regrade.visible = false">取消</el-button>
+        <el-button type="primary" :loading="regrade.loading" @click="doRegrade">开始重新批改</el-button>
+      </template>
+    </el-dialog>
+  </div>
 </template>
 
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import WbTitle from '@/components/wrong-book/WbTitle.vue'
+import WbTabs from '@/components/wrong-book/WbTabs.vue'
+import ExamResultTag from '@/components/exam-grading/ExamResultTag.vue'
+import ExamAnswerSheet from '@/components/exam-grading/ExamAnswerSheet.vue'
+import ExamQuestionCard from '@/components/exam-grading/ExamQuestionCard.vue'
+import ExamImageViewer from '@/components/exam-grading/ExamImageViewer.vue'
+import ExamImportDialog from '@/components/exam-grading/ExamImportDialog.vue'
+import { examGradingApi } from '@/api/examGrading'
+import type { ExamQuestion, FailReason, OverrideResult, PaperDetail, PaperSummary, QuestionResult } from '@/types/examGrading'
+import { FAIL_TEXT } from './constants'
+import { applyUpdate, filterQuestions, formatAccuracy, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
+import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
+
+const route = useRoute()
+const router = useRouter()
+const paperId = route.params.id as string
+
+const detail = ref<PaperDetail | null>(null)
+const filter = ref<QuestionFilter>('all')
+const activeId = ref<string | null>(null)
+const busy = reactive<Record<string, 'override' | 'rejudge' | 'book' | null>>({})
+const retrying = ref(false)
+const drawer = ref(false)
+const pageNo = ref(1)
+const importVisible = ref(false)
+const importing = ref(false)
+const importFailed = ref<{ question_id: string; reason: string }[]>([])
+const regrade = reactive({ visible: false, keep: true, loading: false })
+
+const COUNTS: { key: QuestionResult; field: keyof PaperSummary }[] = [
+  { key: 'correct', field: 'correct_count' }, { key: 'wrong', field: 'wrong_count' }, { key: 'partial', field: 'partial_count' },
+  { key: 'blank', field: 'blank_count' }, { key: 'unjudged', field: 'unjudged_count' },
+]
+
+async function load() {
+  const d = await examGradingApi.detail(paperId)
+  // 还在识别 / 待校对 / 识别失败：去校对页
+  if (d.status === 'recognizing' || d.status === 'to_check' || (d.status === 'failed' && d.fail_stage !== 'grade')) {
+    router.replace(paperRoute(d))
+    return
+  }
+  detail.value = d
+}
+const { refresh } = useExamPolling(load, () => !!detail.value && isProcessing(detail.value.status), pollInterval('detail'))
+
+const questions = computed(() => detail.value?.questions ?? [])
+const shown = computed(() => filterQuestions(questions.value, filter.value))
+const candidates = computed(() => wrongBookCandidates(questions.value))
+const progressPct = computed(() => (detail.value?.progress.total ? Math.round((detail.value.progress.done / detail.value.progress.total) * 100) : 0))
+const filterOptions = computed(() => {
+  const n = (f: QuestionFilter) => filterQuestions(questions.value, f).length
+  const opts: { label: string; value: QuestionFilter }[] = [{ label: `全部 ${questions.value.length}`, value: 'all' }]
+  if (detail.value?.status === 'graded') {
+    opts.push({ label: `仅错题 ${n('wrong')}`, value: 'wrong' })
+    if (n('unjudged')) opts.push({ label: `无法判定 ${n('unjudged')}`, value: 'unjudged' })
+    opts.push({ label: `未入本 ${n('unbooked')}`, value: 'unbooked' })
+  }
+  return opts
+})
+watch(filterOptions, (o) => { if (!o.some((x) => x.value === filter.value)) filter.value = 'all' })
+
+// ── 原图 ──
+function openPage(no?: number | null) {
+  const pages = detail.value?.pages ?? []
+  pageNo.value = no && pages.some((p) => p.page_no === no) ? no : pages[0]?.page_no ?? 1
+  drawer.value = true
+}
+
+// ── 答题卡：跳转 + 当前可视题高亮 ──
+function jumpTo(q: ExamQuestion) {
+  if (filter.value !== 'all' && !shown.value.some((x) => x.id === q.id)) filter.value = 'all'
+  activeId.value = q.id
+  nextTick(() => document.getElementById(`q-${q.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+}
+let observer: IntersectionObserver | undefined
+const visible = new Set<string>()
+function observe() {
+  observer?.disconnect()
+  visible.clear()
+  observer = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const id = (e.target as HTMLElement).id.slice(2)
+      if (e.isIntersecting) visible.add(id)
+      else visible.delete(id)
+    }
+    const first = shown.value.find((q) => visible.has(q.id))
+    if (first) activeId.value = first.id
+  }, { threshold: 0.3 })
+  shown.value.forEach((q) => { const el = document.getElementById(`q-${q.id}`); if (el) observer!.observe(el) })
+}
+watch(shown, async () => { await nextTick(); observe() }, { flush: 'post' })
+onBeforeUnmount(() => observer?.disconnect())
+
+// ── 改判 / 重判 / 入本 ──
+function applyResp(resp: Awaited<ReturnType<typeof examGradingApi.override>>) {
+  if (!detail.value) return
+  const { questions: qs, summary } = applyUpdate(detail.value, resp)
+  detail.value = { ...detail.value, questions: qs, summary }
+  if (resp.warning) ElMessage.warning(resp.warning)
+}
+
+async function onOverride(q: ExamQuestion, result: OverrideResult) {
+  busy[q.id] = 'override'
+  try { applyResp(await examGradingApi.override(paperId, q.id, result)) } catch { /* 拦截器已提示 */ } finally { busy[q.id] = null }
+}
+
+async function onRejudge(q: ExamQuestion) {
+  let note: string
+  try {
+    const r = await ElMessageBox.prompt('写下你想让 AI 注意的地方，它会结合这些说明重新判这道题。', 'AI 重判', {
+      inputPlaceholder: '如：答案写在草稿区、第二步我是这样想的…', confirmButtonText: '重判', cancelButtonText: '取消',
+      inputValidator: (v: string) => (!v?.trim() ? '请先写下补充说明' : v.trim().length > 200 ? '不能超过 200 字' : true),
+    })
+    note = r.value.trim()
+  } catch { return }
+  busy[q.id] = 'rejudge'
+  try {
+    applyResp(await examGradingApi.rejudge(paperId, q.id, note))
+    ElMessage.success('AI 已重新判定')
+  } catch { /* 拦截器已提示 */ } finally { busy[q.id] = null }
+}
+
+async function onAddBook(q: ExamQuestion) {
+  busy[q.id] = 'book'
+  try {
+    await examGradingApi.toWrongBook(paperId, q.id)
+    ElMessage.success('已加入错题本')
+    await refresh()
+  } catch { /* 拦截器已提示 */ } finally { busy[q.id] = null }
+}
+function openBook() { router.push('/wrong-book/mine') }
+
+async function doImport(ids: string[]) {
+  importing.value = true
+  try {
+    const r = await examGradingApi.toWrongBookMany(paperId, ids)
+    importFailed.value = r.failed
+    ElMessage[r.failed.length ? 'warning' : 'success'](importResultText(r))
+    await refresh()
+    if (!r.failed.length) importVisible.value = false
+  } catch { /* 拦截器已提示 */ } finally { importing.value = false }
+}
+
+// ── 重新批改 / 重试 ──
+async function doRegrade() {
+  regrade.loading = true
+  try {
+    await examGradingApi.regrade(paperId, regrade.keep)
+    regrade.visible = false
+    ElMessage.success('已开始重新批改')
+    await refresh()
+  } catch { /* 拦截器已提示 */ } finally { regrade.loading = false }
+}
+async function retry() {
+  retrying.value = true
+  try { await examGradingApi.retry(paperId); await refresh() } catch { /* 拦截器已提示 */ } finally { retrying.value = false }
+}
 </script>
+
+<style scoped>
+.state { text-align: center; padding: 48px 24px; }
+.state h3 { margin: 0 0 8px; font-size: 16px; }
+.state p { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); }
+.state__bad { color: var(--red); }
+.grading { flex-shrink: 0; }
+
+.sum { flex-shrink: 0; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.sum__acc { display: flex; flex-direction: column; align-items: center; min-width: 96px; }
+.sum__acc b { font-size: 34px; line-height: 1.1; color: var(--text-1); }
+.sum__body { flex: 1; min-width: 240px; }
+.sum__counts { gap: 8px 10px; }
+.sum__n { margin-left: -4px; margin-right: 6px; color: var(--text-1); }
+.sum__hint { margin-top: 8px; font-size: 12.5px; }
+
+.tools { flex-shrink: 0; }
+.res { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; align-items: start; }
+.res__sheet { position: sticky; top: 0; }
+.res__list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+@media (max-width: 1100px) { .res { grid-template-columns: 1fr; } .res__sheet { position: static; } }
+</style>

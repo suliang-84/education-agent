@@ -1,7 +1,10 @@
 /**
  * 试卷批改的纯逻辑（不依赖 Vue / 浏览器，可单测）：图片缩放尺寸、状态判断、轮询节奏、展示文案、入本候选。
  */
-import type { ExamQuestion, FailStage, PaperCounts, PaperStatus } from '@/types/examGrading'
+import type {
+  ExamQuestion, FailStage, PaperCounts, PaperDetail, PaperSummary, PaperStatus, QuestionType, QuestionUpdateResp, ToBookManyResp,
+} from '@/types/examGrading'
+import { OBJECTIVE_TYPES } from './constants'
 
 /** 按长边等比缩小到 maxEdge；已不超过的原样返回（不放大）；结果是 ≥ 1 的整数 */
 export function fitSize(w: number, h: number, maxEdge: number): { w: number; h: number } {
@@ -97,4 +100,33 @@ export function stepPage(pages: number[], current: number, dir: 1 | -1): number 
   const i = pages.indexOf(current)
   if (i < 0) return pages[0]
   return pages[Math.min(pages.length - 1, Math.max(0, i + dir))]
+}
+
+export type QuestionFilter = 'all' | 'wrong' | 'unjudged' | 'unbooked'
+
+/** 结果页的题目筛选：仅错题 = 错误 / 部分对 / 未作答；未入本 = 后端标了可入本的题；未批改（判定为空）的题只出现在「全部」 */
+export function filterQuestions(qs: ExamQuestion[], f: QuestionFilter): ExamQuestion[] {
+  if (f === 'wrong') return qs.filter((q) => q.result === 'wrong' || q.result === 'partial' || q.result === 'blank')
+  if (f === 'unjudged') return qs.filter((q) => q.result === 'unjudged')
+  if (f === 'unbooked') return qs.filter((q) => q.can_add_to_wrong_book)
+  return qs
+}
+
+/** 客观题（单选、多选、判断、填空）只能判对或错；解答题和未知题型可以判部分对 */
+export function canPartial(type: QuestionType | null): boolean {
+  return !type || !OBJECTIVE_TYPES.includes(type)
+}
+
+/** 改判 / 重判后用响应里的题目和汇总原地更新详情（不改原对象，其它题保持同一引用） */
+export function applyUpdate(detail: PaperDetail, resp: QuestionUpdateResp): { questions: ExamQuestion[]; summary: PaperSummary } {
+  return { questions: detail.questions.map((q) => (q.id === resp.question.id ? resp.question : q)), summary: resp.summary }
+}
+
+/** 批量入本后的提示文案：只列有的项 */
+export function importResultText(r: ToBookManyResp): string {
+  if (!r.added && !r.skipped && !r.failed.length) return '没有需要入本的题'
+  const parts = [`新入本 ${r.added} 题`]
+  if (r.skipped) parts.push(`已在错题本 ${r.skipped} 题`)
+  if (r.failed.length) parts.push(`${r.failed.length} 题失败`)
+  return parts.join('，')
 }

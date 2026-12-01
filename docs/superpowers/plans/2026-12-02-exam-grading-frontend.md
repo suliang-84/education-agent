@@ -150,22 +150,24 @@
 
 **实现备注：** ①自动保存抽成纯逻辑 `autosave.ts`（`createAutoSaver`：同一题的修改合并、800ms 防抖、保存串行、保存中再改则本轮结束后接着存、失败保留补丁并优先新值、`flush` / `retry` / `pending`），8 个 vitest 用例（假定时器）；②题目行只在首次进入待校对（或增删题 / 补传页 / 重试之后）用服务端数据初始化，之后以本地编辑为准，不会被轮询或刷新图片覆盖；增删题 / 补传页前先 `flush` 未保存的修改；③`ExamImageViewer` 的 `v-model` 是页号，点击题目时跳到 `page_no`；④离开页面前 `onBeforeRouteLeave` 先 flush，失败则确认是否丢弃；`beforeunload` 提示；⑤`graded` / `grading` / 判分失败的试卷进入本页会自动 `router.replace` 到结果页；⑥新增一题按当前选中题之后插入（无选中则追加）；⑦确认时再次 flush，失败则阻止确认。
 
-## Task 7: 结果页与组件
+## Task 7: 结果页与组件 ✅（vue-tsc、build 通过；全量 135 个测试通过）
 
 **Files:** Replace `src/views/exam-grading/ExamResultView.vue`；Create `src/components/exam-grading/ExamQuestionCard.vue`、`ExamAnswerSheet.vue`、`ExamImportDialog.vue`
 
-- [ ] **状态分支**：`recognizing` / `to_check` / `failed(recognize)` → 跳校对页；`grading`：顶部进度条（`progress.done / total`）+「判分中，约需 1 分钟」，题目列表只显示题干（判定为空），`useExamPolling` 3 秒；`failed(grade)`：失败卡 + 「重试」；`graded`：完整结果
-- [ ] **顶部汇总**（设计书 §3.5）：试卷名 + 科目 + 「查看原图」按钮（打开 `ExamImageViewer` 抽屉 `AppDrawer` 或 `el-drawer`，定位到当前题所在页）；大号正确率 `formatAccuracy`；各判定计数（`ExamResultTag` 小号 + 数字）；`unjudged_count > 0` 时提示「有 N 题 AI 没把握，请对照参考答案自评」
-- [ ] **筛选与操作栏**：`WbTabs`：全部 / 仅错题（`wrong`、`partial`、`blank`）/ 无法判定 / 未入本；右侧「全部错题入本」（无候选时禁用，`wrongBookCandidates` 为空）、「重新批改」（`el-popconfirm` + 「保留我的改判」勾选，调 `regrade`）
-- [ ] **`ExamAnswerSheet`**：左侧格子按题号排列，颜色 + 角标图标区分判定，点击滚动到对应题（`scrollIntoView`）并高亮；当前可视题同步高亮（`IntersectionObserver`）
-- [ ] **`ExamQuestionCard`**：题号、题型、`ExamResultTag`；题干与「我的作答」（未作答显示「未作答」）；「判错说明」（有则显示）；折叠面板「参考答案与解析」（默认折叠；`unjudged` 默认展开并显示「请对照参考答案自评」）；知识点（`knowledge_points` 的 `WbTag`；`unmapped_knowledge_points` 不展示）；操作区：
+- [x] **状态分支**：`recognizing` / `to_check` / `failed(recognize)` → 跳校对页；`grading`：顶部进度条（`progress.done / total`）+「判分中，约需 1 分钟」，题目列表只显示题干（判定为空），`useExamPolling` 3 秒；`failed(grade)`：失败卡 + 「重试」；`graded`：完整结果
+- [x] **顶部汇总**（设计书 §3.5）：试卷名 + 科目 + 「查看原图」按钮（打开 `ExamImageViewer` 抽屉 `AppDrawer` 或 `el-drawer`，定位到当前题所在页）；大号正确率 `formatAccuracy`；各判定计数（`ExamResultTag` 小号 + 数字）；`unjudged_count > 0` 时提示「有 N 题 AI 没把握，请对照参考答案自评」
+- [x] **筛选与操作栏**：`WbTabs`：全部 / 仅错题（`wrong`、`partial`、`blank`）/ 无法判定 / 未入本；右侧「全部错题入本」（无候选时禁用，`wrongBookCandidates` 为空）、「重新批改」（`el-popconfirm` + 「保留我的改判」勾选，调 `regrade`）
+- [x] **`ExamAnswerSheet`**：左侧格子按题号排列，颜色 + 角标图标区分判定，点击滚动到对应题（`scrollIntoView`）并高亮；当前可视题同步高亮（`IntersectionObserver`）
+- [x] **`ExamQuestionCard`**：题号、题型、`ExamResultTag`；题干与「我的作答」（未作答显示「未作答」）；「判错说明」（有则显示）；折叠面板「参考答案与解析」（默认折叠；`unjudged` 默认展开并显示「请对照参考答案自评」）；知识点（`knowledge_points` 的 `WbTag`；`unmapped_knowledge_points` 不展示）；操作区：
   - 「改判」`el-dropdown`：正确 / 错误 / 部分对（客观题隐藏「部分对」，由 `question_type` 判断）；`unjudged` 时换成三个自评按钮；调 `override` 后用响应的 `question` 和 `summary` 原地更新，`warning` 非空时 `ElMessage.warning(warning)`
   - 「我有补充，请 AI 重判」：弹 `ElMessageBox.prompt`（必填，≤ 200 字，占位「如：答案写在草稿区」），调 `rejudge`（按钮 loading，约几秒），显示剩余次数 `rejudge_left`，为 0 时禁用并提示「可以手动改判」；`is_blank` / `has_figure` 的题不显示该按钮
   - 「加入错题本」：`can_add_to_wrong_book` 为真时显示；成功后变为「已入本 · 查看」跳转 `/wrong-book/mine` 并带上 `record_id`（若错题本页不支持按 ID 定位则只跳列表，不新增错题本页功能）；`in_wrong_book` 非空时显示该状态
   - 学生改判过（`result_source === 'student'`）：标签旁「我改判」，悬停提示 AI 原判定
-- [ ] **`ExamImportDialog`**：「全部错题入本」弹窗，列出 `wrongBookCandidates`（题号 + 题干前 30 字 + 判定标签），默认全选，可取消；底部「确认入本（N 题）」调 `toWrongBookMany(id, ids)`；结果用 `ElMessage` 汇总「新入本 X 题，已在错题本 Y 题」，`failed` 非空时弹出失败列表（题号 + 原因）并保留「重试失败的」按钮；完成后刷新详情
-- [ ] 验证：`npx vue-tsc --noEmit`、`npm run build`
+- [x] **`ExamImportDialog`**：「全部错题入本」弹窗，列出 `wrongBookCandidates`（题号 + 题干前 30 字 + 判定标签），默认全选，可取消；底部「确认入本（N 题）」调 `toWrongBookMany(id, ids)`；结果用 `ElMessage` 汇总「新入本 X 题，已在错题本 Y 题」，`failed` 非空时弹出失败列表（题号 + 原因）并保留「重试失败的」按钮；完成后刷新详情
+- [x] 验证：`npx vue-tsc --noEmit`、`npm run build`
 - [ ] 提交：`git commit -m "feat(exam-ui): 批改结果页（汇总、答题卡、改判、重判、入错题本）"`
+
+**实现备注：** ①页面里的纯判断抽进 `examLogic.ts` 并有单测：`filterQuestions`（全部 / 仅错题 / 无法判定 / 未入本）、`canPartial`（客观题不给「部分对」）、`applyUpdate`（改判 / 重判后用响应里的题目和汇总原地更新，不改原对象）、`importResultText`（批量入本文案）；②`ExamQuestionCard` 只 emit 事件，接口调用和状态更新全在结果页（改判 / 重判用响应原地更新，入本后 `refresh` 保持一致）；③无法判定的题参考答案默认展开并直接给「我做对了 / 我做错了 / 部分对」自评按钮；未作答 / 含图的题不显示 AI 重判；④判分中只显示进度，不展示半成品；答题卡和题目卡在判分中无判定颜色；⑤入本失败的题列在确认框上方，候选列表刷新后仍在，可直接再点确认重试；⑥「已入本 · 查看」只跳转到错题本列表（不改错题本页）；⑦答题卡当前题高亮用 `IntersectionObserver`（`threshold: 0.3`）；⑧识别阶段的试卷进入结果页会自动跳校对页。
 
 ## Task 8: 收尾与人工验收清单
 

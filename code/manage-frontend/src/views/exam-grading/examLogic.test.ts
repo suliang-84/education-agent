@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { ExamQuestion } from '@/types/examGrading'
+import type { ExamQuestion, PaperDetail, PaperSummary, QuestionUpdateResp } from '@/types/examGrading'
 import {
-  canProofread, clampZoom, fitSize, formatAccuracy, isImageFile, isProcessing, moveItem, paperRoute, pickImages, pollInterval, stepPage, summaryText, wrongBookCandidates,
+  applyUpdate, canPartial, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, importResultText, isImageFile, isProcessing, moveItem, paperRoute, pickImages, pollInterval, stepPage, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -154,5 +154,57 @@ describe('stepPage 翻页', () => {
   it('当前页号不在列表里：回到第一页；空列表原样', () => {
     expect(stepPage(pages, 99, 1)).toBe(3)
     expect(stepPage([], 1, 1)).toBe(1)
+  })
+})
+
+describe('filterQuestions 结果页筛选', () => {
+  const q = (id: string, result: string | null, can = false) => ({ id, result, can_add_to_wrong_book: can }) as ExamQuestion
+  const qs = [q('a', 'correct'), q('b', 'wrong', true), q('c', 'partial', true), q('d', 'blank', true), q('e', 'unjudged'), q('f', 'wrong')]
+  const ids = (f: Parameters<typeof filterQuestions>[1]) => filterQuestions(qs, f).map((x) => x.id)
+  it('全部', () => expect(ids('all')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']))
+  it('仅错题 = 错误 / 部分对 / 未作答', () => expect(ids('wrong')).toEqual(['b', 'c', 'd', 'f']))
+  it('无法判定', () => expect(ids('unjudged')).toEqual(['e']))
+  it('未入本 = 后端标了可入本的题', () => expect(ids('unbooked')).toEqual(['b', 'c', 'd']))
+  it('未批改（result 为 null）的题只出现在「全部」里', () => {
+    const pending = [q('x', null)]
+    expect(filterQuestions(pending, 'all')).toHaveLength(1)
+    expect(filterQuestions(pending, 'wrong')).toHaveLength(0)
+  })
+})
+
+describe('canPartial 客观题不能判部分对', () => {
+  it('客观题不可，解答题和未知题型可以', () => {
+    expect(canPartial('SINGLE_CHOICE')).toBe(false)
+    expect(canPartial('MULTIPLE_CHOICE')).toBe(false)
+    expect(canPartial('TRUE_FALSE')).toBe(false)
+    expect(canPartial('FILL_BLANK')).toBe(false)
+    expect(canPartial('APPLICATION')).toBe(true)
+    expect(canPartial(null)).toBe(true)
+  })
+})
+
+describe('applyUpdate 改判 / 重判后原地更新', () => {
+  const summary = (accuracy: number) => ({ question_count: 2, accuracy }) as PaperSummary
+  const detail = { questions: [{ id: 'a', result: 'wrong' }, { id: 'b', result: 'correct' }], summary: summary(0.5) } as unknown as PaperDetail
+  const resp = { question: { id: 'a', result: 'correct' }, summary: summary(1), warning: null } as unknown as QuestionUpdateResp
+  it('替换对应题目和汇总，其它题不变，不改原对象', () => {
+    const out = applyUpdate(detail, resp)
+    expect(out.questions.map((x) => x.result)).toEqual(['correct', 'correct'])
+    expect(out.questions[1]).toBe(detail.questions[1])
+    expect(out.summary.accuracy).toBe(1)
+    expect(detail.questions[0].result).toBe('wrong')
+  })
+  it('题目不在列表里时只更新汇总', () => {
+    const other = { ...resp, question: { id: 'zzz', result: 'wrong' } } as unknown as QuestionUpdateResp
+    expect(applyUpdate(detail, other).questions.map((x) => x.id)).toEqual(['a', 'b'])
+  })
+})
+
+describe('importResultText 批量入本结果文案', () => {
+  it('只列有的项', () => {
+    expect(importResultText({ added: 5, skipped: 0, failed: [] })).toBe('新入本 5 题')
+    expect(importResultText({ added: 5, skipped: 1, failed: [] })).toBe('新入本 5 题，已在错题本 1 题')
+    expect(importResultText({ added: 3, skipped: 1, failed: [{ question_id: 'x', reason: 'r' }] })).toBe('新入本 3 题，已在错题本 1 题，1 题失败')
+    expect(importResultText({ added: 0, skipped: 0, failed: [] })).toBe('没有需要入本的题')
   })
 })
