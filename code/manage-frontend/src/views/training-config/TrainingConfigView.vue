@@ -1,8 +1,21 @@
 <template>
   <div class="page-root" v-loading="loading">
 
+    <!-- 配置分组标签：每一项配置单独一个标签、单独保存；标签上的小红点表示这一项有未保存的修改 -->
+    <nav class="cfg-tabs surface" aria-label="配置项">
+      <span class="cfg-tabs__grp">训练出题</span>
+      <button v-for="f in forms" :key="f.dimension" type="button" class="cfg-tab" :class="{ on: activeTab === f.dimension }" @click="activeTab = f.dimension">
+        {{ f.label }}<i v-if="isDirty(f.dimension)" class="cfg-tab__dot" title="有未保存的修改" />
+      </button>
+      <span class="cfg-tabs__sep" />
+      <span class="cfg-tabs__grp">分析与画像</span>
+      <button v-for="t in OTHER_TABS" :key="t.key" type="button" class="cfg-tab" :class="{ on: activeTab === t.key }" @click="activeTab = t.key">
+        {{ t.label }}<i v-if="isDirty(t.key)" class="cfg-tab__dot" title="有未保存的修改" />
+      </button>
+    </nav>
+
     <!-- ── 各训练方式的出题参数 ── -->
-    <div v-for="f in forms" :key="f.dimension" class="surface section-block">
+    <div v-for="f in forms" v-show="activeTab === f.dimension" :key="f.dimension" class="surface section-block">
       <div class="section-hd">
         <span class="section-title">
           <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />{{ f.label }}
@@ -129,7 +142,7 @@
     </div>
 
     <!-- ── 题目分析（大模型）── -->
-    <div class="surface section-block">
+    <div v-show="activeTab === 'analysis'" class="surface section-block">
       <div class="section-hd">
         <span class="section-title">
           <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />题目分析（大模型）
@@ -152,7 +165,7 @@
       </el-form>
     </div>
     <!-- ── 画像预警规则 ── -->
-    <div class="surface section-block">
+    <div v-show="activeTab === 'rules'" class="surface section-block">
       <div class="section-hd">
         <span class="section-title">
           <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />画像预警规则
@@ -189,7 +202,7 @@
     </div>
 
     <!-- ── 学习投入度权重 ── -->
-    <div class="surface section-block">
+    <div v-show="activeTab === 'weights'" class="surface section-block">
       <div class="section-hd">
         <span class="section-title">
           <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />学习投入度权重
@@ -262,6 +275,25 @@ const cfg = reactive<TrainingConfigList>({
   analysis: { question_analysis_concurrency: 3, question_analysis_timeout_sec: 180 },
 })
 const forms = ref<Form[]>([])
+
+// ── 配置分组标签 + 未保存标记 ──
+const OTHER_TABS = [
+  { key: 'analysis', label: '题目分析（大模型）' },
+  { key: 'rules', label: '画像预警规则' },
+  { key: 'weights', label: '学习投入度权重' },
+] as const
+const activeTab = ref('')
+/** 每一项配置「已保存」时的内容快照；和当前内容不一样就是有未保存的修改 */
+const baseline = reactive<Record<string, string>>({})
+function snapshot(key: string): string {
+  if (key === 'analysis') return JSON.stringify(analysis)
+  if (key === 'rules') return JSON.stringify(rules.value)
+  if (key === 'weights') return JSON.stringify(weights)
+  const f = forms.value.find((x) => x.dimension === key)
+  return f ? JSON.stringify({ q: f.questions_per_session, d: f.dedup_window_size, t: f.typeR, r: f.diffR, s: f.smart }) : ''
+}
+const mark = (key: string) => { baseline[key] = snapshot(key) }
+const isDirty = (key: string) => key in baseline && baseline[key] !== snapshot(key)
 const analysis = reactive<AnalysisConfig>({ question_analysis_concurrency: 3, question_analysis_timeout_sec: 180 })
 const analysisSaving = ref(false)
 
@@ -344,6 +376,7 @@ async function saveRules() {
       enabled: r.enabled, level: r.level, params: r.params,
     }]))
     applyProfileConfig(await trainingConfigApi.saveProfileRules(payload))
+    mark('rules')
     ElMessage.success('已保存，管理员下次打开学生画像页时按新规则计算')
   } finally { rulesSaving.value = false }
 }
@@ -354,6 +387,7 @@ async function saveWeights() {
   weightsSaving.value = true
   try {
     Object.assign(weights, await trainingConfigApi.saveProfileWeights({ ...weights }))
+    mark('weights')
     ElMessage.success('已保存')
   } finally { weightsSaving.value = false }
 }
@@ -365,6 +399,8 @@ async function load() {
     forms.value = cfg.list.map(toForm)
     Object.assign(analysis, cfg.analysis)
     applyProfileConfig(await trainingConfigApi.getProfileConfig())
+    ;[...forms.value.map((f) => f.dimension), ...OTHER_TABS.map((t) => t.key)].forEach(mark)
+    if (!activeTab.value) activeTab.value = forms.value[0]?.dimension ?? 'analysis'
   } finally { loading.value = false }
 }
 
@@ -395,6 +431,7 @@ async function saveDimension(f: Form) {
   try {
     const saved = await trainingConfigApi.save(f.dimension, payload)
     Object.assign(f, toForm(saved))
+    mark(f.dimension)
     ElMessage.success(`「${f.label}」已保存，学生下一次开始训练时生效`)
   } finally { f.saving = false }
 }
@@ -404,6 +441,7 @@ async function saveAnalysis() {
   analysisSaving.value = true
   try {
     Object.assign(analysis, await trainingConfigApi.saveAnalysis({ ...analysis }))
+    mark('analysis')
     ElMessage.success('已保存，新触发的分析按新设置执行')
   } finally { analysisSaving.value = false }
 }
@@ -412,6 +450,22 @@ onMounted(load)
 </script>
 
 <style lang="scss" scoped>
+.cfg-tabs {
+  display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex-shrink: 0;
+  padding: 0 10px; margin-bottom: 10px;
+  border-radius: 4px !important; box-shadow: none !important; border: 1px solid rgba(96, 141, 248, 0.15) !important;
+}
+.cfg-tabs__grp { padding: 0 8px 0 4px; font-size: 11.5px; letter-spacing: 0.04em; color: var(--text-3); }
+.cfg-tabs__sep { width: 1px; height: 18px; margin: 0 10px; background: var(--border-hover, var(--border)); }
+.cfg-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px;
+  border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text-3); cursor: pointer; white-space: nowrap;
+  &:hover { color: var(--text-1); }
+  &.on { font-weight: 600; color: var(--text-1); }
+  &.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #5e8df9, #7a6cf7); }
+}
+.cfg-tab__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber, #f59e0b); }
+
 .page-root {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }

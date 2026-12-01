@@ -105,10 +105,12 @@
             </span>
             <span class="nav-item__label">配置管理</span>
           </router-link>
+          <!-- 错题识别监控：菜单入口暂时隐藏（页面和路由 /wrong-book/monitor 保留，需要时取消注释即可恢复）
           <router-link to="/wrong-book/monitor" class="nav-item" :class="{ active: route.path === '/wrong-book/monitor' }">
             <span class="nav-item__icon"><SvgIcon name="analyse" :size="16" /></span>
             <span class="nav-item__label">错题识别监控</span>
           </router-link>
+          -->
           <router-link to="/labs/manage" class="nav-item" :class="{ active: route.path.startsWith('/labs/manage') }">
             <span class="nav-item__icon"><SvgIcon name="physics" :size="16" /></span>
             <span class="nav-item__label">实验管理</span>
