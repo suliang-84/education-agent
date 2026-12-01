@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExamQuestion } from '@/types/examGrading'
 import {
-  canProofread, fitSize, formatAccuracy, isImageFile, isProcessing, moveItem, paperRoute, pickImages, pollInterval, summaryText, wrongBookCandidates,
+  canProofread, clampZoom, fitSize, formatAccuracy, isImageFile, isProcessing, moveItem, paperRoute, pickImages, pollInterval, stepPage, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -126,5 +126,33 @@ describe('paperRoute 点击试卷进入哪个页面', () => {
     expect(paperRoute(p('failed', 'recognize'))).toBe('/exam-grading/papers/p1/check')
     expect(paperRoute(p('failed', 'grade'))).toBe('/exam-grading/papers/p1')
     expect(paperRoute(p('failed', null))).toBe('/exam-grading/papers/p1/check')
+  })
+})
+
+describe('clampZoom 缩放范围 50% ~ 300%', () => {
+  it('范围内原样，越界夹到边界', () => {
+    expect(clampZoom(1)).toBe(1)
+    expect(clampZoom(0.2)).toBe(0.5)
+    expect(clampZoom(5)).toBe(3)
+  })
+  it('非法值回到 1', () => {
+    expect(clampZoom(NaN)).toBe(1)
+    expect(clampZoom(Infinity)).toBe(1)
+  })
+})
+
+describe('stepPage 翻页', () => {
+  const pages = [3, 5, 7]                          // 页号不一定连续（补传、重试后）
+  it('前后翻页', () => {
+    expect(stepPage(pages, 3, 1)).toBe(5)
+    expect(stepPage(pages, 7, -1)).toBe(5)
+  })
+  it('到头尾不再动', () => {
+    expect(stepPage(pages, 3, -1)).toBe(3)
+    expect(stepPage(pages, 7, 1)).toBe(7)
+  })
+  it('当前页号不在列表里：回到第一页；空列表原样', () => {
+    expect(stepPage(pages, 99, 1)).toBe(3)
+    expect(stepPage([], 1, 1)).toBe(1)
   })
 })

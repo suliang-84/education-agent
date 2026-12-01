@@ -121,14 +121,16 @@
 
 **实现备注：** ①轮询拆成两层：`poller.ts`（纯逻辑：拉完再排下一次不重叠、`shouldPoll` 为假就停、页面隐藏暂停 / 回前台补拉、连续失败 3 次放弃并通知）+ `useExamPolling.ts`（接 Vue 生命周期和 `document.hidden`），核心有 8 个 vitest 用例（假定时器）；②新增纯函数 `paperRoute`（点击试卷该去校对页还是结果页：识别阶段含识别失败 → 校对页；判分阶段含判分失败、已批改 → 结果页）及单测；③列表请求用递增 `reqId` 丢弃过期响应；删除后当前页空了自动退回上一页；关键词 300ms 防抖；④「重新批改」用小对话框 + 「保留我改判过的题」复选框（`ElMessageBox` 不支持复选框）；⑤失败的试卷行内直接显示 `FAIL_TEXT` 和「重试」；⑥排队中（`queued`）显示「排队中」而不是「识别中」。
 
-## Task 5: 页图查看器、判定标签
+## Task 5: 页图查看器、判定标签 ✅（vue-tsc 通过；全量 118 个测试通过）
 
 **Files:** Create `src/components/exam-grading/ExamImageViewer.vue`、`src/components/exam-grading/ExamResultTag.vue`；Test（仅类型检查与构建）
 
-- [ ] **`ExamResultTag`**：props `result: QuestionResult | null`、`student?: boolean`（学生改判时在标签旁加小字「我改判」，悬停 `title` 显示 AI 原判定文案由父级传入 `aiResult`）；渲染 `WbTag` + `SvgIcon`（`RESULT_META[result].icon`）+ 文字；`result` 为空不渲染
-- [ ] **`ExamImageViewer`**：props `pages: {page_no, image_url}[]`、`modelValue: number`（当前页号，`v-model`）；顶部「第 n/N 页 ‹ ›」翻页；`wheel`+按钮缩放 50%~300%，拖动平移，双击复位；图片加载失败显示「图片已过期，刷新页面重试」（签名链接 30 分钟有效，见 §6.6.8）并提供刷新按钮 emit `refresh`；键盘 ←/→ 翻页（组件聚焦时）
-- [ ] 验证：`npx vue-tsc --noEmit`、`npm run build`
+- [x] **`ExamResultTag`**：props `result: QuestionResult | null`、`student?: boolean`（学生改判时在标签旁加小字「我改判」，悬停 `title` 显示 AI 原判定文案由父级传入 `aiResult`）；渲染 `WbTag` + `SvgIcon`（`RESULT_META[result].icon`）+ 文字；`result` 为空不渲染
+- [x] **`ExamImageViewer`**：props `pages: {page_no, image_url}[]`、`modelValue: number`（当前页号，`v-model`）；顶部「第 n/N 页 ‹ ›」翻页；`wheel`+按钮缩放 50%~300%，拖动平移，双击复位；图片加载失败显示「图片已过期，刷新页面重试」（签名链接 30 分钟有效，见 §6.6.8）并提供刷新按钮 emit `refresh`；键盘 ←/→ 翻页（组件聚焦时）
+- [x] 验证：`npx vue-tsc --noEmit`、`npm run build`
 - [ ] 提交：`git commit -m "feat(exam-ui): 判定标签与页图查看器"`
+
+**实现备注：** ①新增纯函数 `clampZoom`（50%~300%，非法值回 100%）、`stepPage`（按现有页号翻页，页号可不连续；到头尾不动）及单测；②`ExamImageViewer` 的 `v-model` 是**页号 `page_no`**（不是下标），因为补传、重试后页号可能不连续；换页或图片链接刷新时自动复位缩放并清掉「加载失败」；③两个组件目前还没被页面引用（Task 6、7 才用），所以 `npm run build` 不会编译到它们，类型由 `vue-tsc` 检查；④拖动平移用 Pointer Events + `setPointerCapture`，滚轮缩放用 `@wheel.prevent`。
 
 ## Task 6: 校对页
 

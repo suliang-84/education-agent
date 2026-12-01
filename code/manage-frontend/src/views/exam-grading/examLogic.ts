@@ -81,3 +81,20 @@ export function paperRoute(p: { id: string; status: PaperStatus; fail_stage: Fai
   if (p.status === 'failed' && p.fail_stage === 'grade') return base
   return `${base}/check`
 }
+
+export const ZOOM_MIN = 0.5
+export const ZOOM_MAX = 3
+
+/** 页图缩放夹在 50% ~ 300%；非法值回到 100% */
+export function clampZoom(v: number): number {
+  if (!Number.isFinite(v)) return 1
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v))
+}
+
+/** 翻页：pages 是现有页号（不一定连续）；到头尾不动；当前页号不在列表里回到第一页 */
+export function stepPage(pages: number[], current: number, dir: 1 | -1): number {
+  if (!pages.length) return current
+  const i = pages.indexOf(current)
+  if (i < 0) return pages[0]
+  return pages[Math.min(pages.length - 1, Math.max(0, i + dir))]
+}
