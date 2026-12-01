@@ -56,7 +56,8 @@
     <template #footer>
       <div class="lf__foot">
         <el-button @click="emit('update:modelValue', false)">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save"><template #icon><SvgIcon name="save" :size="14" /></template>{{ isEdit ? '保存' : specText.trim() ? '保存为草稿' : '保存并用 AI 创建' }}</el-button>
+        <el-button v-if="!isEdit && !specText.trim()" :loading="saving" @click="save(false)">仅创建（稍后再生成）</el-button>
+        <el-button type="primary" :loading="saving" @click="save(true)"><template #icon><SvgIcon name="save" :size="14" /></template>{{ isEdit ? '保存' : specText.trim() ? '保存为草稿' : '创建并 AI 生成' }}</el-button>
       </div>
     </template>
   </AppDrawer>
@@ -132,15 +133,15 @@ function loadSample(code: string) {
   result.value = null
 }
 
-async function save() {
+async function save(goAi = true) {
   if (!form.name.trim()) return void ElMessage.warning('请填写实验名称')
   saving.value = true
   try {
     if (!isEdit.value) {
       if (!specText.value.trim()) {       // 没有规格：只建基本信息，进入 AI 创建页生成
         const { id } = await labManageApi.create({ name: form.name.trim(), subject: form.subject, grade: form.grade, summary: form.summary.trim() })
-        ElMessage.success('已创建，接下来用 AI 生成实验')
-        emit('saved', id, true)
+        ElMessage.success(goAi ? '已创建，接下来用 AI 生成实验' : '已创建，在列表里点「AI 创建内容」生成')
+        emit('saved', id, goAi)
         return
       }
       const report = runCheck(); if (!report) return

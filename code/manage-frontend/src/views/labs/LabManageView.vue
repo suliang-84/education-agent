@@ -38,7 +38,7 @@
     <!-- 实验卡片 -->
     <div v-loading="loading" class="cards">
       <el-empty v-if="!loading && !items.length" description="没有找到实验" class="surface" />
-      <article v-for="it in items" :key="it.id" class="surface lab" :style="{ '--c': SUBJECT_META[it.subject].color }" @click="view(it.id)">
+      <article v-for="it in items" :id="`lab-card-${it.id}`" :key="it.id" class="surface lab" :class="{ 'is-new': flash === it.id }" :style="{ '--c': SUBJECT_META[it.subject].color }" @click="view(it.id)">
         <span class="wb-stripe" />
         <div class="lab__top">
           <WbTag :color="LAB_STATUS[it.status].color" dot>{{ LAB_STATUS[it.status].text }}</WbTag>
@@ -61,13 +61,12 @@
         </div>
 
         <div class="lab__foot" @click.stop>
+          <!-- 下一步主操作：按当前状态变化（提交审核 / 审核 / 启用 / 停用 …），能就地完成的不跳页 -->
+          <el-button v-if="auth.isSuperAdmin" size="small" :type="nextOf(it).tone === 'primary' ? 'primary' : nextOf(it).tone === 'warn' ? 'warning' : 'default'" :loading="busy === it.id" :title="nextOf(it).tip" @click="runNext(it)">{{ nextOf(it).label }}</el-button>
           <button type="button" class="lab__act" @click="view(it.id)">查看</button>
           <template v-if="auth.isSuperAdmin">
             <button type="button" class="lab__act" @click="openEdit(it.id)">编辑</button>
-            <button type="button" class="lab__act lab__act--ai" @click="router.push(`/labs/manage/${it.id}/ai`)">AI 创建</button>
-            <button v-if="it.status === 'in_review'" type="button" class="lab__act lab__act--hot" @click="view(it.id, true)">去审核</button>
-            <button v-if="it.status === 'approved' || it.status === 'offline'" type="button" class="lab__act lab__act--ok" :disabled="busy === it.id" @click="enable(it)">{{ it.status === 'offline' ? '重新启用' : '启用' }}</button>
-            <button v-if="it.status === 'published'" type="button" class="lab__act" :disabled="busy === it.id" @click="disable(it)">停用</button>
+            <button v-if="nextOf(it).key !== 'ai'" type="button" class="lab__act lab__act--ai" @click="router.push(`/labs/manage/${it.id}/ai`)">AI 创建</button>
             <button v-if="it.status !== 'published'" type="button" class="lab__act lab__act--danger wb-sp" :disabled="busy === it.id" @click="remove(it)">删除</button>
           </template>
         </div>
@@ -79,12 +78,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import WbSeg from '@/components/wrong-book/WbSeg.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import LabFormDrawer from '@/components/labs/LabFormDrawer.vue'
+import { nextStep } from '@/components/labs/labFlow'
 import { labManageApi, type LabItem, type LabStats, type LabStatus } from '@/api/labManage'
 import { useAuthStore } from '@/stores/auth'
 import { SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
@@ -117,10 +117,31 @@ onMounted(load)
 const view = (id: number, review = false) => router.push({ path: `/labs/manage/${id}`, query: review ? { review: '1' } : {} })
 function openCreate() { editId.value = null; formOpen.value = true }
 function openEdit(id: number) { editId.value = id; formOpen.value = true }
-function onSaved(id: number | null, goAi?: boolean) {
-  formOpen.value = false; load()
-  if (id && goAi) router.push(`/labs/manage/${id}/ai`)
-  else if (id && !editId.value) view(id)
+const flash = ref<number | null>(null)
+/** 保存后：留在列表，新建的卡片滚动到可见并高亮，它的主操作按钮就是「下一步」；只有选了「创建并 AI 生成」才跳到 AI 页 */
+async function onSaved(id: number | null, goAi?: boolean) {
+  const isNew = !editId.value
+  formOpen.value = false
+  if (id && goAi) { router.push(`/labs/manage/${id}/ai`); return }
+  await load()
+  if (id && isNew) {
+    flash.value = id
+    await nextTick()
+    document.getElementById(`lab-card-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setTimeout(() => { if (flash.value === id) flash.value = null }, 2600)
+  }
+}
+
+const nextOf = (it: LabItem) => nextStep(it)
+async function runNext(it: LabItem) {
+  const s = nextStep(it), cv = it.current_version
+  switch (s.key) {
+    case 'ai': router.push(`/labs/manage/${it.id}/ai`); break
+    case 'review': view(it.id, true); break              // 审核要一边看预览一边逐项确认，所以进详情页，审核抽屉自动打开
+    case 'submit': if (cv) { busy.value = it.id; try { await labManageApi.submit(it.id, cv.id); ElMessage.success('已提交审核'); await load() } catch { /* 已提示 */ } finally { busy.value = null } } break
+    case 'publish': await enable(it); break
+    case 'offline': await disable(it); break
+  }
 }
 
 async function enable(it: LabItem) {
@@ -168,6 +189,8 @@ async function remove(it: LabItem) {
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); grid-auto-rows: 1fr; align-content: start; gap: 10px; min-height: 120px; }
 .cards > .el-empty { grid-column: 1 / -1; }
 .lab { position: relative; display: flex; flex-direction: column; padding: 14px 15px 12px 18px; cursor: pointer; overflow: hidden; transition: border-color 0.15s; }
+.lab.is-new { animation: labFlash 2.6s ease; }
+@keyframes labFlash { 0%, 55% { box-shadow: 0 0 0 2px var(--c); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .lab:hover { border-color: color-mix(in srgb, var(--c) 40%, var(--border-hover)) !important; }
 .lab__top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lab__n { font-size: 12px; color: var(--text-3); }
@@ -179,9 +202,9 @@ async function remove(it: LabItem) {
 .lab__ver > .wb-mono { font-weight: 700; color: var(--text-1); }
 .lab__ver i { font-style: normal; }
 .lab__vis { margin-left: auto; color: var(--green); }
-.lab__foot { display: flex; align-items: center; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.lab__foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 .lab__act { padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
-.lab__act:first-child { padding-left: 0; }
+.lab__foot .el-button { margin-right: 6px; }
 .lab__act:hover:not(:disabled) { color: var(--indigo); background: color-mix(in srgb, var(--indigo) 8%, transparent); }
 .lab__act:disabled { opacity: 0.5; cursor: not-allowed; }
 .lab__act--ai { color: var(--indigo); }

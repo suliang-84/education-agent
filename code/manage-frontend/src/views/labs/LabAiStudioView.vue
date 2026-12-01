@@ -1,10 +1,22 @@
 <template>
   <div class="page-root wb-stack">
     <template v-if="lab">
-      <!-- 顶部：返回 / 实验名 / 版本 / 自检 / 提交审核 / 今日额度 -->
+      <!-- 顶部操作栏（同「新增测试题」页）：返回实验列表；版本 / 自检 / 流程操作 / 今日额度靠右 -->
+      <div class="lab-topbar">
+        <el-button @click="router.push('/labs/manage')">← 返回</el-button>
+        <div style="flex: 1" />
+        <el-select v-if="lab.versions.length" :model-value="selId" size="default" style="width: 120px" @update:model-value="select">
+          <el-option v-for="v in lab.versions" :key="v.id" :label="`v${v.version_no}${v.id === lab.current_version_id ? ' · 最新' : ''}`" :value="v.id" />
+        </el-select>
+        <WbTag v-if="selRow" :color="CHECK_COLOR[selRow.check_status]">{{ checking ? '自检中…' : CHECK_TEXT[selRow.check_status] }}</WbTag>
+        <!-- 状态感知：自检通过后这里变成「提交审核」，提交后变成「审核」「启用」「停用」，全部就地完成 -->
+        <LabFlowBar :lab="lab" :pending="checking || sending" @changed="reloadLab" @ai="onFlowAi" />
+        <span class="hd__quota" :class="{ 'is-low': quota && quota.left <= 3 }" :title="`每位管理员每天最多 ${quota?.limit ?? 30} 次，失败和自动重试也计入`">今日额度 <b class="wb-mono">{{ quota?.used ?? 0 }} / {{ quota?.limit ?? 30 }}</b></span>
+      </div>
+
+      <!-- 实验信息 -->
       <div class="surface wb-pad hd" :style="{ '--c': SUBJECT_META[lab.subject].color }">
         <span class="wb-stripe" />
-        <button type="button" class="hd__back" @click="router.push(`/labs/manage/${lab.id}`)">‹ 返回详情</button>
         <div class="hd__main">
           <h1 class="hd__h1"><SvgIcon name="sparkle" :size="16" />{{ lab.name }} · AI 创建<small class="wb-mono">{{ lab.code }}</small></h1>
           <div class="hd__tags">
@@ -12,14 +24,6 @@
             <WbTag :color="SUBJECT_META[lab.subject].color">{{ SUBJECT_LABEL[lab.subject] }}</WbTag>
             <WbTag v-if="lab.grade">{{ lab.grade }}</WbTag>
           </div>
-        </div>
-        <div class="hd__right">
-          <el-select v-if="lab.versions.length" :model-value="selId" size="default" style="width: 120px" @update:model-value="select">
-            <el-option v-for="v in lab.versions" :key="v.id" :label="`v${v.version_no}${v.id === lab.current_version_id ? ' · 最新' : ''}`" :value="v.id" />
-          </el-select>
-          <WbTag v-if="selRow" :color="CHECK_COLOR[selRow.check_status]">{{ checking ? '自检中…' : CHECK_TEXT[selRow.check_status] }}</WbTag>
-          <el-button type="primary" :disabled="!canSubmit" :loading="submitting" @click="submit">提交审核</el-button>
-          <span class="hd__quota" :class="{ 'is-low': quota && quota.left <= 3 }" :title="`每位管理员每天最多 ${quota?.limit ?? 30} 次，失败和自动重试也计入`">今日额度 <b class="wb-mono">{{ quota?.used ?? 0 }} / {{ quota?.limit ?? 30 }}</b></span>
         </div>
       </div>
 
@@ -89,6 +93,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import LabPlayer from '@/components/labs/LabPlayer.vue'
+import LabFlowBar from '@/components/labs/LabFlowBar.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import { selfCheck } from '@/components/labs/engine/selfcheck'
 import { labManageApi, type AiMessage, type AiQuota, type CheckReport, type LabDetail, type LabVersionFull } from '@/api/labManage'
@@ -112,7 +117,6 @@ const selId = ref<number | null>(null)
 const selVersion = ref<LabVersionFull | null>(null)
 const loadingSpec = ref(false)
 const checking = ref(false)
-const submitting = ref(false)
 const listEl = ref<HTMLElement>()
 let timer = 0
 
@@ -123,7 +127,6 @@ const examples = [
 ]
 
 const selRow = computed(() => lab.value?.versions.find((v) => v.id === selId.value) ?? null)
-const canSubmit = computed(() => !!selRow.value && selRow.value.check_status === 'pass' && (selRow.value.review_status === 'none' || selRow.value.review_status === 'rejected'))
 
 const scrollDown = () => nextTick(() => { if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight })
 
@@ -171,14 +174,16 @@ async function send(text?: string) {
   } finally { sending.value = false; clearInterval(timer) }
 }
 
+/** 流程条上的「AI 修复 / 去自检」：已经在这个页面里了——有问题就直接让 AI 修，没自检过就立刻自检 */
+function onFlowAi() {
+  const v = selVersion.value
+  if (!v) { document.querySelector<HTMLTextAreaElement>('.ai__input textarea, textarea')?.focus(); return }
+  if (v.check_status === 'fail') fixByAi()
+  else if (v.check_status === 'none') runCheck(v)
+}
 function fixByAi() {
   const issues = selVersion.value?.check_report?.issues ?? []
   send(`框架自检发现下面这些问题，请修复（只改有问题的地方，优先用 patch）：\n${issues.slice(0, 10).map((i) => `- ${i.path || '整体'}：${i.message}`).join('\n')}`)
-}
-async function submit() {
-  if (!selRow.value) return
-  submitting.value = true
-  try { await labManageApi.submit(id, selRow.value.id); ElMessage.success('已提交审核'); await reloadLab() } catch { /* 已提示 */ } finally { submitting.value = false }
 }
 
 onMounted(async () => {
@@ -192,14 +197,11 @@ onBeforeUnmount(() => clearInterval(timer))
 
 <style scoped>
 .hd { position: relative; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-left: 18px; overflow: hidden; }
-.hd__back { flex-shrink: 0; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text-2); cursor: pointer; }
-.hd__back:hover { color: var(--indigo); }
 .hd__main { flex: 1 1 300px; min-width: 0; }
 .hd__h1 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-1); }
 .hd__h1 :deep(.svg-icon) { color: var(--indigo); }
 .hd__h1 small { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
 .hd__tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.hd__right { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .hd__quota { font-size: 12.5px; color: var(--text-3); }
 .hd__quota b { color: var(--text-1); }
 .hd__quota.is-low b { color: var(--red); }

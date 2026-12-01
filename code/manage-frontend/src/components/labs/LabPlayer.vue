@@ -129,6 +129,9 @@ function download() {
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }))
   a.download = `${props.spec.meta.code}-records.csv`; a.click(); URL.revokeObjectURL(a.href)
 }
+const dockTab = ref<'explain' | 'records'>('explain')
+// 学生点了「记录数据」，自动切到测量记录，立刻看到这条记录和判定
+watch(() => snap.value?.records.length ?? 0, (n, o) => { if (n > o) dockTab.value = 'records' })
 const isFull = ref(false)
 function onFullChange() { isFull.value = document.fullscreenElement === stageWrap.value }
 /** 再点一次退出全屏（浏览器里按 Esc 也可以退出） */
@@ -169,18 +172,17 @@ function drawCharts() {
 
 <template>
   <div class="lp">
-    <!-- 课时导航：每个课时一个步骤，完成探究任务后打勾 -->
-    <div v-if="spec.lessons.length > 1" class="surface lp__lessons">
-      <button v-for="(l, i) in spec.lessons" :key="l.id" type="button" class="lp__ls" :class="{ on: i === lessonIdx, done: doneLessons.has(l.id) }" @click="pick(i)">
-        <i class="lp__ls-n">{{ doneLessons.has(l.id) ? '✓' : i + 1 }}</i>
-        <span>{{ l.title }}</span>
-      </button>
-    </div>
-
     <div class="lp__main">
       <!-- 左栏：舞台 + 讲解 + 记录 -->
       <div class="lp__left">
-        <section ref="stageWrap" class="surface lp__stage">
+        <div class="surface lp__sc">
+        <!-- 课时切换：和舞台放在同一张卡片里，像浏览器标签页；做完的课时打勾 -->
+        <nav v-if="spec.lessons.length > 1" class="lp__tabs" aria-label="课时">
+          <button v-for="(l, i) in spec.lessons" :key="l.id" type="button" class="lp__tab" :class="{ on: i === lessonIdx, done: doneLessons.has(l.id) }" @click="pick(i)">
+            <i>{{ doneLessons.has(l.id) ? '✓' : i + 1 }}</i><span>{{ l.title }}</span>
+          </button>
+        </nav>
+        <section ref="stageWrap" class="lp__stage">
           <div ref="host" class="lp__canvas" />
           <span v-if="snap?.interactive" class="lp__tip">可直接拖动 / 点击场景中的器具</span>
           <div v-if="status === 'loading'" class="lp__mask">
@@ -215,29 +217,38 @@ function drawCharts() {
             <button type="button" class="lp__rec" @click="engine?.record()"><SvgIcon name="add" :size="13" />记录数据</button>
           </div>
         </section>
+        </div>
 
-    <template v-if="lesson">
-      <section v-if="!(phase === 'intro' && hasFlow)" class="surface wb-pad lp__card">
-        <h4><SvgIcon name="wb_doc" :size="14" />{{ lesson.title }}</h4>
+    <section v-if="lesson" class="surface lp__dock">
+      <div class="lp__dt" role="tablist">
+        <button type="button" role="tab" class="lp__dtb" :class="{ on: dockTab === 'explain' }" @click="dockTab = 'explain'"><SvgIcon name="wb_doc" :size="14" />实验讲解</button>
+        <button type="button" role="tab" class="lp__dtb" :class="{ on: dockTab === 'records' }" @click="dockTab = 'records'"><SvgIcon name="wb_steps" :size="14" />测量记录<b v-if="snap?.records.length" class="wb-mono">{{ snap.records.length }}</b></button>
+        <span v-if="dockTab === 'records'" class="lp__acts">
+          <button type="button" :disabled="!snap?.records.length" @click="download">导出 CSV</button>
+          <button type="button" :disabled="!snap?.records.length" @click="engine?.clearRecords()">清空</button>
+        </span>
+      </div>
+      <div v-show="dockTab === 'explain'" class="lp__dp">
         <p class="lp__explain">{{ lesson.explain }}</p>
-        <ol class="lp__steps"><li v-for="(s, i) in lesson.steps" :key="i"><i>{{ i + 1 }}</i><span>{{ s }}</span></li></ol>
-      </section>
-
-      <section class="surface wb-pad lp__card">
-        <h4><SvgIcon name="wb_steps" :size="14" />测量记录
-          <span class="lp__acts">
-            <button type="button" :disabled="!snap?.records.length" @click="download">导出 CSV</button>
-            <button type="button" :disabled="!snap?.records.length" @click="engine?.clearRecords()">清空</button>
-          </span>
-        </h4>
-        <el-table v-if="snap?.records.length" :data="snap.records.map(r => ({ t: r.t.toFixed(2), q: r.quest ? `第 ${r.quest.no} 题 ${r.quest.ok ? '✓' : '✗'}` : '', ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.toFixed(3)])) }))" size="small" max-height="220">
-          <el-table-column prop="t" label="t/s" width="64" />
-          <el-table-column v-if="snap.quests.length" prop="q" label="判定" width="84" />
-          <el-table-column v-for="k in Object.keys(snap.records[0].values)" :key="k" :prop="k" :label="k" min-width="84" />
-        </el-table>
-        <div v-else class="lp__empty">还没有记录。调好参数后，点舞台下方的「记录数据」把当前读数记下来。</div>
-      </section>
-      </template>
+        <ol class="lp__steps"><li v-for="(st, i) in lesson.steps" :key="i"><i>{{ i + 1 }}</i><span>{{ st }}</span></li></ol>
+      </div>
+      <div v-show="dockTab === 'records'" class="lp__dp lp__dp--rec">
+        <div v-if="snap?.records.length" class="lp__tw">
+          <table class="lp__rt">
+            <thead><tr><th>#</th><th>t / s</th><th v-if="snap.quests.length">判定</th><th v-for="k in Object.keys(snap.records[0].values)" :key="k">{{ k }}</th></tr></thead>
+            <tbody>
+              <tr v-for="(r, n) in snap.records" :key="n">
+                <td class="wb-mono">{{ n + 1 }}</td>
+                <td class="wb-mono">{{ r.t.toFixed(2) }}</td>
+                <td v-if="snap.quests.length"><span v-if="r.quest" class="lp__rj" :class="r.quest.ok ? 'ok' : 'bad'">第 {{ r.quest.no }} 题 {{ r.quest.ok ? '通过' : '未通过' }}</span></td>
+                <td v-for="k in Object.keys(snap.records[0].values)" :key="k" class="wb-mono">{{ r.values[k]?.toFixed(3) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else class="lp__empty">还没有记录。调好参数后，点舞台下方的「记录数据」，当前读数会记在这里。</div>
+      </div>
+    </section>
       </div>
 
       <!-- 右栏：任务 / 参数 / 读数 / 图表 -->
@@ -358,14 +369,37 @@ function drawCharts() {
 .lp { display: flex; flex-direction: column; gap: 10px; }
 .lp > * { flex-shrink: 0; }
 
-/* 课时导航 */
-.lp__lessons { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px; }
-.lp__ls { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; font: inherit; font-size: 13px; color: var(--text-2); cursor: pointer; }
-.lp__ls:hover { color: var(--indigo); background: color-mix(in srgb, var(--indigo) 6%, transparent); }
-.lp__ls-n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 22%, transparent); }
-.lp__ls.on { color: var(--text-1); font-weight: 600; border-color: color-mix(in srgb, var(--indigo) 35%, transparent); background: color-mix(in srgb, var(--indigo) 8%, transparent); }
-.lp__ls.on .lp__ls-n { color: #fff; background: var(--indigo); }
-.lp__ls.done .lp__ls-n { color: #fff; background: var(--green); }
+/* 课时切换：舞台卡片顶部的标签页 */
+.lp__sc { padding: 0; overflow: hidden; }
+.lp__tabs { display: flex; gap: 2px; padding: 0 8px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.lp__tabs::-webkit-scrollbar { display: none; }
+.lp__tab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+.lp__tab i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-style: normal; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--text-3) 22%, transparent); }
+.lp__tab:hover { color: var(--text-1); }
+.lp__tab.on { font-weight: 600; color: var(--text-1); }
+.lp__tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #5e8df9, #7a6cf7); }
+.lp__tab.on i { color: #fff; background: var(--indigo); }
+.lp__tab.done i { color: #fff; background: var(--green); }
+
+/* 讲解 / 测量记录：同一张卡片的两个标签 */
+.lp__dock { padding: 0; overflow: hidden; }
+.lp__dt { display: flex; align-items: center; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); }
+.lp__dtb { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text-3); cursor: pointer; }
+.lp__dtb:hover { color: var(--text-1); }
+.lp__dtb.on { font-weight: 600; color: var(--text-1); }
+.lp__dtb.on::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #5e8df9, #7a6cf7); }
+.lp__dt b { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; color: #fff; background: var(--indigo); }
+.lp__dt .lp__acts { margin-right: 6px; }
+.lp__dp { padding: 14px 16px 16px; }
+.lp__dp--rec { padding: 0; }
+.lp__tw { max-height: 260px; overflow: auto; }
+.lp__rt { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.lp__rt th { position: sticky; top: 0; z-index: 1; padding: 8px 12px; text-align: left; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--text-3); background: var(--bg-surface, var(--bg-card, #14171c)); border-bottom: 1px solid var(--border); }
+.lp__rt td { padding: 7px 12px; white-space: nowrap; color: var(--text-1); border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.lp__rt tbody tr:hover td { background: color-mix(in srgb, var(--indigo) 5%, transparent); }
+.lp__rj { padding: 1px 8px; border-radius: 3px; font-size: 11.5px; font-weight: 600; }
+.lp__rj.ok { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.lp__rj.bad { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
 
 /* 学习流程：介绍 / 演示 / 备料 */
 .lp__intro, .lp__demo { display: flex; flex-direction: column; gap: 12px; }
@@ -406,7 +440,7 @@ function drawCharts() {
 
 /* 主区：舞台 + 右栏 */
 .lp__main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; align-items: start; }
-.lp__stage { position: relative; height: clamp(440px, 62vh, 660px); padding: 0; overflow: hidden; }
+.lp__stage { position: relative; height: clamp(440px, 62vh, 660px); overflow: hidden; background: transparent; }
 .lp__canvas { position: absolute; inset: 0; }
 .lp__time { position: absolute; top: 12px; left: 14px; z-index: 2; padding: 3px 9px; border-radius: 4px; font-size: 12px; color: #e6eaf5; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(6px); }
 .lp__mask { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.5); color: #fff; font-size: 13px; }

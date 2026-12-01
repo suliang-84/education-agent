@@ -1,10 +1,22 @@
 <template>
   <div class="page-root wb-stack">
     <template v-if="lab">
-      <!-- 顶部：返回 / 名称 / 状态 / 操作 -->
+      <!-- 顶部操作栏（同「新增测试题」页）：返回在左，流程操作和编辑 / 删除靠右 -->
+      <div class="lab-topbar">
+        <el-button @click="router.push('/labs/manage')">← 返回</el-button>
+        <div style="flex: 1" />
+        <!-- 状态感知：这里永远只显示「当前状态下的下一步」，就地完成，不用跳页 -->
+        <LabFlowBar ref="flowBar" :lab="lab" @changed="reload(true)" @ai="router.push(`/labs/manage/${id}/ai`)" />
+        <template v-if="auth.isSuperAdmin">
+          <el-button @click="formOpen = true"><template #icon><SvgIcon name="edit" :size="13" /></template>编辑</el-button>
+          <el-button @click="router.push(`/labs/manage/${id}/ai`)"><template #icon><SvgIcon name="sparkle" :size="13" /></template>AI 创建</el-button>
+          <el-button v-if="lab.status !== 'published'" type="danger" plain :loading="busy" @click="remove">删除</el-button>
+        </template>
+      </div>
+
+      <!-- 实验信息 + 版本：版本收进右上角的下拉面板，平时只占一个小标签的位置 -->
       <div class="surface wb-pad hd" :style="{ '--c': SUBJECT_META[lab.subject].color }">
         <span class="wb-stripe" />
-        <button type="button" class="hd__back" @click="router.push('/labs/manage')">‹ 返回实验管理</button>
         <div class="hd__main">
           <h1 class="hd__h1">{{ lab.name }}<small class="wb-mono">{{ lab.code }}</small></h1>
           <div class="hd__tags">
@@ -15,18 +27,18 @@
           </div>
           <p v-if="lab.summary" class="hd__sum">{{ lab.summary }}</p>
         </div>
-        <div v-if="auth.isSuperAdmin" class="hd__act">
-          <el-button @click="formOpen = true"><template #icon><SvgIcon name="edit" :size="13" /></template>编辑</el-button>
-          <el-button @click="router.push(`/labs/manage/${id}/ai`)"><template #icon><SvgIcon name="sparkle" :size="13" /></template>AI 创建</el-button>
-          <el-button v-if="lab.status === 'approved' || lab.status === 'offline'" type="primary" :loading="busy" @click="enable()">{{ lab.status === 'offline' ? '重新启用' : '启用' }}</el-button>
-          <el-button v-if="lab.status === 'published'" :loading="busy" @click="disable">停用</el-button>
-          <el-button v-if="lab.status !== 'published'" type="danger" plain :loading="busy" @click="remove">删除</el-button>
-        </div>
-      </div>
-
-      <!-- 版本：每次改规格生成新版本；学生只看「已启用」的那个版本 -->
-      <section class="surface wb-pad vs">
-        <h4 class="vs__h"><SvgIcon name="wb_steps" :size="14" />版本<span class="vs__tip">学生看到：{{ lab.published_version_no ? `v${lab.published_version_no}` : '暂无（未启用）' }}</span></h4>
+        <el-popover v-if="lab.versions.length" placement="bottom-end" :width="580" trigger="click" popper-class="vs-pop" :show-arrow="false">
+          <template #reference>
+            <button type="button" class="vchip" title="查看和切换版本">
+              <span class="vchip__top"><SvgIcon name="wb_steps" :size="13" />预览版本 <b class="wb-mono">v{{ selRow?.version_no ?? '-' }}</b><i class="vchip__caret">▾</i></span>
+              <span class="vchip__tags">
+                <WbTag v-if="selRow" :color="CHECK_COLOR[selRow.check_status]">{{ CHECK_TEXT[selRow.check_status] }}</WbTag>
+                <WbTag v-if="selRow" :color="REVIEW_COLOR[selRow.review_status]" dot>{{ REVIEW_TEXT[selRow.review_status] }}</WbTag>
+              </span>
+              <span class="vchip__vis" :class="{ on: !!lab.published_version_no && lab.status === 'published' }">学生看到：{{ lab.published_version_no && lab.status === 'published' ? `v${lab.published_version_no}` : '暂无（未启用）' }}</span>
+            </button>
+          </template>
+          <div class="vs__title">版本记录<small>共 {{ lab.versions.length }} 个，点版本号切换预览</small></div>
         <div class="vs__rows">
           <div v-for="v in lab.versions" :key="v.id" class="vs__row" :class="{ 'is-sel': v.id === selId }">
             <button type="button" class="vs__no wb-mono" :title="'预览这个版本'" @click="select(v.id)">v{{ v.version_no }}</button>
@@ -50,11 +62,14 @@
             </div>
           </div>
         </div>
-        <div v-if="selVersion && selVersion.check_report && !selVersion.check_report.ok" class="vs__issues">
-          <b>v{{ selVersion.version_no }} 自检问题：</b>
-          <span v-for="(i, k) in selVersion.check_report.issues.slice(0, 4)" :key="k"><code>{{ i.path || '整体' }}</code>{{ i.message }}</span>
-        </div>
-      </section>
+        </el-popover>
+      </div>
+
+      <div v-if="selRow && selRow.id !== lab.published_version_id" class="vs__notice"><SvgIcon name="wb_steps" :size="13" />正在预览 <b class="wb-mono">v{{ selRow.version_no }}</b>，学生{{ lab.status === 'published' && lab.published_version_no ? `看到的是 v${lab.published_version_no}` : '现在还看不到这个实验' }}。</div>
+      <div v-if="selVersion && selVersion.check_report && !selVersion.check_report.ok" class="vs__issues">
+        <b>v{{ selVersion.version_no }} 自检问题：</b>
+        <span v-for="(i, k) in selVersion.check_report.issues.slice(0, 4)" :key="k"><code>{{ i.path || '整体' }}</code>{{ i.message }}</span>
+      </div>
 
       <!-- 预览：与学生端同一个播放器 -->
       <div v-loading="loadingSpec" class="prev">
@@ -74,13 +89,14 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import LabPlayer from '@/components/labs/LabPlayer.vue'
 import LabFormDrawer from '@/components/labs/LabFormDrawer.vue'
 import LabReviewDrawer from '@/components/labs/LabReviewDrawer.vue'
+import LabFlowBar from '@/components/labs/LabFlowBar.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import { labManageApi, type LabDetail, type LabVersionFull, type LabVersionRow } from '@/api/labManage'
 import { useAuthStore } from '@/stores/auth'
@@ -101,6 +117,8 @@ const loadingSpec = ref(false)
 const formOpen = ref(false)
 const reviewOpen = ref(false)
 const reviewing = ref<LabVersionRow | null>(null)
+const selRow = computed(() => lab.value?.versions.find((v) => v.id === selId.value) ?? null)
+const flowBar = ref<InstanceType<typeof LabFlowBar>>()
 
 async function reload(keepSelection = false) {
   try {
@@ -131,10 +149,6 @@ async function act(fn: () => Promise<unknown>, ok: string) {
 }
 const submit = (v: LabVersionRow) => act(() => labManageApi.submit(id, v.id), '已提交审核')
 const enable = (vid?: number) => act(() => labManageApi.publish(id, vid), '已启用，学生端可见')
-async function disable() {
-  try { await ElMessageBox.confirm('停用后学生端立即看不到这个实验，数据不会删除，可以随时重新启用。', '停用实验', { type: 'warning', confirmButtonText: '停用' }) } catch { return }
-  await act(() => labManageApi.offline(id), '已停用')
-}
 async function remove() {
   try { await ElMessageBox.confirm(`确定删除「${lab.value?.name}」吗？删除后无法恢复。`, '删除实验', { type: 'warning', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' }) } catch { return }
   busy.value = true
@@ -144,19 +158,25 @@ async function remove() {
 
 <style scoped>
 .hd { position: relative; display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; padding-left: 18px; overflow: hidden; }
-.hd__back { flex-shrink: 0; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; line-height: 24px; color: var(--text-2); cursor: pointer; }
-.hd__back:hover { color: var(--indigo); }
 .hd__main { flex: 1 1 320px; min-width: 0; }
 .hd__h1 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-1); }
 .hd__h1 small { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
 .hd__tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .hd__sum { margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
-.hd__act { display: flex; gap: 8px; flex-shrink: 0; }
-.hd__act .el-button + .el-button { margin-left: 0; }
 
-.vs__h { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--text-1); }
-.vs__h :deep(.svg-icon) { color: var(--indigo); }
-.vs__tip { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.vchip { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 210px; padding: 8px 12px; border: 1px solid var(--border-hover, var(--border)); border-radius: 6px; background: color-mix(in srgb, var(--indigo) 4%, transparent); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.vchip:hover { border-color: color-mix(in srgb, var(--indigo) 50%, transparent); background: color-mix(in srgb, var(--indigo) 8%, transparent); }
+.vchip__top { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 12.5px; color: var(--text-2); }
+.vchip__top :deep(.svg-icon) { color: var(--indigo); }
+.vchip__top b { font-size: 14px; color: var(--text-1); }
+.vchip__caret { margin-left: auto; font-style: normal; font-size: 11px; color: var(--text-3); }
+.vchip__tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.vchip__vis { font-size: 12px; color: var(--text-3); }
+.vchip__vis.on { color: var(--green); }
+.vs__title { display: flex; align-items: baseline; gap: 10px; padding: 2px 6px 10px; font-size: 13px; font-weight: 700; color: var(--text-1); }
+.vs__title small { font-size: 12px; font-weight: 400; color: var(--text-3); }
+.vs__notice { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-left: 3px solid var(--amber); border-radius: 4px; font-size: 12.5px; color: var(--text-1); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.vs__notice :deep(.svg-icon) { color: var(--amber); }
 .vs__rows { display: flex; flex-direction: column; }
 .vs__row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 6px; border-top: 1px solid var(--border); border-radius: 4px; }
 .vs__row:first-child { border-top: 0; }
@@ -178,4 +198,5 @@ async function remove() {
 .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 20px; color: var(--text-3); }
 .empty > :deep(.svg-icon) { color: var(--indigo); }
 .empty p { margin: 0 0 6px; font-size: 13px; }
+:global(.vs-pop) { padding: 12px !important; background: var(--bg-surface, var(--bg-card)) !important; }
 </style>

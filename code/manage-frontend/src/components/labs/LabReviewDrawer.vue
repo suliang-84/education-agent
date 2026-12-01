@@ -22,7 +22,8 @@
       <div class="rv__foot">
         <el-button @click="emit('update:modelValue', false)">取消</el-button>
         <el-button type="danger" plain :loading="busy === 'reject'" :disabled="!!busy" @click="submit('reject')">驳回</el-button>
-        <el-button type="primary" :loading="busy === 'approve'" :disabled="!!busy || !allChecked" :title="allChecked ? '' : '审核清单需要全部勾选'" @click="submit('approve')">通过</el-button>
+        <el-button :loading="busy === 'approve'" :disabled="!!busy || !allChecked" :title="allChecked ? '' : '审核清单需要全部勾选'" @click="submit('approve')">仅通过</el-button>
+        <el-button type="primary" :loading="busy === 'publish'" :disabled="!!busy || !allChecked" :title="allChecked ? '通过后直接启用，学生端立即可见' : '审核清单需要全部勾选'" @click="submit('publish')">通过并启用</el-button>
       </div>
     </template>
   </AppDrawer>
@@ -42,23 +43,25 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'done
 
 const ticks = ref<boolean[]>(REVIEW_CHECKLIST.map(() => false))
 const note = ref('')
-const busy = ref<'approve' | 'reject' | null>(null)
+const busy = ref<'approve' | 'reject' | 'publish' | null>(null)
 const allChecked = computed(() => ticks.value.every(Boolean))
 const rejecting = ref(false)
 
 watch(() => props.modelValue, (open) => { if (open) { ticks.value = REVIEW_CHECKLIST.map(() => false); note.value = ''; rejecting.value = false } })
 const all = () => { const v = !allChecked.value; ticks.value = REVIEW_CHECKLIST.map(() => v) }
 
-async function submit(decision: 'approve' | 'reject') {
+async function submit(mode: 'approve' | 'reject' | 'publish') {
+  const decision = mode === 'reject' ? 'reject' : 'approve'
   if (decision === 'reject') {
     rejecting.value = true
     if (!note.value.trim()) return void ElMessage.warning('驳回需要填写原因')
   }
   if (!props.version) return
-  busy.value = decision
+  busy.value = mode
   try {
     await labManageApi.review(props.labId, props.version.id, { decision, note: note.value.trim() || undefined, checked: ticks.value.filter(Boolean).length })
-    ElMessage.success(decision === 'approve' ? '审核通过，可以启用了' : '已驳回')
+    if (mode === 'publish') await labManageApi.publish(props.labId, props.version.id)
+    ElMessage.success(mode === 'publish' ? '审核通过并已启用，学生端可见' : decision === 'approve' ? '审核通过，可以启用了' : '已驳回')
     emit('done'); emit('update:modelValue', false)
   } catch { /* 请求拦截器已提示 */ } finally { busy.value = null }
 }

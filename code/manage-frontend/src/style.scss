@@ -2680,6 +2680,9 @@ html[data-theme="dark"] .btn-back.el-button.el-button {
 // ═══════════════════════════════════════════════════════════════
 
 .form-topbar .el-button + .el-button { margin-left: 0; }
+// 实验管理（详情 / AI 创建）的顶部操作栏：返回在左，其余操作靠右，同 .form-topbar
+.lab-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.lab-topbar .el-button + .el-button { margin-left: 0; }
 .el-dialog__footer .el-button + .el-button { margin-left: 10px; }
 
 // ═══════════════════════════════════════════════════════════════
