@@ -21,119 +21,104 @@
       </template>
     </div>
 
-    <div v-if="question">
+    <div v-if="question" class="qpage surface">
 
-      <!-- ── 分析结果（可修改，仅 pending_review 状态）── -->
-      <div class="surface section-block detail-block">
-        <div class="section-hd">
-          <span class="section-title"><SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />{{ isEditable ? '大模型分析结果' : '题目详情' }}</span>
-          <span v-if="question.status === 'pending_review'" class="edit-hint">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"/>
-            </svg>
-            所有字段均可修改后再发布
-          </span>
+      <!-- ══ 题目档案头：这道题是什么、属于哪里、难不难——一眼看全，编辑时随下面的修改实时更新 ══ -->
+      <header class="qh">
+        <div class="qh__top">
+          <span class="qh__status" :class="`qh__status--${question.status}`"><i />{{ QuestionStatusLabels[question.status as QuestionStatus] ?? question.status }}</span>
+          <h3 class="qh__title">{{ isEditable ? '大模型分析结果' : '题目详情' }}</h3>
+          <span class="qh__id wb-mono">Q-{{ String(question.id).padStart(4, '0') }}</span>
+          <span v-if="isEditable" class="qh__hint"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>所有字段均可修改，确认无误后再发布</span>
         </div>
+        <div class="qh__meta">
+          <span class="qm qm--type"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h9.5L19 8v12.5H5zM8.5 12h7M8.5 15.5h4.5"/></svg>{{ questionTypeLabel }}</span>
+          <i class="qm__dot" />
+          <span class="qm qm--diff" :class="`is-${form.difficulty}`"><b class="qmeter"><i /><i /><i /></b>{{ difficultyLabel }}</span>
+          <i class="qm__dot" />
+          <span class="qm qm--path">
+            <template v-for="(n, i) in pathNames" :key="i"><em v-if="i">›</em>{{ n }}</template>
+            <template v-if="!pathNames.length">未归属</template>
+          </span>
+          <span v-for="k in kpNameList" :key="k" class="qm qm--kp"><b>#</b>{{ k }}</span>
+        </div>
+      </header>
 
-        <el-form :model="form" label-width="90px">
+      <el-form :model="form" label-position="top" class="qform">
+        <div class="qgrid" :class="`qgrid--${answerSize}`">
 
-          <!-- ── 题目内容 ── -->
-          <div class="sub-section-title">题目内容</div>
-          <div class="section-content">
-            <el-form-item label="题目">
-              <div v-if="!isEditable" class="plain-value-area">{{ question.stem }}</div>
-              <el-input v-else v-model="question.stem" class="stem-input" type="textarea" :rows="7" />
-            </el-form-item>
-          </div>
-
-          <!-- ── 归属体系 ── -->
-          <div class="sub-section-title">归属体系</div>
-          <div class="section-content">
-            <div class="belongs-row">
-              <el-form-item label="科目">
-                <span v-if="!isEditable" class="plain-value">{{ selectedSubjectName }}</span>
-                <el-select v-else v-model="form.subject_id" style="width:100%" @change="onSubjectChange">
-                  <el-option v-for="s in subjectOptions" :key="s.id" :label="s.name" :value="s.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="年级">
-                <span v-if="!isEditable" class="plain-value">{{ selectedGradeName }}</span>
-                <el-select v-else v-model="form.grade_id" style="width:100%" @change="onGradeChange">
-                  <el-option v-for="g in gradeOptions" :key="g.id" :label="g.name" :value="g.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="学期">
-                <span v-if="!isEditable" class="plain-value">{{ selectedSemesterName }}</span>
-                <el-select v-else v-model="form.semester_id" style="width:100%" @change="onSemesterChange">
-                  <el-option v-for="s in semesterOptions" :key="s.id" :label="s.name" :value="s.id" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="章节" style="flex:2" class="chapter-form-item">
-                <span v-if="!isEditable" class="plain-value">{{ selectedChapterName }}</span>
-                <el-select
-                  v-else
-                  v-model="form.chapter_id"
-                  style="width:100%"
-                  clearable
-                  :placeholder="chapterOptions.length === 0 ? '请先选择学期' : '请选择章节'"
-                  @change="onChapterChange"
-                >
-                  <el-option v-for="c in chapterOptions" :key="c.id" :label="c.name" :value="c.id" />
-                </el-select>
-              </el-form-item>
+          <!-- ── 题目内容 + 属性 ── -->
+          <section class="qcard qcard--stem" :class="{ 'is-wide': !isEditable }">
+            <header class="qcard__hd"><svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M15 4l5 5L9.5 19.5 4 20l.5-5.5z"/><path d="M15 4l5 5L9.5 19.5 4 20l.5-5.5zM12.5 6.5l5 5M13 20.5h7.5"/></svg><div class="qcard__t"><h4>题目内容</h4><span class="qcard__sub">题干原文</span></div></header>
+            <div class="qcard__bd">
+              <div v-if="!isEditable" class="q-stem-view">{{ question.stem }}</div>
+              <el-input v-else v-model="question.stem" class="stem-input q-stem-input" type="textarea" :autosize="{ minRows: 6, maxRows: 16 }" />
             </div>
-            <el-form-item label="知识点">
-              <span v-if="!isEditable" class="plain-value">{{ selectedKnowledgePointNames || '—' }}</span>
-              <el-select
-                v-else
-                v-model="form.knowledge_point_ids"
-                multiple
-                class="select-plain-multi"
-                :disabled="knowledgePointOptions.length === 0"
-                :placeholder="knowledgePointOptions.length === 0 ? '请先选择章节' : '请选择知识点（可多选）'"
-                style="width:100%"
-              >
-                <el-option v-for="kp in knowledgePointOptions" :key="kp.id" :label="kp.name" :value="kp.id" />
-              </el-select>
-            </el-form-item>
-          </div>
+            <footer v-if="isEditable" class="qattr">
+              <div class="qattr__g">
+                <span class="qattr__l">题目类型</span>
+                <el-radio-group v-model="form.question_type" @change="(val: string) => { saveAnswerCache(prevQuestionType); prevQuestionType = val; onQuestionTypeChange(val) }">
+                  <el-radio-button value="SINGLE_CHOICE">单选题</el-radio-button>
+                  <el-radio-button value="MULTIPLE_CHOICE">多选题</el-radio-button>
+                  <el-radio-button value="FILL_BLANK">填空题</el-radio-button>
+                  <el-radio-button value="TRUE_FALSE">判断题</el-radio-button>
+                  <el-radio-button value="APPLICATION">应用题</el-radio-button>
+                </el-radio-group>
+              </div>
+              <div class="qattr__g">
+                <span class="qattr__l">难度等级</span>
+                <el-radio-group v-model="form.difficulty">
+                  <el-radio-button value="basic">基础</el-radio-button>
+                  <el-radio-button value="advanced">进阶</el-radio-button>
+                  <el-radio-button value="challenge">挑战</el-radio-button>
+                </el-radio-group>
+              </div>
+            </footer>
+          </section>
 
-          <!-- ── 题目属性 ── -->
-          <div class="sub-section-title">题目属性</div>
-          <div class="section-content">
-            <el-row :gutter="20" class="attr-row">
-              <el-col :span="16">
-                <el-form-item label="题目类型">
-                  <span v-if="!isEditable" class="plain-value">{{ questionTypeLabel }}</span>
-                  <el-radio-group v-else v-model="form.question_type" @change="(val: string) => { saveAnswerCache(prevQuestionType); prevQuestionType = val; onQuestionTypeChange(val) }">
-                    <el-radio value="SINGLE_CHOICE">单选题</el-radio>
-                    <el-radio value="MULTIPLE_CHOICE">多选题</el-radio>
-                    <el-radio value="FILL_BLANK">填空题</el-radio>
-                    <el-radio value="TRUE_FALSE">判断题</el-radio>
-                    <el-radio value="APPLICATION">应用题</el-radio>
-                  </el-radio-group>
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="难度等级">
-                  <span v-if="!isEditable" class="plain-value">{{ difficultyLabel }}</span>
-                  <el-radio-group v-else v-model="form.difficulty">
-                    <el-radio value="basic">基础</el-radio>
-                    <el-radio value="advanced">进阶</el-radio>
-                    <el-radio value="challenge">挑战</el-radio>
-                  </el-radio-group>
-                </el-form-item>
-              </el-col>
-            </el-row>
-          </div>
+          <!-- ── 归属体系：科目 → 年级 → 学期 → 章节 → 知识点（竖向路径）── -->
+          <section v-if="isEditable" class="qcard qcard--path">
+            <header class="qcard__hd"><svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12.2L12 16.7l8.5-4.5M3.5 16.2L12 20.7l8.5-4.5"/></svg><div class="qcard__t"><h4>归属体系</h4><span class="qcard__sub">科目 → 知识点</span></div></header>
+            <ol class="qpath qpath--edit">
+              <li class="qpath__it">
+                <span class="qpath__k">科目</span>
+                <span v-if="!isEditable" class="qpath__v">{{ selectedSubjectName }}</span>
+                <el-select v-else v-model="form.subject_id" @change="onSubjectChange"><el-option v-for="s in subjectOptions" :key="s.id" :label="s.name" :value="s.id" /></el-select>
+              </li>
+              <li class="qpath__it">
+                <span class="qpath__k">年级</span>
+                <span v-if="!isEditable" class="qpath__v">{{ selectedGradeName }}</span>
+                <el-select v-else v-model="form.grade_id" @change="onGradeChange"><el-option v-for="g in gradeOptions" :key="g.id" :label="g.name" :value="g.id" /></el-select>
+              </li>
+              <li class="qpath__it">
+                <span class="qpath__k">学期</span>
+                <span v-if="!isEditable" class="qpath__v">{{ selectedSemesterName }}</span>
+                <el-select v-else v-model="form.semester_id" @change="onSemesterChange"><el-option v-for="s in semesterOptions" :key="s.id" :label="s.name" :value="s.id" /></el-select>
+              </li>
+              <li class="qpath__it">
+                <span class="qpath__k">章节</span>
+                <span v-if="!isEditable" class="qpath__v">{{ selectedChapterName }}</span>
+                <el-select v-else v-model="form.chapter_id" clearable :placeholder="chapterOptions.length === 0 ? '请先选择学期' : '请选择章节'" @change="onChapterChange"><el-option v-for="c in chapterOptions" :key="c.id" :label="c.name" :value="c.id" /></el-select>
+              </li>
+              <li class="qpath__it">
+                <span class="qpath__k">知识点</span>
+                <span v-if="!isEditable" class="qpath__v">{{ selectedKnowledgePointNames || '—' }}</span>
+                <el-select v-else v-model="form.knowledge_point_ids" multiple class="select-plain-multi" :disabled="knowledgePointOptions.length === 0" :placeholder="knowledgePointOptions.length === 0 ? '请先选择章节' : '请选择知识点（可多选）'">
+                  <el-option v-for="kp in knowledgePointOptions" :key="kp.id" :label="kp.name" :value="kp.id" />
+                </el-select>
+              </li>
+            </ol>
+          </section>
 
-          <!-- ── 题目答案（依题型自动适配）── -->
-          <div class="sub-section-title">题目答案</div>
+          <!-- ── 题目答案 ── -->
+          <section class="qcard qcard--answer">
+            <header class="qcard__hd"><svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M6.5 3.5h11A1.5 1.5 0 0119 5v14a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V5a1.5 1.5 0 011.5-1.5z"/><path d="M6.5 3.5h11A1.5 1.5 0 0119 5v14a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V5a1.5 1.5 0 011.5-1.5z"/><circle fill="currentColor" stroke="none" cx="9" cy="8.5" r="1.6"/><circle cx="9" cy="12.5" r="1.6"/><circle cx="9" cy="16.5" r="1.6"/><path d="M12.5 8.5H16M12.5 12.5H16M12.5 16.5H15"/></svg><div class="qcard__t"><h4>题目答案</h4><span class="qcard__sub">标准答案</span></div><span class="qcard__hint">{{ answerTypeHint }}</span></header>
+            <div class="qcard__bd">
 
           <!-- 单选题 -->
           <div v-if="form.question_type === 'SINGLE_CHOICE'" class="answer-block">
             <el-form-item label="正确选项">
-              <span v-if="!isEditable" class="plain-value">{{ form.answer_single || '—' }}</span>
+              <div v-if="!isEditable" class="qopts"><span v-for="o in ['A', 'B', 'C', 'D']" :key="o" class="qopt" :class="{ on: o === form.answer_single }">{{ o }}<svg v-if="o === form.answer_single" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></div>
               <el-radio-group v-else v-model="form.answer_single">
                 <el-radio value="A">A</el-radio>
                 <el-radio value="B">B</el-radio>
@@ -146,7 +131,7 @@
           <!-- 多选题 -->
           <div v-else-if="form.question_type === 'MULTIPLE_CHOICE'" class="answer-block">
             <el-form-item label="正确选项">
-              <span v-if="!isEditable" class="plain-value">{{ form.answer_multi.join('、') || '—' }}</span>
+              <div v-if="!isEditable" class="qopts"><span v-for="o in ['A', 'B', 'C', 'D']" :key="o" class="qopt" :class="{ on: form.answer_multi.includes(o) }">{{ o }}<svg v-if="form.answer_multi.includes(o)" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></div>
               <el-checkbox-group v-else v-model="form.answer_multi">
                 <el-checkbox value="A">A</el-checkbox>
                 <el-checkbox value="B">B</el-checkbox>
@@ -159,11 +144,9 @@
           <!-- 填空题 -->
           <div v-else-if="form.question_type === 'FILL_BLANK'" class="answer-block">
             <el-form-item label="标准答案">
-              <div v-if="!isEditable" class="plain-steps">
-                <span v-for="(ans, idx) in form.answer_blanks" :key="idx" class="plain-value" style="margin-bottom:10px">
-                  {{ idx + 1 }}. {{ ans || '—' }}
-                </span>
-              </div>
+              <ul v-if="!isEditable" class="qblanks">
+                <li v-for="(ans, idx) in form.answer_blanks" :key="idx"><i>空 {{ idx + 1 }}</i><span>{{ ans || '—' }}</span></li>
+              </ul>
               <div v-else class="key-steps">
                 <el-input
                   v-for="(ans, idx) in form.answer_blanks" :key="idx"
@@ -193,8 +176,10 @@
           <!-- 判断题 -->
           <div v-else-if="form.question_type === 'TRUE_FALSE'" class="answer-block">
             <el-form-item label="正确答案">
-              <span v-if="!isEditable" class="plain-value">
-                {{ form.answer_tf ? '✓ 正确（对）' : '✗ 错误（错）' }}
+              <span v-if="!isEditable" class="qtf" :class="form.answer_tf ? 'is-true' : 'is-false'">
+                <svg v-if="form.answer_tf" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                {{ form.answer_tf ? '正确（对）' : '错误（错）' }}
               </span>
               <el-radio-group v-else v-model="form.answer_tf">
                 <el-radio :value="true">✓ 正确（对）</el-radio>
@@ -206,7 +191,7 @@
           <!-- 应用题 -->
           <div v-else-if="form.question_type === 'APPLICATION'" class="answer-block">
             <el-form-item label="最终结论">
-              <span v-if="!isEditable" class="plain-value">{{ form.answer_final || '—' }}</span>
+              <div v-if="!isEditable" class="qfinal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ form.answer_final || '—' }}</span></div>
               <el-input
                 v-else
                 v-model="form.answer_final"
@@ -214,11 +199,9 @@
               />
             </el-form-item>
             <el-form-item label="关键步骤">
-              <div v-if="!isEditable" class="plain-steps">
-                <span v-for="(step, idx) in form.answer_steps" :key="idx" class="plain-value" style="margin-bottom:10px">
-                  {{ idx + 1 }}. {{ step || '—' }}
-                </span>
-              </div>
+              <ol v-if="!isEditable" class="qsteps">
+                <li v-for="(step, idx) in form.answer_steps" :key="idx"><i>{{ idx + 1 }}</i><span>{{ step || '—' }}</span></li>
+              </ol>
               <div v-else class="key-steps">
                 <el-input
                   v-for="(step, idx) in form.answer_steps" :key="idx"
@@ -244,73 +227,51 @@
               </div>
             </el-form-item>
           </div>
+</div>
+          </section>
 
-          <!-- 参考解析 -->
-          <div class="sub-section-title">参考解析</div>
-          <div class="section-content">
-            <el-form-item label="详细推导">
-              <span v-if="!isEditable" class="plain-value-area">{{ form.solution || '—' }}</span>
-              <el-input v-else v-model="form.solution" type="textarea" :rows="5" placeholder="完整解题推导过程，供 AI 辅导引导和 RAG 检索使用..." />
-            </el-form-item>
-          </div>
+          <!-- ── 参考解析 ── -->
+          <section class="qcard qcard--solution">
+            <header class="qcard__hd"><svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 5.5a5 5 0 00-3 9c.5.4.8 1 .8 1.6v.4h4.4v-.4c0-.6.3-1.2.8-1.6a5 5 0 00-3-9z"/><path d="M12 5.5a5 5 0 00-3 9c.5.4.8 1 .8 1.6v.4h4.4v-.4c0-.6.3-1.2.8-1.6a5 5 0 00-3-9zM10 20h4M12 1.8v1M4.6 5l.8.7M19.4 5l-.8.7M2.5 11h1M20.5 11h1"/></svg><div class="qcard__t"><h4>参考解析</h4><span class="qcard__sub">推导过程 · 供 AI 辅导引用</span></div></header>
+            <div class="qcard__bd">
+              <div v-if="!isEditable" class="q-solution-view">{{ form.solution || '—' }}</div>
+              <el-input v-else v-model="form.solution" type="textarea" :autosize="{ minRows: 5, maxRows: 14 }" placeholder="完整解题推导过程，供 AI 辅导引导和 RAG 检索使用..." />
+            </div>
+          </section>
 
-          <!-- 典型错误 -->
-          <div class="sub-section-title">典型错误</div>
-          <div class="section-content">
-            <el-form-item label="典型错误">
-              <span v-if="!isEditable" class="plain-value">{{ form.typical_error || '—' }}</span>
+          <!-- ── 五力训练：雷达图 + 每个维度的权重和训练思路 ── -->
+          <section class="qcard qcard--power">
+            <header class="qcard__hd"><svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8.6 6.3-3.3 10.2H6.7L3.4 9.3z"/><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 8l4.2 3-1.6 5H9.4l-1.6-5z"/><path d="M12 8l4.2 3-1.6 5H9.4l-1.6-5zM12 3v5M20.6 9.3L16.2 11M17.3 19.5l-2.7-3.5M6.7 19.5L9.4 16M3.4 9.3L7.8 11"/></svg><div class="qcard__t"><h4>五力训练</h4><span class="qcard__sub">权重与训练思路</span></div>
+              <span class="qcard__hint">权重合计 {{ weightTotal }} / 10</span>
+              <span class="qsum" :class="weightTotal === 10 ? 'is-ok' : 'is-bad'">{{ weightTotal === 10 ? '已配平' : weightTotal > 10 ? `超出 ${weightTotal - 10}` : `还差 ${10 - weightTotal}` }}</span>
+            </header>
+            <div class="qpower">
+              <div ref="radarRef" class="qpower__radar" />
+              <ul class="qpower__list">
+                <li v-for="p in powers" :key="p" class="qpower__row">
+                  <span class="qpower__name"><i :style="{ background: `var(--power-${p.toLowerCase()})` }" />{{ FivePowerLabels[p as FivePower] }}</span>
+                  <span class="qpower__bar" :style="{ '--pc': `var(--power-${p.toLowerCase()})` }"><i v-for="n in 10" :key="n" :class="{ on: n <= (form.five_power_weights[p as FivePower] || 0) }" /></span>
+                  <span v-if="!isEditable" class="qpower__num wb-mono">{{ form.five_power_weights[p as FivePower] }}</span>
+                  <el-input-number v-else v-model="form.five_power_weights[p as FivePower]" :min="0" :max="10" :step="1" :precision="0" controls-position="right" size="small" class="qpower__in" />
+                  <p v-if="!isEditable" class="qpower__why">{{ form.five_power_thoughts[p as FivePower] || '—' }}</p>
+                  <el-input v-else v-model="form.five_power_thoughts[p as FivePower]" class="qpower__why-in" placeholder="该维度的训练切入点..." size="small" />
+                </li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- ── 典型错误：提醒色的提示条 ── -->
+          <section class="qerr">
+            <svg class="qic qic--warn" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 3.8l9 15.6H3z"/><path d="M12 3.8l9 15.6H3zM12 10v4.4M12 16.9v.3"/></svg>
+            <div class="qerr__main">
+              <h4>典型错误<small>学生最常见的失分点</small></h4>
+              <p v-if="!isEditable" class="qerr__txt">{{ form.typical_error || '—' }}</p>
               <el-input v-else v-model="form.typical_error" placeholder="学生最常犯的错误..." />
-            </el-form-item>
-          </div>
+            </div>
+          </section>
 
-          <!-- 五力权重 -->
-          <div class="sub-section-title">五力训练权重</div>
-          <div class="section-content weights-content">
-            <div v-if="!isEditable" ref="radarRef" class="weights-radar" />
-            <el-form-item v-else label=" ">
-              <div class="power-weights-grid">
-                <div v-for="p in powers" :key="p" class="power-weight-item">
-                  <div class="power-weight-item__label">
-                    <span class="power-dot" :class="`power-dot--${p}`" />
-                    {{ FivePowerLabels[p as FivePower] }}
-                  </div>
-                  <el-input-number
-                    v-model="form.five_power_weights[p as FivePower]"
-                    :min="0" :max="10" :step="1"
-                    :precision="0"
-                    controls-position="right"
-                    size="small"
-                    class="power-weight-val"
-                  />
-                </div>
-              </div>
-            </el-form-item>
-          </div>
-
-          <!-- 五力训练思路 -->
-          <div class="sub-section-title">五力训练思路</div>
-          <div class="section-content thoughts-grid">
-            <el-form-item
-              v-for="p in powers" :key="p"
-              :label="FivePowerLabels[p as FivePower]"
-            >
-              <span v-if="!isEditable" class="plain-value">
-                {{ form.five_power_thoughts[p as FivePower] || '—' }}
-              </span>
-              <el-input
-                v-else
-                v-model="form.five_power_thoughts[p as FivePower]"
-                placeholder="该维度的训练切入点..."
-                size="small"
-              />
-            </el-form-item>
-          </div>
-
-          <!-- 迁移方向（已隐藏）-->
-
-        </el-form>
-      </div>
-
+        </div>
+      </el-form>
     </div>
 
     <!-- ── 驳回弹窗 ── -->
@@ -473,10 +434,19 @@ const selectedKnowledgePointNames = computed(() =>
     .join('、')
 )
 
+/** 答案区的体量：选择 / 判断题答案只有一两个字母，用窄卡片；填空中等；应用题有结论和步骤，用宽卡片。解析占剩下的宽度 */
+const answerSize = computed(() => (['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE'].includes(form.question_type) ? 'sm' : form.question_type === 'FILL_BLANK' ? 'md' : 'lg'))
+
+const kpNameList = computed(() =>
+  form.knowledge_point_ids.map(id => knowledgePointOptions.value.find(kp => kp.id === id)?.name ?? '').filter(Boolean)
+)
 const selectedSubjectName  = computed(() => subjectOptions.value.find(s => s.id === form.subject_id)?.name  ?? '—')
 const selectedGradeName    = computed(() => gradeOptions.value.find(g => g.id === form.grade_id)?.name      ?? '—')
 const selectedSemesterName = computed(() => semesterOptions.value.find(s => s.id === form.semester_id)?.name ?? '—')
 const selectedChapterName  = computed(() => chapterOptions.value.find(c => c.id === form.chapter_id)?.name  ?? '—')
+
+// 归属路径（用于顶部档案头）：已选到哪一级就显示到哪一级
+const pathNames = computed(() => [selectedSubjectName.value, selectedGradeName.value, selectedSemesterName.value, selectedChapterName.value].filter(n => n && n !== '—'))
 
 const questionTypeLabel = computed(() => ({
   SINGLE_CHOICE: '单选题', MULTIPLE_CHOICE: '多选题',
@@ -593,7 +563,7 @@ function renderRadar() {
     backgroundColor: 'transparent',
     radar: {
       indicator: powers.map((p, i) => ({ name: `${FivePowerLabels[p as FivePower]}  ${values[i]}`, max: 10, key: p })),
-      radius: 80,
+      radius: 88,
       splitNumber: 5,
       axisName: {
         color: primary,
@@ -1226,6 +1196,166 @@ async function handleReject() {
     }
   }
 }
+
+// ═══════════════════════════════════════════════════════════════
+// 题目详情 / 审核结果页
+//   设计原则：少框、多留白。
+//   · 整页只有一个容器；模块之间不再各套一个盒子，而是用留白和一条细分割线隔开（像一份排得好的文档）
+//   · 模块标题的图标不加边框 / 底座，按内容画成线性双色图标（纸笔、层级树、答题卡、灯泡、五边形雷达、警示三角）
+//   · 属性（题型、难度、归属、知识点）在页头排成一行文字，不做成一个个方块标签
+//   · 编辑时的输入框改成淡底无边框，聚焦才出现主题色描边
+// ═══════════════════════════════════════════════════════════════
+.qpage { flex-shrink: 0; padding: 0 !important; border-radius: 4px !important; box-shadow: none !important; border: 1px solid rgba(96, 141, 248, 0.15) !important; overflow: hidden; }   // flex-shrink: 0：页面根盒子是纵向 flex 且自己负责滚动，不加这个，带 overflow 的面板会被压成容器高度、内容被裁掉、没法往下滚
+
+// ── 页头 ──
+.qh { position: relative; padding: 18px 28px 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--indigo) 6%, transparent), transparent); }
+.qh__top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.qh__title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-1); }
+.qh__id { font-size: 12px; letter-spacing: 0.05em; color: var(--text-3); }
+.qh__hint { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12.5px; color: var(--text-3); }
+.qh__hint svg { color: var(--indigo); }
+.qh__status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.qh__status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.qh__status--pending_review { color: var(--amber); }
+.qh__status--pending_review i { animation: qpulse 1.8s ease-in-out infinite; }
+.qh__status--published { color: var(--green); }
+.qh__status--analyzing { color: var(--indigo); }
+@keyframes qpulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); } 60% { box-shadow: 0 0 0 5px transparent; } }
+.qh__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 14px; }
+.qm { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.qm--type { font-weight: 600; color: var(--indigo); }
+.qm--path em { margin: 0 7px; font-style: normal; color: var(--text-3); }
+.qm--kp { color: var(--teal); }
+.qm--kp b { margin-right: 1px; font-weight: 400; opacity: 0.6; }
+.qm--diff { font-weight: 600; }
+.qm--diff.is-basic { color: var(--green); }
+.qm--diff.is-advanced { color: var(--amber); }
+.qm--diff.is-challenge { color: var(--red); }
+.qm__dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-3); opacity: 0.6; }
+.qmeter { display: inline-flex; align-items: flex-end; gap: 2px; }
+.qmeter i { width: 3px; border-radius: 1px; background: currentColor; opacity: 0.25; }
+.qmeter i:nth-child(1) { height: 7px; } .qmeter i:nth-child(2) { height: 11px; } .qmeter i:nth-child(3) { height: 15px; }
+.qm--diff.is-basic .qmeter i:nth-child(1), .qm--diff.is-advanced .qmeter i:nth-child(-n+2), .qm--diff.is-challenge .qmeter i { opacity: 1; }
+
+// ── 网格：模块之间只用细线分隔 ──
+.qform { border-top: 1px solid var(--border); }
+.qgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.qcard--stem { grid-column: span 8; --qc: var(--indigo); }
+.qcard--path { grid-column: span 4; --qc: var(--teal); border-left: 1px solid var(--border); }
+.qcard--answer { grid-column: span 7; --qc: var(--green); }
+.qcard--solution { grid-column: span 5; --qc: var(--amber); border-left: 1px solid var(--border); }
+.qcard--power { grid-column: span 12; --qc: var(--purple); }
+.qerr { grid-column: span 12; }
+.qcard--stem.is-wide { grid-column: span 12; }
+.qcard--answer, .qcard--solution, .qcard--power { border-top: 1px solid var(--border); }
+@media (min-width: 1181px) {
+  .qgrid--sm .qcard--answer { grid-column: span 4; }
+  .qgrid--sm .qcard--solution { grid-column: span 8; }
+  .qgrid--sm .qcard--answer .qcard__sub, .qgrid--sm .qcard--answer .qcard__hint { display: none; }   // 窄卡片里标题要一行放下，题型提示在页头已经有了
+  .qgrid--md .qcard--answer { grid-column: span 5; }
+  .qgrid--md .qcard--solution { grid-column: span 7; }
+}
+@media (max-width: 1180px) { .qcard--stem, .qcard--path, .qcard--answer, .qcard--solution { grid-column: span 12; border-left: 0; } .qcard--path { border-top: 1px solid var(--border); } }
+
+// ── 模块：没有盒子，只有标题 + 内容 ──
+.qcard { display: flex; flex-direction: column; min-width: 0; padding: 20px 28px 22px; }
+.qcard__hd { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.qic { flex-shrink: 0; color: var(--qc); }
+.qcard__t { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.qcard__t h4 { white-space: nowrap; margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--text-1); }
+.qcard__sub { font-size: 11.5px; color: var(--text-3); }
+.qcard__hint { margin-left: auto; font-size: 11.5px; color: var(--text-3); }
+.qcard__bd { flex: 1; display: flex; flex-direction: column; }
+.qcard__bd > .el-textarea { flex: 1; }
+
+// 题目内容
+.q-stem-view { padding-left: 16px; border-left: 3px solid color-mix(in srgb, var(--qc) 60%, transparent); font-size: 16px; line-height: 2; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+.q-stem-input :deep(.el-textarea__inner) { font-size: 15.5px; line-height: 1.85; padding: 14px 16px; }
+.qattr { display: flex; flex-wrap: wrap; gap: 14px 30px; margin-top: 18px; }
+.qattr__g { display: flex; align-items: center; gap: 12px; }
+.qattr__l { font-size: 13px; color: var(--text-3); white-space: nowrap; }
+
+// 归属路径
+.qpath { margin: 0; padding: 0; list-style: none; }
+.qpath__it { position: relative; display: flex; flex-direction: column; gap: 5px; padding: 0 0 16px 22px; min-width: 0; }
+.qpath__it:last-child { padding-bottom: 0; }
+.qpath__it::before { content: ''; position: absolute; left: 0; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--qc); }
+.qpath__it::after { content: ''; position: absolute; left: 4px; top: 18px; bottom: -4px; width: 1px; background: color-mix(in srgb, var(--qc) 35%, transparent); }
+.qpath__it:last-child::after { display: none; }
+.qpath__k { font-size: 12.5px; color: var(--text-3); line-height: 16px; }
+.qpath__v { font-size: 15px; font-weight: 500; line-height: 1.6; color: var(--text-1); word-break: break-word; }
+.qpath :deep(.el-select) { width: 100%; }
+.qpath--edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+.qpath--edit .qpath__it { padding: 0; gap: 6px; }
+.qpath--edit .qpath__it::before, .qpath--edit .qpath__it::after { display: none; }
+.qpath--edit .qpath__it:nth-child(4), .qpath--edit .qpath__it:nth-child(5) { grid-column: 1 / -1; }
+
+// 题目答案
+.qcard--answer .answer-block { background: transparent !important; padding: 0 !important; border: 0 !important; margin: 0 !important; }
+.qopts { display: flex; gap: 8px; flex-wrap: wrap; }
+.qopt { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12.5px; font-weight: 600; color: var(--text-3); background: color-mix(in srgb, var(--text-3) 10%, transparent); }
+.qopt.on { color: #fff; background: var(--green); }
+.qblanks { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.qblanks li { display: flex; align-items: baseline; gap: 12px; }
+.qblanks i { font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--green); }
+.qblanks span { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.qtf { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.qtf.is-true { color: var(--green); }
+.qtf.is-false { color: var(--red); }
+.qfinal { display: flex; align-items: flex-start; gap: 8px; font-size: 15px; font-weight: 700; line-height: 1.7; color: var(--text-1); }
+.qfinal svg { flex-shrink: 0; margin-top: 5px; color: var(--green); }
+.qsteps { margin: 0; padding: 0; list-style: none; }
+.qsteps li { position: relative; display: flex; gap: 12px; padding-bottom: 14px; }
+.qsteps li:last-child { padding-bottom: 0; }
+.qsteps li:not(:last-child)::before { content: ''; position: absolute; left: 11.5px; top: 27px; bottom: 2px; width: 1px; background: color-mix(in srgb, var(--green) 35%, transparent); }
+.qsteps i { position: relative; z-index: 1; flex-shrink: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-style: normal; font-size: 12px; font-weight: 700; color: #fff; background: var(--green); }
+.qsteps span { padding-top: 1px; font-size: 15px; line-height: 1.8; color: var(--text-1); }
+
+// 参考解析
+.q-solution-view { padding-left: 16px; border-left: 3px solid color-mix(in srgb, var(--qc) 60%, transparent); font-size: 15px; line-height: 2; color: var(--text-1); white-space: pre-wrap; }
+
+// 五力训练
+.qsum { margin-left: 10px; font-size: 12.5px; font-weight: 600; }
+.qsum.is-ok { color: var(--green); }
+.qsum.is-bad { color: var(--red); }
+.qpower { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 4px 40px; align-items: center; }
+.qpower__radar { width: 100%; height: 300px; }
+.qpower__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 20px; }
+.qpower__row { display: grid; grid-template-columns: 82px minmax(60px, 1fr) 78px; align-items: center; gap: 6px 16px; }
+.qpower__name { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text-1); }
+.qpower__name i { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.qpower__bar { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; height: 8px; }
+.qpower__bar i { border-radius: 2px; background: color-mix(in srgb, var(--text-3) 20%, transparent); transition: background 0.2s ease; }
+.qpower__bar i.on { background: var(--pc); }
+.qpower__num { font-size: 16px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-1); }
+.qpower__in { width: 78px !important; }
+.qpower__why, .qpower__why-in { grid-column: 1 / -1; margin: 0; }
+.qpower__why { font-size: 13.5px; line-height: 1.7; color: var(--text-2); }
+@media (max-width: 1100px) { .qpower { grid-template-columns: 1fr; } }
+
+// 典型错误：一行带图标的提醒，不再是一个盒子
+.qerr { display: flex; gap: 10px; padding: 18px 28px 20px; border-top: 1px solid var(--border); }
+.qic--warn { margin-top: 2px; color: var(--amber); }
+.qerr__main { flex: 1; min-width: 0; }
+.qerr__main h4 { margin: 0 0 4px; font-size: 13.5px; font-weight: 700; color: var(--text-1); }
+.qerr__main h4 small { margin-left: 8px; font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+.qerr__txt { margin: 0; font-size: 15px; line-height: 1.85; color: var(--text-1); }
+
+// 表单：标签在上；输入框改成淡底、无边框，悬停 / 聚焦才出现描边
+.qform :deep(.el-form-item) { margin-bottom: 14px; }
+.qform :deep(.el-form-item:last-child) { margin-bottom: 0; }
+.qform :deep(.el-form-item__label) { height: auto !important; margin-bottom: 6px !important; padding: 0 !important; font-size: 12px; font-weight: 500; line-height: 18px !important; color: var(--text-3); }
+.qform :deep(.el-input__wrapper), .qform :deep(.el-select__wrapper), .qform :deep(.el-textarea__inner) { background: color-mix(in srgb, var(--text-3) 9%, transparent) !important; border: 1px solid transparent !important; }
+.qform :deep(.el-input__wrapper:hover), .qform :deep(.el-select__wrapper:hover), .qform :deep(.el-textarea__inner:hover) { border-color: color-mix(in srgb, var(--indigo) 35%, transparent) !important; }
+.qform :deep(.el-input__wrapper.is-focus), .qform :deep(.el-select__wrapper.is-focused), .qform :deep(.el-textarea__inner:focus) { border-color: var(--indigo) !important; background: color-mix(in srgb, var(--indigo) 6%, transparent) !important; }
+// 分段按钮 / 单选：圆角胶囊，无描边
+.qform :deep(.el-radio-group) { display: flex; flex-wrap: wrap; gap: 8px; }
+.qform :deep(.el-radio-button__inner) { padding: 7px 16px; border: 0 !important; border-radius: 16px !important; font-size: 13px; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 10%, transparent); box-shadow: none !important; }
+.qform :deep(.el-radio-button) { --el-radio-button-checked-bg-color: var(--indigo); }
+.qform :deep(.el-radio-button.is-active .el-radio-button__inner) { color: #fff; background: var(--indigo); }
+.qform :deep(.qcard--answer .el-radio), .qform :deep(.qcard--answer .el-checkbox) { margin-right: 0; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: color-mix(in srgb, var(--text-3) 10%, transparent); }
+.qform :deep(.qcard--answer .el-radio.is-checked), .qform :deep(.qcard--answer .el-checkbox.is-checked) { background: color-mix(in srgb, var(--green) 16%, transparent); }
+.qform :deep(.qcard--answer .el-checkbox-group) { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>
 
 <style>
