@@ -50,14 +50,14 @@
 
 ---
 
-## Task 1: 类型、接口、常量、纯逻辑（含 vitest）
+## Task 1: 类型、接口、常量、纯逻辑（含 vitest）✅（16 个新用例；全量 96 通过；vue-tsc 无错误）
 
 **Files:** Create `src/types/examGrading.ts`、`src/api/examGrading.ts`、`src/views/exam-grading/constants.ts`、`src/views/exam-grading/examLogic.ts`、`src/views/exam-grading/examLogic.test.ts`、`src/utils/compressImage.ts`、`src/utils/compressImage.test.ts`
 
-- [ ] **类型**：`PaperStatus = 'recognizing'|'to_check'|'grading'|'graded'|'failed'`；`QuestionResult = 'correct'|'wrong'|'partial'|'blank'|'unjudged'`；`FailReason = 'image_unclear'|'no_question'|'timeout'|'ai_error'|'other'`；`PaperListItem`、`PaperListResp`（`list / total / total_pages / page / limit`）、`PaperSummary`、`ExamQuestion`（含 `result / ai_result / result_source / reference_answer / analysis / wrong_reason / knowledge_points / unmapped_knowledge_points / rejudge_left / can_add_to_wrong_book / in_wrong_book`）、`PaperDetail`（含 `progress / pages / questions / summary`）、`OverrideResp = { question, summary, warning }`、`ToBookManyResp = { added, skipped, failed: {question_id, reason}[] }`；字段名和 null 规则与 06 §6.6.2 / §6.6.3 完全一致（判分前 `result` 等为 `null`）
-- [ ] **接口封装**（`examGradingApi`）：`list(params)`、`detail(id)`、`create(form: FormData)`（`timeout: 90000`）、`rename(id, title)`、`remove(id)`、`batchRemove(ids)`、`retry(id)`、`regrade(id, keepOverrides)`、`confirm(id)`、`addPages(id, form)`（`timeout: 90000`）、`updateQuestion(id, qid, body)`、`addQuestion(id, body)`、`deleteQuestion(id, qid)`、`override(id, qid, result)`、`rejudge(id, qid, note)`（`timeout: 60000`，后端同步调用模型）、`toWrongBook(id, qid)`、`toWrongBookMany(id, questionIds?)`；路径前缀 `/exam-grading`；`http` 从 `@/api/wrongBook` 导入
-- [ ] **常量**：`PAPER_STATUS = { recognizing: {text:'识别中', color:'var(--indigo)'}, to_check: {text:'待校对', color:'var(--amber)'}, grading: {text:'判分中', color:'var(--indigo)'}, graded: {text:'已批改', color:'var(--green)'}, failed: {text:'失败', color:'var(--red)'} }`；`RESULT_META = { correct: {text:'正确', icon:'check_circle', color:'var(--green)'}, wrong: {text:'错误', icon:'close_circle', color:'var(--red)'}, partial: {text:'部分对', icon:'exam_partial', color:'var(--amber)'}, blank: {text:'未作答', icon:'exam_blank', color:'var(--text-3)'}, unjudged: {text:'无法判定', icon:'help', color:'var(--indigo)'} }`；`FAIL_TEXT`（`image_unclear`「图片不太清楚，换一张更清晰的试试」、`no_question`「没有识别到题目，请确认拍的是已作答的试卷」、`timeout`「处理超时，点重试再来一次」、`ai_error`「AI 服务暂时不可用，请稍后重试」、`other`「处理失败，请重试」）；`UPLOAD_DEFAULTS = { maxPages: 8, maxImageMb: 8, maxEdge: 2000, quality: 0.85 }`
-- [ ] **写失败测试** `examLogic.test.ts`，覆盖：
+- [x] **类型**：`PaperStatus = 'recognizing'|'to_check'|'grading'|'graded'|'failed'`；`QuestionResult = 'correct'|'wrong'|'partial'|'blank'|'unjudged'`；`FailReason = 'image_unclear'|'no_question'|'timeout'|'ai_error'|'other'`；`PaperListItem`、`PaperListResp`（`list / total / total_pages / page / limit`）、`PaperSummary`、`ExamQuestion`（含 `result / ai_result / result_source / reference_answer / analysis / wrong_reason / knowledge_points / unmapped_knowledge_points / rejudge_left / can_add_to_wrong_book / in_wrong_book`）、`PaperDetail`（含 `progress / pages / questions / summary`）、`OverrideResp = { question, summary, warning }`、`ToBookManyResp = { added, skipped, failed: {question_id, reason}[] }`；字段名和 null 规则与 06 §6.6.2 / §6.6.3 完全一致（判分前 `result` 等为 `null`）
+- [x] **接口封装**（`examGradingApi`）：`list(params)`、`detail(id)`、`create(form: FormData)`（`timeout: 90000`）、`rename(id, title)`、`remove(id)`、`batchRemove(ids)`、`retry(id)`、`regrade(id, keepOverrides)`、`confirm(id)`、`addPages(id, form)`（`timeout: 90000`）、`updateQuestion(id, qid, body)`、`addQuestion(id, body)`、`deleteQuestion(id, qid)`、`override(id, qid, result)`、`rejudge(id, qid, note)`（`timeout: 60000`，后端同步调用模型）、`toWrongBook(id, qid)`、`toWrongBookMany(id, questionIds?)`；路径前缀 `/exam-grading`；`http` 从 `@/api/wrongBook` 导入
+- [x] **常量**：`PAPER_STATUS = { recognizing: {text:'识别中', color:'var(--indigo)'}, to_check: {text:'待校对', color:'var(--amber)'}, grading: {text:'判分中', color:'var(--indigo)'}, graded: {text:'已批改', color:'var(--green)'}, failed: {text:'失败', color:'var(--red)'} }`；`RESULT_META = { correct: {text:'正确', icon:'check_circle', color:'var(--green)'}, wrong: {text:'错误', icon:'close_circle', color:'var(--red)'}, partial: {text:'部分对', icon:'exam_partial', color:'var(--amber)'}, blank: {text:'未作答', icon:'exam_blank', color:'var(--text-3)'}, unjudged: {text:'无法判定', icon:'help', color:'var(--indigo)'} }`；`FAIL_TEXT`（`image_unclear`「图片不太清楚，换一张更清晰的试试」、`no_question`「没有识别到题目，请确认拍的是已作答的试卷」、`timeout`「处理超时，点重试再来一次」、`ai_error`「AI 服务暂时不可用，请稍后重试」、`other`「处理失败，请重试」）；`UPLOAD_DEFAULTS = { maxPages: 8, maxImageMb: 8, maxEdge: 2000, quality: 0.85 }`
+- [x] **写失败测试** `examLogic.test.ts`，覆盖：
   - `fitSize(4000, 3000, 2000) → {w:2000,h:1500}`；`fitSize(1000, 800, 2000)` 不放大；竖图 `fitSize(3000, 4000, 2000) → {w:1500,h:2000}`；边界 `fitSize(2000, 2000, 2000)` 不变；非法（0 / 负数）抛错
   - `isProcessing('recognizing'|'grading') === true`，其余 `false`
   - `canProofread('to_check') === true`，其余 `false`
@@ -65,11 +65,13 @@
   - `formatAccuracy(0.771) === '77%'`、`formatAccuracy(1) === '100%'`、`formatAccuracy(null) === '—'`
   - `summaryText({correct_count:18, wrong_count:4, partial_count:1, blank_count:1, unjudged_count:0})` 只列非 0 项：`'对 18 · 错 4 · 部分对 1 · 未答 1'`
   - `wrongBookCandidates(questions)`：只返回 `can_add_to_wrong_book === true` 的题
-- [ ] 运行 `npm test -- examLogic` 确认失败（函数未定义）
-- [ ] **实现 `examLogic.ts`** 使测试通过
-- [ ] **压缩工具** `compressImage(file, maxEdge = 2000, quality = 0.85) → Promise<File>`：用 `createImageBitmap` 读取（失败抛 `Error('无法读取这张图片，请换成 JPG 或 PNG')`），按 `fitSize` 缩放到 canvas，`toBlob('image/jpeg', quality)`，文件名改 `.jpg`；已是 jpg 且尺寸不超且 ≤ 1.5MB 时原样返回（避免二次压缩变糊）。把「是否需要重新编码」的判断拆成纯函数 `needsReencode(file, w, h, maxEdge)` 并写测试（jpg 小图 → false；png → true；超大图 → true；超过 1.5MB 的 jpg → true）；canvas 部分在 vitest（node 环境）里不测，靠人工清单
-- [ ] 运行 `npm test`（含已有的 labs 测试）全部通过；`npx vue-tsc --noEmit` 无新增错误
+- [x] 运行 `npm test -- examLogic` 确认失败（函数未定义）
+- [x] **实现 `examLogic.ts`** 使测试通过
+- [x] **压缩工具** `compressImage(file, maxEdge = 2000, quality = 0.85) → Promise<File>`：用 `createImageBitmap` 读取（失败抛 `Error('无法读取这张图片，请换成 JPG 或 PNG')`），按 `fitSize` 缩放到 canvas，`toBlob('image/jpeg', quality)`，文件名改 `.jpg`；已是 jpg 且尺寸不超且 ≤ 1.5MB 时原样返回（避免二次压缩变糊）。把「是否需要重新编码」的判断拆成纯函数 `needsReencode(file, w, h, maxEdge)` 并写测试（jpg 小图 → false；png → true；超大图 → true；超过 1.5MB 的 jpg → true）；canvas 部分在 vitest（node 环境）里不测，靠人工清单
+- [x] 运行 `npm test`（含已有的 labs 测试）全部通过；`npx vue-tsc --noEmit` 无新增错误
 - [ ] 提交：`git add src/types/examGrading.ts src/api/examGrading.ts src/views/exam-grading src/utils/compressImage* && git commit -m "feat(exam-ui): 试卷批改前端类型、接口、常量与纯逻辑"`
+
+**实现备注：** ①`compressImage` 的 canvas 部分只能在浏览器里跑，靠 Task 8 人工清单；②`OBJECTIVE_TYPES`、`PAPER_SORTS`、`OverrideResult` 等也一并放进了常量 / 类型，后续页面直接用；③`QuestionUpdateResp` 同时用于校对修改、改判、重判（后端 `payload` 的返回结构）。
 
 ## Task 2: 路由、菜单、图标
 

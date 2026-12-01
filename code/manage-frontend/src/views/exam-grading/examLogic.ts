@@ -1,0 +1,47 @@
+/**
+ * 试卷批改的纯逻辑（不依赖 Vue / 浏览器，可单测）：图片缩放尺寸、状态判断、轮询节奏、展示文案、入本候选。
+ */
+import type { ExamQuestion, PaperCounts, PaperStatus } from '@/types/examGrading'
+
+/** 按长边等比缩小到 maxEdge；已不超过的原样返回（不放大）；结果是 ≥ 1 的整数 */
+export function fitSize(w: number, h: number, maxEdge: number): { w: number; h: number } {
+  if (![w, h, maxEdge].every((n) => Number.isFinite(n) && n > 0)) throw new Error('图片尺寸不合法')
+  const longest = Math.max(w, h)
+  if (longest <= maxEdge) return { w, h }
+  const k = maxEdge / longest
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
+}
+
+/** 识别中 / 判分中：页面要轮询 */
+export function isProcessing(status: PaperStatus): boolean {
+  return status === 'recognizing' || status === 'grading'
+}
+
+/** 只有待校对状态能改题干和作答（判分完成后不允许再改） */
+export function canProofread(status: PaperStatus): boolean {
+  return status === 'to_check'
+}
+
+/** 轮询间隔（毫秒）：详情页 3 秒，列表页 5 秒 */
+export function pollInterval(kind: 'detail' | 'list'): number {
+  return kind === 'detail' ? 3000 : 5000
+}
+
+/** 正确率展示：取整百分比，没有（未批改 / 全部无法判定）显示 — */
+export function formatAccuracy(v: number | null | undefined): string {
+  return v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`
+}
+
+/** 「对 18 · 错 4 · 部分对 1 · 未答 1」：只列非 0 项；全是 0 或 null（未批改）显示 — */
+export function summaryText(c: Omit<PaperCounts, 'accuracy'>): string {
+  const parts: [string, number | null][] = [
+    ['对', c.correct_count], ['错', c.wrong_count], ['部分对', c.partial_count], ['未答', c.blank_count], ['无法判定', c.unjudged_count],
+  ]
+  const shown = parts.filter(([, n]) => n).map(([label, n]) => `${label} ${n}`)
+  return shown.length ? shown.join(' · ') : '—'
+}
+
+/** 「全部错题入本」的候选：后端标了可入本且未入本的题 */
+export function wrongBookCandidates(questions: ExamQuestion[]): ExamQuestion[] {
+  return questions.filter((q) => q.can_add_to_wrong_book)
+}

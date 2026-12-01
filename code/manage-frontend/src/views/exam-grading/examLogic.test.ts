@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import type { ExamQuestion } from '@/types/examGrading'
+import {
+  canProofread, fitSize, formatAccuracy, isProcessing, pollInterval, summaryText, wrongBookCandidates,
+} from './examLogic'
+
+describe('fitSize 按长边等比缩小，不放大', () => {
+  it('横图 / 竖图缩到长边 2000', () => {
+    expect(fitSize(4000, 3000, 2000)).toEqual({ w: 2000, h: 1500 })
+    expect(fitSize(3000, 4000, 2000)).toEqual({ w: 1500, h: 2000 })
+  })
+  it('不超过上限的不放大、不改动', () => {
+    expect(fitSize(1000, 800, 2000)).toEqual({ w: 1000, h: 800 })
+    expect(fitSize(2000, 2000, 2000)).toEqual({ w: 2000, h: 2000 })
+  })
+  it('缩放结果是整数且至少 1', () => {
+    expect(fitSize(5000, 3, 2000)).toEqual({ w: 2000, h: 1 })
+    const { w, h } = fitSize(4001, 3001, 2000)
+    expect(Number.isInteger(w) && Number.isInteger(h)).toBe(true)
+  })
+  it('非法尺寸抛错', () => {
+    expect(() => fitSize(0, 100, 2000)).toThrow()
+    expect(() => fitSize(100, -1, 2000)).toThrow()
+    expect(() => fitSize(100, 100, 0)).toThrow()
+    expect(() => fitSize(NaN, 100, 2000)).toThrow()
+  })
+})
+
+describe('状态判断', () => {
+  it('处理中只有识别中和判分中', () => {
+    expect(['recognizing', 'grading'].every((s) => isProcessing(s as never))).toBe(true)
+    expect(['to_check', 'graded', 'failed'].some((s) => isProcessing(s as never))).toBe(false)
+  })
+  it('只有待校对能校对', () => {
+    expect(canProofread('to_check')).toBe(true)
+    expect(['recognizing', 'grading', 'graded', 'failed'].some((s) => canProofread(s as never))).toBe(false)
+  })
+  it('轮询间隔：详情 3 秒、列表 5 秒', () => {
+    expect(pollInterval('detail')).toBe(3000)
+    expect(pollInterval('list')).toBe(5000)
+  })
+})
+
+describe('展示文案', () => {
+  it('正确率取整百分比，空值显示破折号', () => {
+    expect(formatAccuracy(0.771)).toBe('77%')
+    expect(formatAccuracy(1)).toBe('100%')
+    expect(formatAccuracy(0)).toBe('0%')
+    expect(formatAccuracy(null)).toBe('—')
+    expect(formatAccuracy(undefined)).toBe('—')
+  })
+  it('汇总文案只列非 0 项，按 对 / 错 / 部分对 / 未答 / 无法判定 排序', () => {
+    expect(summaryText({ correct_count: 18, wrong_count: 4, partial_count: 1, blank_count: 1, unjudged_count: 0 })).toBe('对 18 · 错 4 · 部分对 1 · 未答 1')
+    expect(summaryText({ correct_count: 0, wrong_count: 0, partial_count: 0, blank_count: 0, unjudged_count: 2 })).toBe('无法判定 2')
+  })
+  it('未批改（全是 null）显示破折号', () => {
+    expect(summaryText({ correct_count: null, wrong_count: null, partial_count: null, blank_count: null, unjudged_count: null })).toBe('—')
+    expect(summaryText({ correct_count: 0, wrong_count: 0, partial_count: 0, blank_count: 0, unjudged_count: 0 })).toBe('—')
+  })
+})
+
+describe('入错题本候选', () => {
+  const q = (id: string, can: boolean) => ({ id, can_add_to_wrong_book: can }) as ExamQuestion
+  it('只返回可入本的题，保持原顺序', () => {
+    expect(wrongBookCandidates([q('a', true), q('b', false), q('c', true)]).map((x) => x.id)).toEqual(['a', 'c'])
+    expect(wrongBookCandidates([])).toEqual([])
+  })
+})
