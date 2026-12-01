@@ -16,94 +16,58 @@
     </div>
 
 
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="0" v-loading="loading" style="flex:1;min-height:0;display:flex;flex-direction:column">
-
-      <!-- 题目 -->
-      <div class="form-section surface stem-section stem-block">
-        <div class="section-hd">
-          <span class="section-title"><SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />题目内容</span>
-          <el-upload
-            action="#"
-            :auto-upload="false"
-            :show-file-list="false"
-            :limit="1"
-            accept="image/jpeg,image/png,image/webp"
-            :on-change="handleImageChange"
-          >
-            <el-button size="small" text class="ocr-btn" :loading="recognizing" style="color:var(--color-primary)">
-              <SvgIcon v-if="!recognizing" name="camera" :size="16" color="var(--color-primary)" style="margin-right:4px" />
-              {{ recognizing ? '识别中...' : '上传图片识别题目' }}
-            </el-button>
-          </el-upload>
+    <div class="qpage surface">
+      <header class="qh">
+        <div class="qh__top">
+          <svg class="qh__ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M10.5 4l1.9 5.1L17.5 11l-5.1 1.9L10.5 18l-1.9-5.1L3.5 11l5.1-1.9z"/><path d="M10.5 4l1.9 5.1L17.5 11l-5.1 1.9L10.5 18l-1.9-5.1L3.5 11l5.1-1.9zM18 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7zM18.5 15.5l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/></svg>
+          <h3 class="qh__title">{{ isEdit ? '编辑题目' : '录入题目' }}</h3>
+          <div class="qh__right"><span class="qh__hint">只需录入题干，题型、答案、五力等由大模型自动分析</span></div>
         </div>
-        <el-form-item prop="stem" style="flex:1;min-height:0;margin-bottom:0">
-          <el-input
-            v-model="form.stem"
-            class="stem-input"
-            type="textarea"
-            style="height:100%"
-            :rows="7"
-            placeholder="请输入完整的题目，包含题目情境、已知条件和设问...
+      </header>
 
-示例：
-几个人一起买一件东西。如果每人出400钱，会多出3400钱；如果每人出300钱，会多出100钱。请建立人数与总价之间的方程关系。"
-            show-word-limit
-            maxlength="1000"
-          />
-        </el-form-item>
-      </div>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="0" v-loading="loading" class="qform">
+        <div class="qgrid">
 
-      <!-- 大模型分析说明 -->
-      <div class="analysis-preview surface">
-        <div class="section-hd">
-          <span class="section-title"><SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />大模型将自动分析以下内容</span>
-        </div>
-        <div class="preview-grid">
-          <div class="preview-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="preview-item__icon">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342M6.75 15a.75.75 0 100-1.5.75.75 0 000 1.5zm0 0v-3.675A55.378 55.378 0 0112 8.443m-7.007 11.55A5.981 5.981 0 006.75 15.75v-1.5"/>
-            </svg>
-            <div>
-              <div class="preview-item__title">五级归属体系</div>
-              <div class="preview-item__desc">科目 · 年级 · 学期 · 单元 · 知识点</div>
-            </div>
-          </div>
-          <div class="preview-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="preview-item__icon">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75z"/>
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625z"/>
-              <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
-            </svg>
-            <div>
-              <div class="preview-item__title">题目类型 + 难度 + 答案</div>
-              <div class="preview-item__desc">单选/多选/填空/判断/应用题 · 难度等级 · 结构化答案 · 参考解析</div>
-            </div>
-          </div>
-          <div class="preview-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="preview-item__icon">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0112 15a9.065 9.065 0 00-6.23-.693L5 14.5m14.8.8l1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0112 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5"/>
-            </svg>
-            <div>
-              <div class="preview-item__title">五力权重分析</div>
-              <div class="preview-item__desc">各维度权重（合计10分）+ 训练思路</div>
-            </div>
-          </div>
-          <div class="preview-item">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="preview-item__icon">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>
-            </svg>
-            <div>
-              <div class="preview-item__title">典型错误</div>
-              <div class="preview-item__desc">学生常见错误</div>
-            </div>
-          </div>
-        </div>
-        <div class="analysis-tip">
-          分析完成后，所有字段均可在「审核结果」页面手动修改，确认无误后再发布。
-        </div>
-      </div>
+          <!-- ── 题目内容（支持上传图片识别）── -->
+          <section class="qcard qcard--full" style="--qc: var(--indigo)">
+            <header class="qcard__hd">
+              <svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M15 4l5 5L9.5 19.5 4 20l.5-5.5z"/><path d="M15 4l5 5L9.5 19.5 4 20l.5-5.5zM12.5 6.5l5 5M13 20.5h7.5"/></svg>
+              <div class="qcard__t"><h4>题目内容</h4><span class="qcard__sub">包含题目情境、已知条件和设问</span></div>
+              <el-upload class="qcard__act" action="#" :auto-upload="false" :show-file-list="false" :limit="1" accept="image/jpeg,image/png,image/webp" :on-change="handleImageChange">
+                <button type="button" class="qcard__link" :disabled="recognizing"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5h3l1.5-2.5h7L17 8.5h3V19H4z"/><circle cx="12" cy="13.5" r="3.2"/></svg>{{ recognizing ? '识别中...' : '上传图片识别题目' }}</button>
+              </el-upload>
+            </header>
+            <el-form-item prop="stem" class="qstem-item">
+              <el-input
+                v-model="form.stem"
+                class="stem-input q-stem-input"
+                type="textarea"
+                :autosize="{ minRows: 8, maxRows: 18 }"
+                placeholder="请输入完整的题目，包含题目情境、已知条件和设问...&#10;&#10;示例：&#10;几个人一起买一件东西。如果每人出400钱，会多出3400钱；如果每人出300钱，会多出100钱。请建立人数与总价之间的方程关系。"
+                show-word-limit
+                maxlength="1000"
+              />
+            </el-form-item>
+          </section>
 
-    </el-form>
+          <!-- ── 大模型将自动分析 ── -->
+          <section class="qcard qcard--full qana" style="--qc: var(--purple)">
+            <header class="qcard__hd">
+              <svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M10.5 4l1.9 5.1L17.5 11l-5.1 1.9L10.5 18l-1.9-5.1L3.5 11l5.1-1.9z"/><path d="M10.5 4l1.9 5.1L17.5 11l-5.1 1.9L10.5 18l-1.9-5.1L3.5 11l5.1-1.9zM18 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7zM18.5 15.5l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/></svg>
+              <div class="qcard__t"><h4>大模型将自动分析</h4><span class="qcard__sub">保存并分析后，下面这些内容都会自动生成</span></div>
+            </header>
+            <ul class="qana__list">
+              <li><svg class="qana__ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12.2L12 16.7l8.5-4.5M3.5 16.2L12 20.7l8.5-4.5"/></svg><div><b>五级归属体系</b><span>科目 · 年级 · 学期 · 单元 · 知识点</span></div></li>
+              <li><svg class="qana__ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M6.5 3.5h11A1.5 1.5 0 0119 5v14a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V5a1.5 1.5 0 011.5-1.5z"/><path d="M6.5 3.5h11A1.5 1.5 0 0119 5v14a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V5a1.5 1.5 0 011.5-1.5z"/><circle fill="currentColor" stroke="none" cx="9" cy="8.5" r="1.6"/><circle cx="9" cy="12.5" r="1.6"/><circle cx="9" cy="16.5" r="1.6"/><path d="M12.5 8.5H16M12.5 12.5H16M12.5 16.5H15"/></svg><div><b>题型 · 难度 · 答案</b><span>单选 / 多选 / 填空 / 判断 / 应用题，结构化答案与参考解析</span></div></li>
+              <li><svg class="qana__ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8.6 6.3-3.3 10.2H6.7L3.4 9.3z"/><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 8l4.2 3-1.6 5H9.4l-1.6-5z"/><path d="M12 8l4.2 3-1.6 5H9.4l-1.6-5zM12 3v5M20.6 9.3L16.2 11M17.3 19.5l-2.7-3.5M6.7 19.5L9.4 16M3.4 9.3L7.8 11"/></svg><div><b>五力权重分析</b><span>各维度权重（合计 10 分）和训练思路</span></div></li>
+              <li><svg class="qana__ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 3.8l9 15.6H3z"/><path d="M12 3.8l9 15.6H3zM12 10v4.4M12 16.9v.3"/></svg><div><b>典型错误</b><span>学生常见的失分点</span></div></li>
+            </ul>
+            <p class="qana__tip">分析完成后，所有字段都可以在「审核结果」页面手动修改，确认无误再发布。</p>
+          </section>
+
+        </div>
+      </el-form>
+    </div>
   </div>
 </template>
 
@@ -114,6 +78,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { questionApi } from '@/api'
+import '@/styles/docPage.scss'
 
 const router = useRouter()
 const route = useRoute()
