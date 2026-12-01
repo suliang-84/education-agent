@@ -1740,6 +1740,12 @@ $form-height:       30px;
   font-size: 13.5px;
 }
 
+// ── 列表空状态：暂不显示默认插图 ─────────────────────────────
+// 所有 <el-empty>（列表 / 卡片区没有数据时）只显示文字说明，不显示 Element Plus 自带的默认图标。
+// 后续要换成统一的图标：删掉下面的 display: none，再给 .el-empty__image 指定新的 background-image / 内容即可（只改这一处）。
+.el-empty__image { display: none; }
+.el-empty__description { margin-top: 0; }   // 插图隐藏后去掉它上面多出来的 20px 空白
+
 // ── JSON Viewer ──────────────────────────────────────────────
 
 .json-viewer {

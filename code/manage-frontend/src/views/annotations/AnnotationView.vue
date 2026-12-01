@@ -113,7 +113,6 @@
       </div>
 
       <div v-if="!loading && annotations.length === 0" class="empty-state">
-        <span style="font-size:36px">✅</span>
         <span>暂无待审核标注</span>
       </div>
     </div>
