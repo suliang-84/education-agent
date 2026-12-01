@@ -120,7 +120,8 @@
               "param": "k",
               "axis": "y"
             }
-          ]
+          ],
+          "material": "ceramic"
         },
         {
           "part": "label",

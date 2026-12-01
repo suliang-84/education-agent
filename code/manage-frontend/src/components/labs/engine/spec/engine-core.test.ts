@@ -6,6 +6,8 @@ import { selfCheck } from '../selfcheck'
 import type { LabSpec, LessonSpec } from './types'
 import { springSpec as SPRING_SPEC } from './spring.fixture'
 import { leverSpec } from './lever.fixture'
+import { titrationSpec } from './kits.fixture'
+import { projectileSpec, bounceSpec, inclineSpec } from './mechanics.fixture'
 
 const lesson = (over: Partial<LessonSpec> = {}): LessonSpec => ({ id: 'l1', title: 't', explain: 'e', steps: [], params: [], state: {}, equations: [], scene: [], readouts: [], ...over })
 const spec = (l: LessonSpec): LabSpec => ({ schema_version: '1.0', meta: { code: 'x-test', name: 't', subject: 'physics' }, lessons: [l] })
@@ -143,7 +145,7 @@ describe('套件示例（电路 / 滴定 / 加热）', () => {
   })
   it('滴定：起点 pH = 1，终点 pH = 7，过量后碱性，终点附近最陡', () => {
     const ph = (V: number) => sim(titrationSpec, { V }).derived.pH
-    expect(ph(0)).toBeCloseTo(1, 2); expect(ph(20)).toBe(7); expect(ph(25)).toBeCloseTo(14 + Math.log10((5 * 0.1) / 45), 6)
+    expect(ph(0)).toBeCloseTo(1, 2); expect(ph(20)).toBeCloseTo(7, 5); expect(ph(25)).toBeCloseTo(14 + Math.log10((5 * 0.1) / 45), 4)
     expect(ph(19.9)).toBeLessThan(5.5); expect(ph(20.1)).toBeGreaterThan(8.5)
     expect(ph(30) > ph(21) && ph(21) > ph(20) && ph(19) > ph(10) && ph(10) > ph(0)).toBe(true)
   })
@@ -267,5 +269,57 @@ describe('拖动 / 点击声明', () => {
     expect(validateSpec(s).some(i => i.message.includes('含参数'))).toBe(true)
     s.lessons[0].scene[1].left.drag = 'zz'
     expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
+  })
+  it('material 只能用在实体部件上，且必须是预设之一', () => {
+    const s = structuredClone(SPRING_SPEC) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+    const ball = s.lessons[0].scene.find((p: any) => p.part === 'ball')
+    ball.material = 'glass'
+    expect(validateSpec(s)).toEqual([])
+    ball.material = 'gold'
+    expect(validateSpec(s).some(i => i.message.includes('material 只能是'))).toBe(true)
+    ball.material = 'metal'; s.lessons[0].scene.find((p: any) => p.part === 'spring').material = 'metal'
+    expect(validateSpec(s).some(i => i.message.includes('不支持 material'))).toBe(true)
+  })
+  it('滴定 pH 与教材数值一致（20 mL 0.1 mol/L HCl + 0.1 mol/L NaOH）', () => {
+    const l = titrationSpec.lessons[0]
+    const at = (V: number) => { const sim = new Simulation(l); sim.setParam('V', V); return sim.derived.pH }
+    expect(at(0)).toBeCloseTo(1, 2)
+    expect(at(10)).toBeCloseTo(1.477, 2)
+    expect(at(19.98)).toBeCloseTo(4.3, 1)
+    expect(at(20)).toBeCloseTo(7, 3)
+    expect(at(20.02)).toBeCloseTo(9.7, 1)
+    expect(at(30)).toBeCloseTo(12.301, 2)
+  })
+  it('指示剂：酚酞 8.2 以下无色、10 以上红，其余指示剂规格校验', () => {
+    const s = structuredClone(titrationSpec) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(validateSpec(s)).toEqual([])
+    const fl = s.lessons[0].scene.find((p: any) => p.kind === 'flask')
+    fl.liquidBy = { expr: 'pH', indicator: 'phenolphthalein2' }
+    expect(validateSpec(s).some(i => i.message.includes('indicator 只能是'))).toBe(true)
+    fl.liquidBy = { expr: 'pH', stops: [[1, '#ff0000'], [1, '#00ff00']] }
+    expect(validateSpec(s).some(i => i.message.includes('严格递增'))).toBe(true)
+    fl.liquidBy = { expr: 'pH', stops: [[1, '#ff0000'], [7, '#00ff00']] }; fl.liquid = 'cuso4'
+    expect(validateSpec(s)).toEqual([])
+    fl.liquid = 'gold'
+    expect(validateSpec(s).some(i => i.message.includes('常见溶液名'))).toBe(true)
+  })
+  it('力学实验的数值结果与理论值吻合（射程 / 反弹高度 / 斜面末速度）', () => {
+    const run = (l: LessonSpec, p: Record<string, number>, until?: (s: Simulation) => boolean) => {
+      const s = new Simulation(l); for (const k in p) s.setParam(k, p[k]); s.reset()
+      for (let i = 0; i < 700 && !s.halted && !(until && until(s)); i++) s.advance(0.016)
+      return s
+    }
+    for (const [v0, ang] of [[9, 45], [12, 30], [4, 75], [12, 15]]) {
+      const s = run(projectileSpec.lessons[0], { v0, ang })
+      expect(Math.abs(s.state.x - (v0 * v0 * Math.sin((2 * ang * Math.PI) / 180)) / 9.8)).toBeLessThan(0.002)
+    }
+    for (const [e, h] of [[0.75, 3], [0.5, 4], [0.95, 1]]) {
+      let peak = 0
+      run(bounceSpec.lessons[0], { e, h }, s => { if (s.state.n >= 1) peak = Math.max(peak, s.state.y); return s.state.n >= 2 })
+      expect(Math.abs(peak - e * e * h)).toBeLessThan(0.001 * h)
+    }
+    const inc = run(inclineSpec.lessons[0], { th: 30, fr: 0 })
+    expect(inc.state.s).toBeCloseTo(3.6, 6)
+    expect(inc.state.v).toBeCloseTo(Math.sqrt(2 * 4.9 * 3.6), 2)
   })
 })

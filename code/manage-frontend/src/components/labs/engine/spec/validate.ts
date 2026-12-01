@@ -1,3 +1,4 @@
+import { INDICATORS, SOLUTIONS, isHex, solutionColor } from './indicators'
 import { compile, ExprError, NAME_RE, RESERVED_NAMES } from '../solver/expr'
 import { LIMITS, SUPPORTED_SCHEMA_MAJOR, type LabSpec, type LessonSpec, type Num, type ParamSpec, type SpecIssue } from './types'
 
@@ -201,6 +202,10 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
   for (const k of ['color']) if (s[k] !== undefined && !(typeof s[k] === 'string' && COLOR_RE.test(s[k] as string))) add(`${sp}.${k}`, '颜色须是 #rrggbb')
   const NOT_PICKABLE = ['label', 'grid', 'axes', 'curve', 'path', 'arc', 'plane', 'particles', 'vectorfield', 'tone']
   const NOT_DRAGGABLE = [...NOT_PICKABLE, 'line', 'polyline', 'spring', 'arrow', 'lever', 'flow', 'bubbles', 'stand', 'lamp']
+  if (s.material !== undefined) {
+    if (!['ball', 'box', 'cylinder', 'cone', 'torus', 'plane'].includes(s.part)) add(`${sp}.material`, `${s.part} 不支持 material（仅 ball / box / cylinder / cone / torus / plane）`)
+    else if (!['plastic', 'metal', 'brushed', 'wood', 'glass', 'rubber', 'ceramic', 'water', 'matte'].includes(s.material as string)) add(`${sp}.material`, 'material 只能是 plastic / metal / brushed / wood / glass / rubber / ceramic / water / matte')
+  }
   if (s.drag !== undefined) {
     const ds = Array.isArray(s.drag) ? s.drag : [s.drag]
     if (NOT_DRAGGABLE.includes(s.part)) add(`${sp}.drag`, `${s.part} 不能拖动（可拖：ball / box / cylinder / cone / torus / group / vessel 等有「位置」的实体）`)
@@ -251,11 +256,15 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
       break
     case 'vessel':
       if (!VESSELS.includes(s.kind as string)) add(`${sp}.kind`, `kind 只能是 ${VESSELS.join(' / ')}`)
-      if (s.liquid !== undefined && !(typeof s.liquid === 'string' && COLOR_RE.test(s.liquid))) add(`${sp}.liquid`, '液体颜色须是 #rrggbb')
+      if (s.liquid !== undefined && !solutionColor(s.liquid)) add(`${sp}.liquid`, `液体颜色须是 #rrggbb 或常见溶液名（${Object.keys(SOLUTIONS).join(' / ')}）`)
       if (s.liquidBy !== undefined) {
-        const c = s.liquidBy as { expr?: string; from?: string; to?: string; min?: number; max?: number }
+        const c = s.liquidBy as { expr?: string; indicator?: string; stops?: unknown; from?: string; to?: string; min?: number; max?: number }
         check(c?.expr, `${sp}.liquidBy.expr`)
-        if (!(c && COLOR_RE.test(c.from ?? '') && COLOR_RE.test(c.to ?? '') && Number.isFinite(c.min) && Number.isFinite(c.max) && (c.min as number) < (c.max as number))) add(`${sp}.liquidBy`, 'liquidBy 需要 expr、from / to 两个 #rrggbb 颜色，以及 min < max')
+        if (c?.indicator !== undefined) { if (!Object.prototype.hasOwnProperty.call(INDICATORS, c.indicator)) add(`${sp}.liquidBy.indicator`, `indicator 只能是 ${Object.keys(INDICATORS).join(' / ')}`) }
+        else if (c?.stops !== undefined) {
+          const st = c.stops as unknown
+          if (!(Array.isArray(st) && st.length >= 2 && st.length <= 8 && st.every((x, k) => Array.isArray(x) && Number.isFinite(x[0]) && isHex(x[1]) && (k === 0 || x[0] > (st[k - 1] as [number])[0])))) add(`${sp}.liquidBy.stops`, 'stops 需要 2～8 个 [数值, #rrggbb]，数值严格递增')
+        } else if (!(c && isHex(c.from) && isHex(c.to) && Number.isFinite(c.min) && Number.isFinite(c.max) && (c.min as number) < (c.max as number))) add(`${sp}.liquidBy`, 'liquidBy 需要 indicator、stops，或 from / to / min / max 之一')
       }
       break
     case 'meter':

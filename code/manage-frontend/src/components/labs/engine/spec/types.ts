@@ -52,7 +52,12 @@ export interface ChartSpec {
  *  写成参数的函数（如弹簧球的位置就是振幅 A）；不写则取 pos 里对应分量。位置必须真的随参数变化，否则拖不动。 */
 export interface DragSpec { param: string; axis: 'x' | 'y' | 'z'; at?: Num }
 
+/** 材质预设：塑料（默认）/ 金属 / 拉丝金属 / 木头 / 玻璃 / 橡胶 / 陶瓷 / 水 / 哑光 */
+export type MaterialKind = 'plastic' | 'metal' | 'brushed' | 'wood' | 'glass' | 'rubber' | 'ceramic' | 'water' | 'matte'
+
 export interface PartBase {
+  /** 材质（仅 ball / box / cylinder / cone / torus / plane）：color 仍是主色 */
+  material?: MaterialKind
   /** 可拖动（一个或两个方向，每个方向绑一个 slider 参数） */
   drag?: DragSpec | DragSpec[]
   /** 可点击：点一下切换开关参数（switch）或轮换下拉参数（select）的取值 */
@@ -63,6 +68,14 @@ export interface PartBase {
   opacity?: Num
   /** 颜色随表达式在 from → to 两色之间渐变（温度、pH、浓度） */
   colorBy?: { expr: string; from: string; to: string; min: number; max: number }
+}
+
+/** 液体变色：三选一——indicator（写指示剂名，按真实变色范围着色，expr 一般是 pH）/ stops（多段：[[数值, 颜色], ...] 升序）/ from + to + min + max（两色渐变） */
+export interface LiquidBy {
+  expr: string
+  indicator?: 'phenolphthalein' | 'methyl_orange' | 'litmus' | 'bromothymol_blue' | 'methyl_red' | 'universal'
+  stops?: [number, string][]
+  from?: string; to?: string; min?: number; max?: number
 }
 
 /** 颜色随表达式渐变（温度、pH、浓度）：与 PartBase.colorBy 同结构 */
@@ -125,7 +138,7 @@ export type PartSpec = PartBase & (
   | { part: 'tone'; id?: string; frequency: Num; volume: Num; wave?: 'sine' | 'square' | 'triangle' | 'sawtooth' }
   // ── 化学仪器套件 ──
   /** 玻璃仪器：kind 选形状，level（0～1）是液面高度占容器的比例，liquid 是液体颜色，liquidBy 让液体颜色随表达式变化（如 pH） */
-  | { part: 'vessel'; id?: string; kind: 'beaker' | 'tube' | 'flask' | 'cylinder' | 'burette' | 'bottle'; pos: Vec3; level: Num; liquid?: string; liquidBy?: ColorBy }
+  | { part: 'vessel'; id?: string; kind: 'beaker' | 'tube' | 'flask' | 'cylinder' | 'burette' | 'bottle'; pos: Vec3; level: Num; liquid?: string; liquidBy?: LiquidBy }
   /** 酒精灯：flame（0～1）是火焰大小，0 为熄灭 */
   | { part: 'lamp'; id?: string; pos: Vec3; flame: Num }
   /** 气泡：在 pos 为底面中心、半径 radius、高度 height 的圆柱范围内上升；rate（0～1）控制气泡多少 */

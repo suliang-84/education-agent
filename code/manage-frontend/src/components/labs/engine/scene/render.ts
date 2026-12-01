@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { PartSpec, LessonSpec } from '../spec/types'
 import { buildPart, type Interactive } from './parts'
@@ -33,15 +34,28 @@ export class LabScene {
   constructor(private host: HTMLElement, dark: boolean) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.toneMapping = THREE.NeutralToneMapping
+    this.renderer.toneMappingExposure = 1.05
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     host.appendChild(this.renderer.domElement)
     this.labels.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none'
     host.appendChild(this.labels.domElement)
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.enableDamping = true
     this.setTheme(dark)
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.7))
-    const dir = new THREE.DirectionalLight(0xffffff, 1.1)
-    dir.position.set(3, 5, 4)
+    // 环境反射（房间式的柔光箱）让金属 / 玻璃 / 水有真实的高光和反射；一盏主光负责投影
+    const pm = new THREE.PMREMGenerator(this.renderer)
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture
+    pm.dispose()
+    this.scene.environmentIntensity = 0.75
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.25))
+    const dir = new THREE.DirectionalLight(0xffffff, 1.6)
+    dir.position.set(3, 6, 4)
+    dir.castShadow = true
+    dir.shadow.mapSize.set(2048, 2048)
+    Object.assign(dir.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 20 })
+    dir.shadow.bias = -0.0004; dir.shadow.normalBias = 0.02; dir.shadow.radius = 3
     this.scene.add(dir)
     const el = this.renderer.domElement
     el.addEventListener('pointerdown', this.onDown)
@@ -56,6 +70,7 @@ export class LabScene {
   setTheme(dark: boolean) {
     this.scene.background = new THREE.Color(dark ? 0x14171c : 0xf4f6fa)
     this.labels.domElement.style.color = dark ? '#e6e9ef' : '#1d2330'
+    this.scene.environmentIntensity = dark ? 0.5 : 0.75
   }
 
   resetView() {
@@ -244,6 +259,16 @@ export class LabScene {
   }
 
   private addPart(p: PartSpec, sim: Simulation) {
-    this.scene.add(buildPart(p, sim, this.updaters, this.inter))
+    const obj = buildPart(p, sim, this.updaters, this.inter)
+    obj.traverse(n => {
+      const m = n as THREE.Mesh
+      if (!m.isMesh) return
+      const mat = m.material as THREE.Material
+      if (mat instanceof THREE.ShadowMaterial) return
+      const glassy = mat.transparent && mat.opacity < 0.9 && !(mat as THREE.MeshPhysicalMaterial).transmission
+      m.castShadow = !glassy && !(mat instanceof THREE.MeshBasicMaterial)     // 玻璃壳、液体、光线不投影
+      m.receiveShadow = !(mat instanceof THREE.MeshBasicMaterial)
+    })
+    this.scene.add(obj)
   }
 }

@@ -21,12 +21,12 @@ export const bounceSpec: LabSpec = {
     state: { y: 'h', v: 0, n: 0 },
     equations: [{ d: 'y', expr: 'v' }, { d: 'v', expr: '-9.8' }],
     events: [
-      { when: '-y', set: { y: 0, v: '-e * v', n: 'n + 1' } },
+      { when: '-y', set: { y: 0, v: 'e * sqrt(max(v * v + 19.6 * y, 0))', n: 'n + 1' } },   // 落地速度按「刚好碰到地面」的时刻修正（积分步长会让球略微陷入地面）
       { when: '0.05 - abs(v) - y', halt: true },
     ],
     scene: [
       { part: 'box', pos: [0, -0.1, 0], size: [6, 0.2, 1.5], color: '#9fb3c8' },
-      { part: 'ball', id: 'b', pos: [0, 'y + 0.2', 0], radius: 0.2, color: '#e5484d', trail: 400, drag: { param: 'h', axis: 'y', at: 'h + 0.2' } },
+      { part: 'ball', id: 'b', pos: [0, 'y + 0.2', 0], radius: 0.2, color: '#e5484d', material: 'rubber', trail: 400, drag: { param: 'h', axis: 'y', at: 'h + 0.2' } },
       { part: 'label', pos: [1.6, 'h', 0], text: '起点高度', value: 'h', digits: 1, unit: 'm' },
     ],
     camera: { position: [0, 2.2, 9], target: [0, 1.8, 0] },
@@ -62,7 +62,7 @@ export const inclineSpec: LabSpec = {
     state: { s: 0, v: 0 },
     derived: [{ name: 'a', expr: 'max(0, 9.8 * (sin(th * PI / 180) - fr * mu * cos(th * PI / 180)))' }],
     equations: [{ d: 's', expr: 'v' }, { d: 'v', expr: 'a' }],
-    events: [{ when: 's - 3.6', halt: true }],
+    events: [{ when: 's - 3.6', set: { s: 3.6, v: 'sqrt(max(v * v - 2 * a * (s - 3.6), 0))' }, halt: true }],
     scene: [
       { part: 'box', pos: [0, -0.1, 0], size: [9, 0.2, 2], color: '#b8c0cc' },
       {
@@ -104,7 +104,7 @@ export const projectileSpec: LabSpec = {
     ],
     state: { x: 0, y: 0, vx: 'v0 * cos(ang * PI / 180)', vy: 'v0 * sin(ang * PI / 180)' },
     equations: [{ d: 'x', expr: 'vx' }, { d: 'y', expr: 'vy' }, { d: 'vy', expr: '-9.8' }],
-    events: [{ when: '-y', set: { y: 0 }, halt: true }],
+    events: [{ when: '-y', set: { y: 0, x: 'x - vx * y / vy' }, halt: true }],   // 落点按「刚好落地」的时刻插值，射程与理论值吻合,
     scene: [
       { part: 'box', pos: [5, -0.1, 0], size: [16, 0.2, 1.5], color: '#9fb3c8' },
       { part: 'arc', center: [0, 0, 0], radius: 1.1, from: 0, to: 'ang', color: '#f08c00' },

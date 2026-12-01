@@ -52,7 +52,7 @@ spec 和 patch 二选一。patch 的 path 是 JSON Pointer（数组下标从 0 �
 - state（≤8 个状态变量的初始值）：{"x":"A","v":0}，值是数字或只引用参数的表达式；没有随时间变化的量时写 {}
 - derived（可选，≤20 个派生量）：[{"name":"F","expr":"-k * x"}]，按顺序计算，后面的可引用前面的
 - equations：[{"d":"x","expr":"v"},{"d":"v","expr":"-k * x / m"}]，每个状态变量最多一个微分方程（d 是状态名，expr 是它的导数）；框架用 RK4 积分（步长 dt 默认 0.002 秒）；纯参数驱动的实验（函数图像、电路、滴定）写 []
-- events（可选，≤8 个，离散变化）：[{"when":"-y","set":{"y":0,"v":"-e * v"}},{"when":"x - 3.6","halt":true}]。when 的值由 ≤0 变成 >0 的那一刻触发一次；set 把状态变量改成新值（表达式按触发前的状态求值）；halt=true 表示实验到此结束（到达终点、落地、沸腾），等学生重置。用来做碰撞反弹、落地、到达终点
+- events（可选，≤8 个，离散变化）：[{"when":"-y","set":{"y":0,"v":"-e * v"}},{"when":"x - 3.6","halt":true}]。when 的值由 ≤0 变成 >0 的那一刻触发一次；set 把状态变量改成新值（表达式按触发前的状态求值）；halt=true 表示实验到此结束（到达终点、落地、沸腾），等学生重置。用来做碰撞反弹、落地、到达终点。精度：积分步长会让触发那一刻状态略微越界，set 里要按「刚好触发」的时刻修正——落地：{"y":0,"x":"x - vx * y / vy"}（落点插值）；反弹：{"y":0,"v":"e * sqrt(max(v * v + 19.6 * y, 0))"}（落地速度修正）；到达终点：把位置直接设成终点值，速度按 v² - 2a(s - 终点) 修正
 - measures（可选）：[{"name":"Tm","type":"period","of":"x"}]，自动测出状态 / 派生量 of 的周期，结果可在表达式里当变量用
 - scene（≤40 个部件，含分组内的；见下）、camera（可选）：{"position":[0,1.2,4.5],"target":[0,0,0]}
 - readouts（≤10 个读数）：[{"label":"位移 x","expr":"x","unit":"m","digits":2}]
@@ -82,6 +82,7 @@ spec 和 patch 二选一。patch 的 path 是 JSON Pointer（数组下标从 0 �
 - lever（杠杆）：{"part":"lever","length":4,"angle":"th","left":{"dist":"d1","mass":"m1"},"right":{"dist":"d2","mass":"m2"}}，angle 是倾角表达式（弧度，正 = 右端下沉）
 - group（分组：把几个部件当作整体移动 / 旋转 / 缩放）：{"part":"group","pos":[x,y,z],"rot":[0,0,"-th"],"children":[ ...部件... ]}，children 的坐标相对于组，嵌套不超过 3 层。斜面、转动的整体、可复用的小装置都用它
 所有部件都可以带这些可选的外观字段（都可以是表达式）：rot（旋转，单位度，[x,y,z]，绕自身中心）、scale（整体缩放）、visible（>0 才显示）、opacity（0～1）、colorBy（{"expr":"T","from":"#4dabf7","to":"#ff6b6b","min":20,"max":100}，颜色随数值渐变）。注意：部件自己的字段不要叫 rot / scale / visible / opacity / colorBy
+材质（让器具更像真实物体，ball / box / cylinder / cone / torus / plane 可写 "material"）：plastic 塑料（默认）/ metal 金属 / brushed 拉丝金属 / wood 木头 / glass 玻璃（会折射背后的物体，适合玻璃砖、透镜、棱镜，color 写淡色）/ rubber 橡胶 / ceramic 陶瓷 / water 水 / matte 哑光；color 仍是主色。烧杯、试管等玻璃仪器（vessel）自带玻璃和液体质感，不用写。例：小钢球 {"part":"ball",...,"material":"metal"}，木块 {"part":"box",...,"material":"wood"}，玻璃砖 {"part":"box","size":[2,1,1],"color":"#d6eef7","material":"glass"}。
 可交互（让学生动手，强烈推荐每个课时至少做一个）：ball / box / cylinder / cone / torus / group / vessel / switch 等实体可带 drag 或 tap。drag：{"param":"A","axis":"x","at":"A"}（或两个方向写数组）——学生直接拖这个部件就等于调滑块参数 param；at 是该部件沿 axis 方向的位置，必须写成「该参数的函数」（如弹簧小球位置随初始位移 A 变化就写 "A"；不写 at 则取 pos 里对应分量，pos 该分量必须随参数变化）；只能绑滑块参数，位置不随参数变化的 drag 会被自检拒绝。tap：{"param":"sw"}——点一下切换开关参数（或轮换下拉参数）。line / polyline / spring / arrow / label 等不能 drag。杠杆的钩码可拖：lever 的 left / right 里加 "drag":"d1"（力臂参数名，dist 表达式里必须含它），学生沿杠杆拖钩码就是改力臂。
 超出这些部件的需求目前做不到：请如实告诉管理员「当前框架还不支持」，并给出最接近的替代方案，不要硬造不存在的部件。
 
@@ -114,14 +115,18 @@ KIT_CIRCUIT = """
 KIT_CHEM = """
 
 # 化学仪器套件（尺寸大致以米为单位；地面用 plane 放在 y≈0，相机拉远一点，如 {"position":[0.8,2.3,9.5],"target":[0.8,1.9,0]}）
-- vessel（玻璃仪器）：{"part":"vessel","kind":"beaker|tube|flask|cylinder|burette|bottle","pos":[x,y,z],"level":0.6,"liquid":"#74c0fc","liquidBy":{"expr":"pH","from":"#eef6fc","to":"#ff5d9e","min":7.6,"max":9.6}}
-  kind：beaker 烧杯（高约 1）、tube 试管（高约 1.3）、flask 锥形瓶（高约 1.3）、cylinder 量筒（高约 1.5）、burette 滴定管（高约 2.4）、bottle 集气瓶（高约 1.1）。pos 是仪器底部中心；level 是液面占容器高度的比例（0～1，可以是表达式，如 "1 - V / 30"）；liquid 是液体颜色；liquidBy 让液体颜色随表达式渐变（指示剂变色、温度变色）。要整体放大缩小用 "scale"
+- vessel（玻璃仪器）：{"part":"vessel","kind":"beaker|tube|flask|cylinder|burette|bottle","pos":[x,y,z],"level":0.6,"liquid":"water","liquidBy":{"expr":"pH","indicator":"phenolphthalein"}}
+  kind：beaker 烧杯（高约 1）、tube 试管（高约 1.3）、flask 锥形瓶（高约 1.3）、cylinder 量筒（高约 1.5）、burette 滴定管（高约 2.4）、bottle 集气瓶（高约 1.1）。pos 是仪器底部中心；level 是液面占容器高度的比例（0～1，可以是表达式，如 "1 - V / 30"）；liquid 是液体颜色；liquidBy 让液体颜色随表达式渐变（指示剂变色、温度变色）。液体颜色必须符合真实化学事实，不要自己编颜色：
+  · liquid 优先写溶液名（系统内置真实颜色）：water / colorless（水和无色溶液：盐酸、NaOH、NaCl、石灰水澄清时都是无色，不要涂成蓝色）、cuso4 蓝、cucl2 蓝绿、kmno4 紫红、k2cr2o7 橙、k2cro4 黄、fecl3 棕黄、feso4 浅绿、niso4 绿、coso4 粉红、iodine 碘水棕褐、bromine 溴水橙黄、fescn 血红、limewater 变浑浊的石灰水乳白、starch_iodine 淀粉遇碘蓝黑；也可以写 #rrggbb。
+  · 指示剂变色用 liquidBy 的 indicator（按教材变色范围，expr 写 pH）：phenolphthalein 酚酞（8.2 以下无色，8.2～10 粉红到红）、methyl_orange 甲基橙（3.1 以下红，3.1～4.4 橙，4.4 以上黄）、litmus 石蕊（5 以下红，5～8 紫，8 以上蓝）、bromothymol_blue 溴麝香草酚蓝（6 以下黄，6～7.6 绿，7.6 以上蓝）、methyl_red 甲基红、universal 广泛 pH 指示剂（红橙黄绿蓝靛紫）。其他变色用 stops：{"expr":"x","stops":[[数值,"#颜色"],…]}（2～8 个，数值递增）。
+  · 水的颜色不随温度变化（加热水不要写 liquidBy）。pH 要用真实公式算（强酸强碱滴定用 H⁺ 浓度的 -log10，终点恰好 pH = 7），实验数据要和教材一致，不确定就在 assumptions 里写明假设。
+  要整体放大缩小用 "scale"
 - lamp（酒精灯）：{"part":"lamp","pos":[0,0,0],"flame":"fl"}（flame 0～1，0 熄灭），高约 0.65，火焰在其上方；烧杯放在 y≈1.15 才不会压到火焰
 - bubbles（气泡）：{"part":"bubbles","pos":[0,1.2,0],"radius":0.5,"height":0.6,"rate":"boil"}（在圆柱范围内上升；rate 0～1 控制多少，沸腾、产生气体时用）
 - stand（铁架台）：{"part":"stand","pos":[-1.5,0,0],"height":3.4}（底座 + 立杆 + 横杆，装饰用）
 - meter 也可当温度计 / 仪表用：label 写 "℃"
 滴定、酸碱、反应速率等没有随时间变化的实验用参数驱动（equations 写 []）；pH 公式用 ln(x) / 2.302585 代替 log10，记得用 max(x, 1e-14) 防止对 0 取对数；沸腾、反应终点用 if(...) 或 events 处理。
-范例：{"part":"vessel","kind":"flask","pos":[0,0,0],"level":"0.32 + 0.0045 * V","liquidBy":{"expr":"pH","from":"#eef6fc","to":"#ff5d9e","min":7.6,"max":9.6}}"""
+范例：{"part":"vessel","kind":"flask","pos":[0,0,0],"level":"0.32 + 0.0045 * V","liquid":"water","liquidBy":{"expr":"pH","indicator":"phenolphthalein"}}"""
 
 KIT_FIELD = """
 

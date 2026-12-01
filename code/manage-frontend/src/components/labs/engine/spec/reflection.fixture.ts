@@ -19,7 +19,7 @@ export const reflectionSpec: LabSpec = {
     derived: [{ name: 'sx', expr: 'sin(i * PI / 180)' }, { name: 'cy', expr: 'cos(i * PI / 180)' }, { name: 'ra', expr: 'atan(sx / cy) * 180 / PI' }],   // ra：由反射光线的端点（3sx, 3cy）反算出来的反射角
     scene: [
       { part: 'grid', plane: 'xy', size: 8, divisions: 16 },
-      { part: 'box', pos: [0, -0.06, 0], size: [6, 0.12, 0.3], color: '#9fb3c8' },
+      { part: 'box', pos: [0, -0.06, 0], size: [6, 0.12, 0.3], color: '#c8d3df', material: 'metal' },
       { part: 'line', from: [0, 0, 0.03], to: [0, 3, 0.03], color: '#f08c00', dashed: true },       // 法线：橙色虚线（略微前移，避免和网格中线重叠）
       { part: 'line', from: ['-3 * sx', '3 * cy', 0], to: [0, 0, 0], color: '#e5484d', width: 0.03, arrow: true },
       { part: 'line', from: [0, 0, 0], to: ['3 * sx', '3 * cy', 0], color: '#2f9e44', width: 0.03, arrow: true },

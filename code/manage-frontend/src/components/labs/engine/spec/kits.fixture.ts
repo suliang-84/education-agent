@@ -57,7 +57,10 @@ export const circuitSpec: LabSpec = {
 
 /** 酸碱中和滴定：滴定管、锥形瓶、指示剂变色、滴定曲线（化学仪器套件，纯参数驱动） */
 /** 强酸强碱滴定的 pH：v 是滴入体积（mL）的表达式；20 mL 0.1 mol/L 盐酸 + 0.1 mol/L NaOH，终点 20 mL */
-const phOf = (v: string) => `if(20 - ${v}, -ln(max((20 - ${v}) * 0.1 / (20 + ${v}), 1e-14)) / 2.302585, if(${v} - 20, 14 + ln(max((${v} - 20) * 0.1 / (20 + ${v}), 1e-14)) / 2.302585, 7))`
+const phOf = (v: string) => {
+  const d = `((20 - ${v}) * 0.1 / (20 + ${v}))`            // 过量的 H⁺（负值表示过量 OH⁻）的浓度 mol/L
+  return `-ln((${d} + sqrt(${d}^2 + 4e-14)) / 2) / 2.302585`   // [H⁺]² − d·[H⁺] − Kw = 0（Kw = 1e-14），终点处恰好 pH = 7
+}
 export const titrationSpec: LabSpec = {
   schema_version: '1.0',
   meta: { code: 'acid-base-titration', name: '酸碱中和滴定', subject: 'chemistry', grade: '高二' },
@@ -78,8 +81,8 @@ export const titrationSpec: LabSpec = {
     scene: [
       { part: 'plane', y: -0.02, size: [9, 6], color: '#e3e8ef' },
       { part: 'stand', pos: [-1.9, 0, 0], height: 4.4 },
-      { part: 'vessel', kind: 'burette', pos: [0, 1.55, 0], level: '1 - V / 30', liquid: '#bcd9ff' },
-      { part: 'vessel', kind: 'flask', pos: [0, 0, 0], level: '0.32 + 0.0045 * V', liquid: '#e9f2fb', liquidBy: { expr: 'pH', from: '#eef6fc', to: '#ff5d9e', min: 7.6, max: 9.6 } },
+      { part: 'vessel', kind: 'burette', pos: [0, 1.55, 0], level: '1 - V / 30', liquid: 'water' },
+      { part: 'vessel', kind: 'flask', pos: [0, 0, 0], level: '0.32 + 0.0045 * V', liquid: 'water', liquidBy: { expr: 'pH', indicator: 'phenolphthalein' } },
       { part: 'label', pos: [0.8, 2.7, 0], text: 'NaOH 溶液' },
       { part: 'label', pos: [0, -0.25, 0], text: '盐酸 + 酚酞' },
       {
@@ -113,7 +116,7 @@ export const heatingSpec: LabSpec = {
   suggested_kps: ['物质的三态变化', '沸腾', '热量与温度'],
   lessons: [{
     id: 'l1', title: '水的升温与沸腾',
-    explain: '用酒精灯给烧杯里的水加热，温度不断升高；达到沸点（约 100 ℃）后开始沸腾，继续加热但温度不再升高，吸收的热量用来使水汽化。',
+    explain: '用酒精灯给烧杯里的水加热，温度不断升高；达到沸点（约 100 ℃）后开始沸腾，继续加热但温度不再升高，吸收的热量用来使水汽化。（为了便于观察，实验里的加热时间做了加快。）',
     steps: ['点燃酒精灯，观察温度计的读数', '调大或调小火焰，比较升温快慢', '记录升温过程，找出沸腾时的温度'],
     quests: [
       { ask: '把火焰调到最大，记录刚开始加热时的水温。', check: 'min(fl - 0.95, 30 - T)', measure: { label: '水温 T', expr: 'T', unit: ' ℃', digits: 1 }, summary: '刚开始加热时水温是室温（约 20 ℃），火焰越大升温越快。' },
@@ -128,7 +131,7 @@ export const heatingSpec: LabSpec = {
       { part: 'plane', y: -0.02, size: [8, 5], color: '#e3e8ef' },
       { part: 'stand', pos: [-1.5, 0, 0], height: 3.4 },
       { part: 'lamp', pos: [0, 0, 0], flame: 'fl' },
-      { part: 'vessel', kind: 'beaker', pos: [0, 1.15, 0], level: 0.6, liquid: '#74c0fc', liquidBy: { expr: 'T', from: '#a5d8ff', to: '#4dabf7', min: 20, max: 100 } },
+      { part: 'vessel', kind: 'beaker', pos: [0, 1.15, 0], level: 0.6, liquid: 'water' },
       { part: 'bubbles', pos: [0, 1.2, 0], radius: 0.5, height: 0.6, rate: 'boil' },
       { part: 'meter', pos: [2, 1.4, 0], value: 'T', min: 20, max: 100, label: '℃', radius: 0.6 },
       { part: 'label', pos: [2, 0.62, 0], text: '温度计' },

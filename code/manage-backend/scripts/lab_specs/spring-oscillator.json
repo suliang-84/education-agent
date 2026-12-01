@@ -162,7 +162,8 @@
             "param": "A",
             "axis": "x",
             "at": "A"
-          }
+          },
+          "material": "metal"
         },
         {
           "part": "arrow",

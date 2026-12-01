@@ -27,7 +27,7 @@ export const springSpec: LabSpec = {
       { part: 'grid', y: -0.3 },
       { part: 'box', id: 'wall', pos: [-1.6, 0, 0], size: [0.1, 0.8, 0.8], color: '#8892a0' },
       { part: 'spring', from: [-1.55, 0, 0], to: ['x', 0, 0] },
-      { part: 'ball', id: 'b', pos: ['x', 0, 0], radius: 0.18, color: '#4f7cff', drag: { param: 'A', axis: 'x', at: 'A' } },
+      { part: 'ball', id: 'b', pos: ['x', 0, 0], radius: 0.18, color: '#4f7cff', material: 'metal', drag: { param: 'A', axis: 'x', at: 'A' } },
       { part: 'arrow', from: ['x', 0.3, 0], vec: ['F / 40', 0, 0], color: '#e5484d' },
       { part: 'label', pos: [0, 0.8, 0], text: '位移', value: 'x', digits: 2, unit: 'm' },
     ],

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { INDICATORS, solutionColor } from '../spec/indicators'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { Num, Vec3 } from '../spec/types'
 import type { Simulation } from '../solver/simulation'
@@ -212,11 +213,11 @@ const PROFILES: Record<string, [number, number][]> = {
 function vessel(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
   const prof = PROFILES[p.kind] ?? PROFILES.beaker, H = prof[prof.length - 1][1]
   const pv = new THREE.Group()
-  const glass = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 48), new THREE.MeshPhysicalMaterial({ color: '#cfe8f3', transparent: true, opacity: 0.28, side: THREE.DoubleSide, roughness: 0.1, depthWrite: false }))
+  const glass = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 48), new THREE.MeshPhysicalMaterial({ color: '#e4f3fa', transparent: true, opacity: 0.22, side: THREE.DoubleSide, roughness: 0.03, metalness: 0, ior: 1.5, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, depthWrite: false }))
   pv.add(glass)
-  const liquidMat = new THREE.MeshStandardMaterial({ color: col(p.liquid, '#74c0fc'), transparent: true, opacity: 0.82 })
+  const liquidMat = new THREE.MeshPhysicalMaterial({ color: solutionColor(p.liquid) ?? '#74c0fc', transparent: true, opacity: 0.8, roughness: 0.05, ior: 1.33, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 })
   const liquid = new THREE.Mesh(new THREE.BufferGeometry(), liquidMat); pv.add(liquid)
-  const from = p.liquidBy ? new THREE.Color(p.liquidBy.from) : null, to = p.liquidBy ? new THREE.Color(p.liquidBy.to) : null
+  const ramp = p.liquidBy ? liquidRamp(p.liquidBy) : null
   const tmp = new THREE.Color(); let lastLevel = -1
   /** 在轮廓上取高度 y 处的内半径（线性插值），略小于外壁 */
   const radiusAt = (y: number) => { for (let i = 1; i < prof.length; i++) if (y <= prof[i][1]) { const [r0, y0] = prof[i - 1], [r1, y1] = prof[i]; return (r0 + (r1 - r0) * ((y - y0) / ((y1 - y0) || 1))) * 0.93 } return prof[prof.length - 1][0] * 0.93 }
@@ -232,10 +233,24 @@ function vessel(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
       liquid.geometry = new THREE.LatheGeometry(pts.sort((a, b) => a.y - b.y || b.x - a.x), 48); liquid.visible = lv > 0.005
     }
     if (p.liquidBy) {
-      const t = Math.min(1, Math.max(0, (sim.value(p.liquidBy.expr) - p.liquidBy.min) / (p.liquidBy.max - p.liquidBy.min || 1)))
-      liquidMat.color.copy(tmp.copy(from!).lerp(to!, Number.isFinite(t) ? t : 0))
+      const v = sim.value(p.liquidBy.expr)
+      liquidMat.color.copy(ramp!(Number.isFinite(v) ? v : 0, tmp))
     }
   })
   const g = new THREE.Group(); g.add(pv)
   return { obj: g, primary: pv }
+}
+
+/** 液体变色曲线：按数值在多个色标之间线性插值（超出范围取两端颜色） */
+function liquidRamp(b: { indicator?: string; stops?: [number, string][]; from?: string; to?: string; min?: number; max?: number }): (v: number, out: THREE.Color) => THREE.Color {
+  const stops: [number, string][] = (b.indicator && INDICATORS[b.indicator]) || b.stops || [[b.min ?? 0, b.from ?? '#ffffff'], [b.max ?? 1, b.to ?? '#ffffff']]
+  const cs = stops.map(([v, c]) => ({ v, c: new THREE.Color(c) }))
+  const a = new THREE.Color()
+  return (v, out) => {
+    if (v <= cs[0].v) return out.copy(cs[0].c)
+    for (let i = 1; i < cs.length; i++) {
+      if (v <= cs[i].v) { const t = (v - cs[i - 1].v) / ((cs[i].v - cs[i - 1].v) || 1); return out.copy(a.copy(cs[i - 1].c)).lerp(cs[i].c, t) }
+    }
+    return out.copy(cs[cs.length - 1].c)
+  }
 }

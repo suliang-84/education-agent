@@ -5,6 +5,7 @@ import type { Simulation } from '../solver/simulation'
 
 import { col, DEG, segment, vec, type Updater } from './util'
 import { makeKit } from './kits'
+import { makeMaterial } from './materials'
 export type AnyPart = Record<string, any> & { part: string }   // eslint-disable-line @typescript-eslint/no-explicit-any
 /** 一个部件画出来的东西：obj 是它的根对象；primary 是「自己的中心」（旋转 / 缩放绕它）；没有 primary 的部件（线、曲线、杠杆）绕原点 */
 export interface Built { obj: THREE.Object3D; primary?: THREE.Object3D }
@@ -52,6 +53,11 @@ function make(p: AnyPart, sim: Simulation, updaters: Updater[], inter?: Interact
     case 'grid': {
       const g = new THREE.GridHelper(p.size ?? 8, p.divisions ?? 16, 0x8892a0, 0xb8c0cc)
       if (p.plane === 'xy') { g.rotation.x = Math.PI / 2; g.position.z = p.y ?? 0 } else g.position.y = p.y ?? 0
+      if (p.plane !== 'xy') {   // 地面接阴影：器具落在网格上有影子，立体感强很多
+        const catcher = new THREE.Mesh(new THREE.PlaneGeometry(p.size ?? 8, p.size ?? 8), new THREE.ShadowMaterial({ opacity: 0.2 }))
+        catcher.rotation.x = -Math.PI / 2; catcher.position.y = (p.y ?? 0) + 0.002; catcher.receiveShadow = true
+        const grp = new THREE.Group(); grp.add(g, catcher); return { obj: grp }
+      }
       return { obj: g }
     }
     case 'axes': {
@@ -73,7 +79,7 @@ function make(p: AnyPart, sim: Simulation, updaters: Updater[], inter?: Interact
     }
     case 'plane': {
       const pv = new THREE.Group(); pv.position.y = p.y ?? 0
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: col(p.color, '#c9d1dc'), side: THREE.DoubleSide }))
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), Object.assign(makeMaterial(p.material, col(p.color, '#c9d1dc')), { side: THREE.DoubleSide }))
       const [w, d] = p.size ?? [8, 8]; m.scale.set(w, d, 1); m.rotation.x = -Math.PI / 2
       pv.add(m); return { obj: pv, primary: pv }
     }
@@ -196,7 +202,7 @@ function primitive(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
   const val = (n: Num) => sim.value(n)
   const pv = new THREE.Group()
   const color = col(p.color, p.part === 'ball' ? '#4f7cff' : p.part === 'torus' ? '#d9892b' : '#8892a0')
-  const mat = new THREE.MeshStandardMaterial({ color })
+  const mat = makeMaterial(p.material, color)
   const geo = p.part === 'box' ? new THREE.BoxGeometry(1, 1, 1) : p.part === 'cylinder' ? new THREE.CylinderGeometry(1, 1, 1, 32)
     : p.part === 'cone' ? new THREE.ConeGeometry(1, 1, 32) : p.part === 'torus' ? new THREE.TorusGeometry(1, p.tube ?? 0.15, 16, 48) : new THREE.SphereGeometry(1, 32, 24)
   const m = new THREE.Mesh(geo, mat); pv.add(m)
@@ -232,11 +238,11 @@ function primitive(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
 function lever(p: AnyPart, sim: Simulation, updaters: Updater[], inter?: Interactive[]): Built {
   const root = new THREE.Group()
   const pv = new THREE.Vector3(...((p.pivot ?? [0, 0, 0]) as [number, number, number]))
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(p.length, 0.08, 0.2), new THREE.MeshStandardMaterial({ color: '#b08a5a' }))
-  const fulcrum = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.6, 4), new THREE.MeshStandardMaterial({ color: '#6b7686' }))
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(p.length, 0.08, 0.2), makeMaterial('wood', '#d2a46a'))
+  const fulcrum = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.6, 4), makeMaterial('brushed', '#8a95a5'))
   fulcrum.position.copy(pv).add(new THREE.Vector3(0, -0.34, 0)); root.add(beam, fulcrum)
   const mkSide = (color: string) => {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color }))
+    const w = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), makeMaterial('plastic', color))
     const el = document.createElement('div'); el.style.cssText = 'font:12px system-ui;padding:1px 5px;border-radius:4px;background:rgba(127,127,127,.2)'
     const tag = new CSS2DObject(el)
     const stringGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()])
