@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest'
 import { PAPER_STATUS, RESULT_META } from './constants'
 
 const SRC = resolve(__dirname, '../..')
+/** 模板里用 :name="变量" 绑定、正则扫不到的图标名（新增这类绑定时要补在这里） */
+const EXTRA_ICONS = ['detail', 'edit', 'play', 'reset_default', 'delete']
 const DIRS = ['views/exam-grading', 'components/exam-grading']
 
 function vueFiles(): { file: string; text: string }[] {
@@ -33,10 +35,10 @@ describe('试卷批改模块的前端约定', () => {
     expect(bad).toEqual([])
   })
 
-  it('上传页写死的色值只出现在 .up__no / .up__del 这两条叠在照片上的规则里', () => {
+  it('上传页写死的色值只出现在 .thumb__no / .thumb__del 这两条叠在照片上的规则里', () => {
     const css = styleOf(readFileSync(join(SRC, 'views/exam-grading/ExamUploadView.vue'), 'utf-8'))
     const rules = css.split('}').filter((r) => /#[0-9a-fA-F]{3,8}\b/.test(r))
-    expect(rules.every((r) => /\.up__(no|del)\b/.test(r))).toBe(true)
+    expect(rules.every((r) => /\.thumb__(no|del)\b/.test(r))).toBe(true)
   })
 
   it('没有内联 <svg>，也没有 <img src="*.svg">', () => {
@@ -51,6 +53,8 @@ describe('试卷批改模块的前端约定', () => {
       for (const m of text.matchAll(/<WbTitle[^>]*\sicon="([\w-]+)"/g)) names.add(m[1])        // <WbTitle icon="xxx">
     }
     for (const m of Object.values(RESULT_META)) names.add(m.icon)                              // 判定标签 / 答题卡的图标
+    for (const m of Object.values(PAPER_STATUS)) if (m.icon) names.add(m.icon)                // 试卷状态图标
+    for (const n of EXTRA_ICONS) names.add(n)                                                  // 页面里用变量绑定的图标名
     expect(names.size).toBeGreaterThan(5)
     const missing = [...names].filter((n) => !existsSync(join(SRC, 'icons', `${n}.svg`)))
     expect(missing).toEqual([])

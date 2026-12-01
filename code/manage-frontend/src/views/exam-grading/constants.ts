@@ -1,12 +1,12 @@
 import type { FailReason, PaperStatus, QuestionResult } from '@/types/examGrading'
 
-/** 试卷状态：文案 + 颜色（系统令牌，深浅主题各一套） */
-export const PAPER_STATUS: Record<PaperStatus, { text: string; color: string }> = {
-  recognizing: { text: '识别中', color: 'var(--indigo)' },
-  to_check: { text: '待校对', color: 'var(--amber)' },
-  grading: { text: '判分中', color: 'var(--indigo)' },
-  graded: { text: '已批改', color: 'var(--green)' },
-  failed: { text: '失败', color: 'var(--red)' },
+/** 试卷状态：文案 + 颜色（系统令牌，深浅主题各一套）+ 图标（处理中用转圈，不用图标） */
+export const PAPER_STATUS: Record<PaperStatus, { text: string; color: string; icon: string | null }> = {
+  recognizing: { text: '识别中', color: 'var(--indigo)', icon: null },
+  to_check: { text: '待校对', color: 'var(--amber)', icon: 'edit' },
+  grading: { text: '判分中', color: 'var(--indigo)', icon: null },
+  graded: { text: '已批改', color: 'var(--green)', icon: 'check_circle' },
+  failed: { text: '失败', color: 'var(--red)', icon: 'close_circle' },
 }
 
 /** 单题判定：文案 + 图标 + 颜色。判定不能只靠颜色，每种都有图标和文字 */
