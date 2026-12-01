@@ -6,7 +6,7 @@ import { selfCheck } from '../selfcheck'
 import type { LabSpec, LessonSpec } from './types'
 import { springSpec as SPRING_SPEC } from './spring.fixture'
 import { leverSpec } from './lever.fixture'
-import { titrationSpec } from './kits.fixture'
+import { titrationSpec, precipitationSpec } from './kits.fixture'
 import { projectileSpec, bounceSpec, inclineSpec } from './mechanics.fixture'
 
 const lesson = (over: Partial<LessonSpec> = {}): LessonSpec => ({ id: 'l1', title: 't', explain: 'e', steps: [], params: [], state: {}, equations: [], scene: [], readouts: [], ...over })
@@ -259,8 +259,10 @@ describe('拖动 / 点击声明', () => {
     expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
     const t = base(); t.lessons[0].scene.find((p: any) => p.part === 'ball').drag = { param: 'A', axis: 'x', at: '1' }
     expect(selfCheck(t).issues.some(i => i.message.includes('拖动没有效果'))).toBe(true)
-    const u = base(); u.lessons[0].scene.find((p: any) => p.part === 'ball').tap = { param: 'A' }
-    expect(validateSpec(u).some(i => i.message.includes('开关或下拉'))).toBe(true)
+    const u = base(); u.lessons[0].scene.find((p: any) => p.part === 'ball').tap = { param: 'A', step: -1 }
+    expect(validateSpec(u).some(i => i.message.includes('step 须是正数'))).toBe(true)
+    u.lessons[0].scene.find((p: any) => p.part === 'ball').tap = { param: 'nope' }
+    expect(validateSpec(u).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
   })
   it('杠杆钩码拖动：绑定的参数必须出现在力臂表达式里', () => {
     const s = structuredClone(leverSpec) as any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -321,5 +323,18 @@ describe('拖动 / 点击声明', () => {
     const inc = run(inclineSpec.lessons[0], { th: 30, fr: 0 })
     expect(inc.state.s).toBeCloseTo(3.6, 6)
     expect(inc.state.v).toBeCloseTo(Math.sqrt(2 * 4.9 * 3.6), 2)
+  })
+  it('硫酸铜 + 氢氧化钠：按化学计量数反应，恰好在 10 mL 完全沉淀', () => {
+    const l = precipitationSpec.lessons[0]
+    const at = (V: number) => { const sim = new Simulation(l); sim.setParam('V', V); return sim.derived }
+    expect(at(5).cu).toBeCloseTo(50, 6)
+    expect(at(10).cu).toBeCloseTo(0, 6)
+    expect(at(10).m).toBeCloseTo(97.56, 2)
+    expect(at(15).m).toBeCloseTo(97.56, 2)          // 过量后沉淀量不再增加
+    const s = structuredClone(precipitationSpec) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+    s.lessons[0].scene.find((p: any) => p.part === 'stream').of = 'zz'
+    expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
+    delete s.lessons[0].scene.find((p: any) => p.part === 'stream').flow; delete s.lessons[0].scene.find((p: any) => p.part === 'stream').of
+    expect(validateSpec(s).some(i => i.message.includes('of（参数名）或 flow'))).toBe(true)
   })
 })

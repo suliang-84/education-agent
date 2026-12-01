@@ -60,8 +60,8 @@ export interface PartBase {
   material?: MaterialKind
   /** 可拖动（一个或两个方向，每个方向绑一个 slider 参数） */
   drag?: DragSpec | DragSpec[]
-  /** 可点击：点一下切换开关参数（switch）或轮换下拉参数（select）的取值 */
-  tap?: { param: string }
+  /** 可点击：点一下切换开关参数（switch）/ 轮换下拉参数（select）；滑块参数每点一次增加 step（按住不放持续增加，如放液、滴加）；when > 0 时才生效（如滴管要先拖到烧杯上方） */
+  tap?: { param: string; step?: number; when?: Num }
   rot?: Vec3
   scale?: Num
   visible?: Num
@@ -138,7 +138,13 @@ export type PartSpec = PartBase & (
   | { part: 'tone'; id?: string; frequency: Num; volume: Num; wave?: 'sine' | 'square' | 'triangle' | 'sawtooth' }
   // ── 化学仪器套件 ──
   /** 玻璃仪器：kind 选形状，level（0～1）是液面高度占容器的比例，liquid 是液体颜色，liquidBy 让液体颜色随表达式变化（如 pH） */
-  | { part: 'vessel'; id?: string; kind: 'beaker' | 'tube' | 'flask' | 'cylinder' | 'burette' | 'bottle'; pos: Vec3; level: Num; liquid?: string; liquidBy?: LiquidBy }
+  | { part: 'vessel'; id?: string; kind: 'beaker' | 'tube' | 'flask' | 'cylinder' | 'burette' | 'bottle'; pos: Vec3; level: Num; liquid?: string; liquidBy?: LiquidBy
+      /** 沉淀：color 是沉淀颜色，amount（0～1）是沉淀量；turbid 让溶液变浑浊（expr 0～1，向 color 过渡） */
+      sediment?: { color: string; amount: Num }; turbid?: { expr: string; color: string } }
+  /** 滴管：pos 是管口（滴出液体的位置），向上延伸；liquid 是管里液体 */
+  | { part: 'dropper'; id?: string; pos: Vec3; liquid?: string }
+  /** 液流：from → to 的一股液体（滴定管放液、滴管滴加）。of = 参数名，该参数刚被改动（点击 / 按住 / 拖滑块）时才流出；flow（>0）是额外条件 */
+  | { part: 'stream'; id?: string; from: Vec3; to: Vec3; liquid?: string; of?: string; flow?: Num }
   /** 酒精灯：flame（0～1）是火焰大小，0 为熄灭 */
   | { part: 'lamp'; id?: string; pos: Vec3; flame: Num }
   /** 气泡：在 pos 为底面中心、半径 radius、高度 height 的圆柱范围内上升；rate（0～1）控制气泡多少 */

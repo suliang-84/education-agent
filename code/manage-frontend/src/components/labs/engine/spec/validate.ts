@@ -4,7 +4,7 @@ import { LIMITS, SUPPORTED_SCHEMA_MAJOR, type LabSpec, type LessonSpec, type Num
 
 const SUBJECTS = ['math', 'physics', 'chemistry']
 const PARTS = ['ball', 'box', 'cylinder', 'cone', 'torus', 'plane', 'grid', 'axes', 'curve', 'path', 'arc', 'line', 'polyline', 'group', 'lever', 'spring', 'arrow', 'label',
-  'battery', 'resistor', 'bulb', 'switch', 'meter', 'flow', 'vessel', 'lamp', 'bubbles', 'stand', 'particles', 'vectorfield', 'tone']
+  'battery', 'resistor', 'bulb', 'switch', 'meter', 'flow', 'vessel', 'lamp', 'bubbles', 'stand', 'particles', 'vectorfield', 'tone', 'dropper', 'stream']
 const VESSELS = ['beaker', 'tube', 'flask', 'cylinder', 'burette', 'bottle']
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/
 
@@ -32,7 +32,7 @@ export function paramEdges(p: ParamSpec): number[] {
 }
 
 /** 部件里哪些字段是「数值或表达式」（含数组）：校验和自检都按它遍历 */
-export const EXPR_KEYS = ['pos', 'from', 'to', 'vec', 'center', 'rot', 'size', 'points', 'radius', 'height', 'scale', 'visible', 'opacity', 'angle', 'value', 'level', 'brightness', 'closed', 'speed', 'flame', 'rate', 'frequency', 'volume'] as const
+export const EXPR_KEYS = ['pos', 'from', 'to', 'vec', 'center', 'rot', 'size', 'points', 'radius', 'height', 'scale', 'visible', 'opacity', 'angle', 'value', 'level', 'brightness', 'closed', 'speed', 'flame', 'rate', 'frequency', 'volume', 'flow'] as const
 
 /** 校验规格，返回问题列表（空数组 = 通过）。只做结构与表达式静态检查，数值发散由自检负责。 */
 export function validateSpec(raw: unknown): SpecIssue[] {
@@ -190,9 +190,9 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
     if (!Array.isArray(v) || v.length !== 3) return add(path, '必须是 3 维')
     v.forEach((c, j) => check(c, `${path}[${j}]`))
   }
-  const vecKeys = ['pos', 'vec', 'center', 'rot', ...(['line', 'spring', 'arrow', 'switch'].includes(s.part) ? ['from', 'to'] : []), ...(s.part === 'box' ? ['size'] : [])]
+  const vecKeys = ['pos', 'vec', 'center', 'rot', ...(['line', 'spring', 'arrow', 'switch', 'stream'].includes(s.part) ? ['from', 'to'] : []), ...(s.part === 'box' ? ['size'] : [])]
   for (const k of vecKeys) if (s[k] !== undefined) vec3(s[k], `${sp}.${k}`)
-  const scalarKeys = ['radius', 'height', 'scale', 'visible', 'opacity', 'angle', 'value', 'level', 'brightness', 'closed', 'speed', 'flame', 'rate', 'frequency', 'volume', ...(s.part === 'arc' ? ['from', 'to'] : [])]
+  const scalarKeys = ['radius', 'height', 'scale', 'visible', 'opacity', 'angle', 'value', 'level', 'brightness', 'closed', 'speed', 'flame', 'rate', 'frequency', 'volume', 'flow', ...(s.part === 'arc' ? ['from', 'to'] : [])]
   for (const k of scalarKeys) if (s[k] !== undefined) check(s[k], `${sp}.${k}`)
   if (s.part === 'polyline' || s.part === 'flow') {
     if (!Array.isArray(s.points) || s.points.length < 2 || s.points.length > 32) add(`${sp}.points`, '折线需要 2～32 个点')
@@ -200,7 +200,7 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
   }
   if (s.part === 'plane' && s.size !== undefined && !(Array.isArray(s.size) && s.size.length === 2 && s.size.every(Number.isFinite))) add(`${sp}.size`, 'plane 的 size 须是 [宽, 深]')
   for (const k of ['color']) if (s[k] !== undefined && !(typeof s[k] === 'string' && COLOR_RE.test(s[k] as string))) add(`${sp}.${k}`, '颜色须是 #rrggbb')
-  const NOT_PICKABLE = ['label', 'grid', 'axes', 'curve', 'path', 'arc', 'plane', 'particles', 'vectorfield', 'tone']
+  const NOT_PICKABLE = ['label', 'grid', 'axes', 'curve', 'path', 'arc', 'plane', 'particles', 'vectorfield', 'tone', 'stream']
   const NOT_DRAGGABLE = [...NOT_PICKABLE, 'line', 'polyline', 'spring', 'arrow', 'lever', 'flow', 'bubbles', 'stand', 'lamp']
   if (s.material !== undefined) {
     if (!['ball', 'box', 'cylinder', 'cone', 'torus', 'plane'].includes(s.part)) add(`${sp}.material`, `${s.part} 不支持 material（仅 ball / box / cylinder / cone / torus / plane）`)
@@ -225,7 +225,10 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
     const prm = lessonParams?.find(q => q.key === t?.param)
     if (NOT_PICKABLE.includes(s.part)) add(`${sp}.tap`, `${s.part} 不能点击`)
     else if (!prm) add(`${sp}.tap`, `tap.param「${t?.param}」不是本课时的参数`)
-    else if (prm.type !== 'switch' && prm.type !== 'select') add(`${sp}.tap`, '点击只能切换开关或下拉参数')
+    else {
+      if (t && (t as { step?: unknown }).step !== undefined && !(Number.isFinite((t as { step: number }).step) && (t as { step: number }).step > 0)) add(`${sp}.tap.step`, 'step 须是正数')
+      if (t && (t as { when?: unknown }).when !== undefined) check((t as { when: unknown }).when, `${sp}.tap.when`)
+    }
   }
   if (s.colorBy !== undefined) {
     const c = s.colorBy as { expr?: string; from?: string; to?: string; min?: number; max?: number }
@@ -254,7 +257,25 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
     case 'polyline': case 'flow':
       if (s.width !== undefined && !(typeof s.width === 'number' && s.width >= 0.005 && s.width <= 0.2)) add(`${sp}.width`, 'width 须在 0.005～0.2 之间')
       break
+    case 'dropper':
+      if (s.liquid !== undefined && !solutionColor(s.liquid)) add(`${sp}.liquid`, '液体颜色须是 #rrggbb 或常见溶液名')
+      break
+    case 'stream':
+      if (s.liquid !== undefined && !solutionColor(s.liquid)) add(`${sp}.liquid`, '液体颜色须是 #rrggbb 或常见溶液名')
+      if (s.of === undefined && s.flow === undefined) add(sp, 'stream 需要 of（参数名）或 flow（表达式）')
+      if (s.of !== undefined && !lessonParams?.some(q => q.key === s.of)) add(`${sp}.of`, `of「${String(s.of)}」不是本课时的参数`)
+      break
     case 'vessel':
+      if (s.sediment !== undefined) {
+        const d = s.sediment as { color?: string; amount?: unknown }
+        if (!solutionColor(d?.color)) add(`${sp}.sediment.color`, '沉淀颜色须是 #rrggbb 或常见溶液名')
+        check(d?.amount, `${sp}.sediment.amount`)
+      }
+      if (s.turbid !== undefined) {
+        const d = s.turbid as { expr?: string; color?: string }
+        check(d?.expr, `${sp}.turbid.expr`)
+        if (!solutionColor(d?.color)) add(`${sp}.turbid.color`, '浑浊颜色须是 #rrggbb 或常见溶液名')
+      }
       if (!VESSELS.includes(s.kind as string)) add(`${sp}.kind`, `kind 只能是 ${VESSELS.join(' / ')}`)
       if (s.liquid !== undefined && !solutionColor(s.liquid)) add(`${sp}.liquid`, `液体颜色须是 #rrggbb 或常见溶液名（${Object.keys(SOLUTIONS).join(' / ')}）`)
       if (s.liquidBy !== undefined) {

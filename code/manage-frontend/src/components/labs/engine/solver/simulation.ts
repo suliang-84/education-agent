@@ -89,6 +89,10 @@ export class Simulation {
 
   env(): Env { return { ...this.params, ...this.state, ...this.derived, ...this.measured, t: this.t } }
 
+  /** 参数最近一次被改动的时间（毫秒时间戳）：用来让「液流」只在学生正在操作时出现 */
+  private touched: Record<string, number> = {}
+  recentlyChanged(key: string, ms: number): boolean { return key in this.touched && Date.now() - this.touched[key] < ms }
+
   setParam(key: string, v: number) {
     const p = this.lesson.params.find(q => q.key === key)
     if (!p) return
@@ -98,6 +102,7 @@ export class Simulation {
       v = opts.reduce((best, o) => (Math.abs(o - v) < Math.abs(best - v) ? o : best), opts[0] ?? v)
     } else if (p.type === 'switch') v = v > 0 ? 1 : 0
     else { const [lo, hi] = paramRange(p); v = Math.min(hi, Math.max(lo, v)) }
+    if (this.params[key] !== v) this.touched[key] = Date.now()
     this.params[key] = v
     if (p.resets) this.reset()
     else this.refreshDerived()

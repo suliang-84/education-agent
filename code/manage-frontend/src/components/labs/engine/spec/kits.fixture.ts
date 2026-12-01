@@ -81,9 +81,10 @@ export const titrationSpec: LabSpec = {
     scene: [
       { part: 'plane', y: -0.02, size: [9, 6], color: '#e3e8ef' },
       { part: 'stand', pos: [-1.9, 0, 0], height: 4.4 },
-      { part: 'vessel', kind: 'burette', pos: [0, 1.55, 0], level: '1 - V / 30', liquid: 'water' },
+      { part: 'vessel', kind: 'burette', pos: [0, 1.55, 0], level: '1 - V / 30', liquid: 'water', tap: { param: 'V', step: 0.5 } },   // 点一下放 0.5 mL，按住不放持续放液
+      { part: 'stream', from: [0, 1.55, 0], to: [0, '(0.32 + 0.0045 * V) * 1.3 * 0.92', 0], liquid: 'water', of: 'V' },
       { part: 'vessel', kind: 'flask', pos: [0, 0, 0], level: '0.32 + 0.0045 * V', liquid: 'water', liquidBy: { expr: 'pH', indicator: 'phenolphthalein' } },
-      { part: 'label', pos: [0.8, 2.7, 0], text: 'NaOH 溶液' },
+      { part: 'label', pos: [0.8, 2.7, 0], text: 'NaOH 溶液（点击或按住滴定管放液）' },
       { part: 'label', pos: [0, -0.25, 0], text: '盐酸 + 酚酞' },
       {
         part: 'group', pos: [2.2, 0.4, 0],
@@ -143,5 +144,44 @@ export const heatingSpec: LabSpec = {
       { label: '状态', expr: 'boil', digits: 0 },
     ],
     charts: [{ title: 'T-t（升温曲线）', x: 't', y: 'T', yLabel: 'T/℃', window: 60 }],
+  }],
+}
+
+/** 硫酸铜与氢氧化钠：CuSO₄ + 2NaOH = Cu(OH)₂↓ + Na₂SO₄。拖动滴管到烧杯上方，点击或按住滴加，看蓝色溶液变浅、出现蓝色絮状沉淀 */
+export const precipitationSpec: LabSpec = {
+  schema_version: '1.0',
+  meta: { code: 'cuso4-naoh', name: '硫酸铜与氢氧化钠的反应', subject: 'chemistry', grade: '初三' },
+  suggested_kps: ['复分解反应', '沉淀', '化学方程式', '物质的量'],
+  lessons: [{
+    id: 'l1', title: '蓝色絮状沉淀是怎么出现的',
+    explain: '烧杯里是 10 mL 0.1 mol/L 的硫酸铜溶液（蓝色，含 1 mmol Cu²⁺），滴管里是 0.2 mol/L 的 NaOH。反应：CuSO₄ + 2NaOH = Cu(OH)₂↓ + Na₂SO₄。1 mmol Cu²⁺ 需要 2 mmol OH⁻，即滴入 10 mL NaOH 时恰好完全反应：蓝色的 Cu²⁺ 全部变成蓝色絮状沉淀，上层清液变为无色。',
+    steps: ['把滴管拖到烧杯正上方', '点击滴管滴加一次，按住不放持续滴加', '观察溶液颜色、沉淀量和下方读数的变化'],
+    quests: [
+      { ask: '往烧杯里滴入 5 mL NaOH 溶液，观察现象并记录。', check: '0.3 - abs(V - 5)', measure: { label: '滴入 NaOH', expr: 'V', unit: ' mL', target: 5, digits: 1 }, summary: '5 mL 0.2 mol/L NaOH 含 1 mmol OH⁻，只能使一半的 Cu²⁺ 沉淀：蓝色变浅，出现少量蓝色絮状沉淀。' },
+      { ask: '继续滴加，到恰好完全反应（上层清液变无色，沉淀量最多）时记录。', check: '0.25 - abs(V - 10)', measure: { label: '滴入 NaOH', expr: 'V', unit: ' mL', target: 10, digits: 1 }, summary: 'CuSO₄ + 2NaOH = Cu(OH)₂↓ + Na₂SO₄：1 mmol Cu²⁺ 需要 2 mmol OH⁻，即 10 mL NaOH；此时 Cu²⁺ 全部沉淀，溶液不再是蓝色。' },
+      { ask: '再多滴几毫升（滴入超过 14 mL），观察沉淀还会增加吗？记录沉淀质量。', check: 'V - 13.9', measure: { label: '沉淀质量', expr: 'm', unit: ' mg', digits: 1 }, summary: 'Cu²⁺ 已经全部沉淀，NaOH 过量，沉淀质量不再增加（约 97.6 mg），多出来的 OH⁻ 留在溶液里。' },
+    ],
+    params: [
+      { key: 'dx', label: '滴管位置', min: -2.4, max: 0, step: 0.05, default: -2.2 },
+      { key: 'V', label: '滴入 NaOH 体积', unit: 'mL', min: 0, max: 15, step: 0.5, default: 0 },
+    ],
+    state: {},
+    equations: [],
+    // ext：反应进行的程度（Cu²⁺ 被沉淀的比例）；m：Cu(OH)₂ 的质量（1 mmol × 97.56 g/mol = 97.56 mg）
+    derived: [{ name: 'ext', expr: 'min(V / 10, 1)' }, { name: 'm', expr: '97.56 * ext' }, { name: 'cu', expr: '100 * (1 - ext)' }],
+    scene: [
+      { part: 'plane', y: -0.02, size: [9, 5], color: '#e3e8ef' },
+      { part: 'vessel', kind: 'beaker', pos: [0, 0, 0], level: '0.3 + 0.012 * V', liquid: 'cuso4', liquidBy: { expr: 'ext', stops: [[0, '#1b7fe8'], [1, '#e6f3f8']] }, turbid: { expr: '3 * ext * (1 - ext)', color: '#6fb3ee' }, sediment: { color: '#3b8fe0', amount: 'ext' } },
+      { part: 'dropper', pos: ['dx', 1.9, 0], liquid: 'water', drag: { param: 'dx', axis: 'x' }, tap: { param: 'V', step: 0.5, when: 'step(0.4 - abs(dx))' } },
+      { part: 'stream', from: ['dx', 1.9, 0], to: ['dx', '(0.3 + 0.012 * V) * 0.92', 0], liquid: 'water', of: 'V', flow: 'step(0.4 - abs(dx))' },
+      { part: 'label', pos: [0, -0.3, 0], text: 'CuSO₄ 溶液' },
+      { part: 'label', pos: ['dx', 3.5, 0], text: 'NaOH 滴管（拖到烧杯上方，点击 / 按住滴加）' },
+    ],
+    camera: { position: [0, 1.7, 6.5], target: [0, 1.4, 0] },
+    readouts: [
+      { label: '滴入 NaOH', expr: 'V', unit: 'mL', digits: 1 },
+      { label: '剩余 Cu²⁺', expr: 'cu', unit: '%', digits: 0 },
+      { label: '沉淀 Cu(OH)₂', expr: 'm', unit: 'mg', digits: 1 },
+    ],
   }],
 }

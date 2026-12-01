@@ -28,7 +28,9 @@ export class LabScene {
   /** 学生在场景里拖动 / 点击器具时，请求改某个参数 */
   onParam: (key: string, value: number) => void = () => {}
   private inter: Interactive[] = []
-  private drag: { it: Interactive; plane: THREE.Plane; frame: THREE.Object3D; tables: { axis: number; key: string; vals: number[]; coords: number[]; off: number }[]; x: number; y: number; moved: boolean } | null = null
+  private drag: { it: Interactive; plane: THREE.Plane; frame: THREE.Object3D; tables: { axis: number; key: string; vals: number[]; coords: number[]; off: number }[]; x: number; y: number; moved: boolean; held: boolean } | null = null
+  private holdTimer = 0
+  private holdIv = 0
   private ray = new THREE.Raycaster()
 
   constructor(private host: HTMLElement, dark: boolean) {
@@ -192,8 +194,16 @@ export class LabScene {
       const cur = sim.valueWith(at, {})
       return [{ axis, key: d.param, vals, coords, off: cur - local.getComponent(axis) }]
     })
-    this.drag = { it, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()).negate(), point), frame, tables, x: e.clientX, y: e.clientY, moved: false }
-    if (tables.length) { this.controls.enabled = false; this.renderer.domElement.setPointerCapture(e.pointerId) }
+    this.drag = { it, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()).negate(), point), frame, tables, x: e.clientX, y: e.clientY, moved: false, held: false }
+    const tapPrm = it.part.tap ? sim.lesson.params.find(q => q.key === it.part.tap.param) : undefined
+    if (tapPrm && tapPrm.type !== 'switch' && tapPrm.type !== 'select') {   // 滑块参数：按住不放持续增加（放液、滴加）
+      this.holdTimer = window.setTimeout(() => {
+        if (!this.drag || this.drag.moved) return
+        this.drag.held = true
+        this.holdIv = window.setInterval(() => this.applyTap(it), 110)
+      }, 280)
+    }
+    if (tables.length || it.part.tap) { this.controls.enabled = false; this.renderer.domElement.setPointerCapture(e.pointerId) }
   }
 
   private onMove = (e: PointerEvent) => {
@@ -204,7 +214,7 @@ export class LabScene {
       el.style.cursor = h ? (h.it.part.drag ? 'grab' : 'pointer') : ''
       return
     }
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 && !d.held) { d.moved = true; this.stopHold() }
     if (!d.moved || !d.tables.length) return
     const r = this.renderer.domElement.getBoundingClientRect()
     this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera)
@@ -229,15 +239,25 @@ export class LabScene {
     this.controls.enabled = true
     this.renderer.domElement.style.cursor = ''
     try { this.renderer.domElement.releasePointerCapture(e.pointerId) } catch { /* 未捕获 */ }
-    if (!d || d.moved || !d.it.part.tap || !this.sim) return
-    const prm = this.sim.lesson.params.find(q => q.key === d.it.part.tap.param)
+    this.stopHold()
+    if (!d || d.moved || d.held || !d.it.part.tap || !this.sim) return
+    this.applyTap(d.it)
+  }
+
+  private stopHold() { clearTimeout(this.holdTimer); clearInterval(this.holdIv) }
+
+  private applyTap(it: Interactive) {
+    if (!this.sim) return
+    const tap = it.part.tap
+    if (tap.when !== undefined && this.sim.value(tap.when) <= 0) return
+    const prm = this.sim.lesson.params.find(q => q.key === tap.param)
     if (!prm) return
     const cur = this.sim.params[prm.key]
     if (prm.type === 'switch') this.onParam(prm.key, cur > 0 ? 0 : 1)
     else if (prm.type === 'select' && prm.options?.length) {
       const i = prm.options.findIndex(o => o.value === cur)
       this.onParam(prm.key, prm.options[(i + 1) % prm.options.length].value)
-    }
+    } else this.onParam(prm.key, cur + (tap.step ?? prm.step ?? 1))
   }
 
   private clear() {
@@ -245,6 +265,7 @@ export class LabScene {
     this.updaters = []
     this.inter = []
     this.drag = null
+    this.stopHold()
     for (const o of [...this.scene.children]) {
       if (o instanceof THREE.Light) continue
       this.scene.remove(o)

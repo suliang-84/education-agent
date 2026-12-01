@@ -86,7 +86,7 @@ def test_system_prompt_documents_every_part_and_the_safety_rules():
     for part in ("ball", "box", "cylinder", "cone", "torus", "plane", "grid", "axes", "spring", "arrow", "label", "curve", "path", "arc", "lever", "line", "polyline", "group",
                  "battery", "resistor", "bulb", "switch", "meter", "flow", "vessel", "lamp", "bubbles", "stand", "particles", "vectorfield", "tone"):
         assert f'"part":"{part}"' in SYSTEM_PROMPT, part
-    for rule in ("可交互", "phenolphthalein", "cuso4", "indicator", "drag", "tap", "material", "glass", "JSON Pointer", "不要用 $", "schema_version", "records_at_least", "不支持"):
+    for rule in ("可交互", "phenolphthalein", "cuso4", "dropper", "stream", "sediment", "indicator", "drag", "tap", "material", "glass", "JSON Pointer", "不要用 $", "schema_version", "records_at_least", "不支持"):
         assert rule in SYSTEM_PROMPT, rule
 
 

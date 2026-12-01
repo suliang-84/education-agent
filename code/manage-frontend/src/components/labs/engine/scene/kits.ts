@@ -182,6 +182,43 @@ export function makeKit(p: AnyPart, sim: Simulation, updaters: Updater[]): Built
       })
       return { obj: pv, primary: pv }
     }
+    case 'dropper': {
+      // 滴管：玻璃管 + 橡胶胶头；pos 是管口，向上延伸
+      const pv = new THREE.Group()
+      const glassM = new THREE.MeshPhysicalMaterial({ color: '#e4f3fa', transparent: true, opacity: 0.3, roughness: 0.03, clearcoat: 1, envMapIntensity: 1.5, depthWrite: false })
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.022, 0.28, 20, 1, true), glassM); tip.position.y = 0.14
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.95, 20, 1, true), glassM); tube.position.y = 0.28 + 0.475
+      const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.02, 0.62, 18), new THREE.MeshPhysicalMaterial({ color: solutionColor(p.liquid) ?? '#cfe9f5', transparent: true, opacity: 0.85, roughness: 0.05, clearcoat: 1 })); liquid.position.y = 0.3
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 24, 18), new THREE.MeshPhysicalMaterial({ color: '#c0392b', roughness: 0.75 })); bulb.scale.set(1, 1.35, 1); bulb.position.y = 1.23 + 0.2
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20), new THREE.MeshPhysicalMaterial({ color: '#2b2f38', roughness: 0.6 })); collar.position.y = 1.23
+      pv.add(tip, tube, liquid, bulb, collar)
+      const g = new THREE.Group(); g.add(pv)
+      updaters.push(() => pv.position.copy(vec(sim, p.pos)))
+      return { obj: g, primary: pv }
+    }
+    case 'stream': {
+      // 液流：一股细线 + 向下掉的液滴 + 落点的涟漪；只在学生操作时出现（of 参数刚被改动）或 flow > 0
+      const mat = new THREE.MeshPhysicalMaterial({ color: solutionColor(p.liquid) ?? '#cfe9f5', transparent: true, opacity: 0.85, roughness: 0.04, clearcoat: 1, envMapIntensity: 1.2 })
+      const root = new THREE.Group()
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), mat)
+      const drops = [0, 1, 2].map(() => new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), mat))
+      const ripple = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 6, 28), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false })); ripple.rotation.x = Math.PI / 2
+      root.add(body, ripple, ...drops)
+      const up = new THREE.Vector3(0, 1, 0); let amt = 0
+      updaters.push(() => {
+        const gate = p.flow === undefined || val(p.flow) > 0
+        const on = gate && (p.of ? sim.recentlyChanged(p.of, 260) : true)
+        amt += ((on ? 1 : 0) - amt) * 0.35
+        root.visible = amt > 0.03
+        if (!root.visible) return
+        const a = vec(sim, p.from), b = vec(sim, p.to), dir = b.clone().sub(a), len = Math.max(1e-4, dir.length()); dir.normalize()
+        body.position.copy(a).addScaledVector(dir, len / 2); body.quaternion.setFromUnitVectors(up, dir); body.scale.set(0.022 * amt, len, 0.022 * amt)
+        drops.forEach((d, i) => { const f = ((sim.t * 0 + performance.now() / 420 + i / 3) % 1); d.position.copy(a).addScaledVector(dir, len * f); d.scale.setScalar(0.04 * amt * (1 - 0.3 * f)) })
+        const r = (performance.now() / 500) % 1
+        ripple.position.copy(b); ripple.scale.setScalar(0.06 + 0.22 * r); (ripple.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - r) * amt
+      })
+      return { obj: root }
+    }
     case 'stand': {
       const H = p.height ?? 3, pv = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: '#4b5563' })
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.9), m); base.position.y = 0.05
@@ -215,10 +252,18 @@ function vessel(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
   const pv = new THREE.Group()
   const glass = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 48), new THREE.MeshPhysicalMaterial({ color: '#e4f3fa', transparent: true, opacity: 0.22, side: THREE.DoubleSide, roughness: 0.03, metalness: 0, ior: 1.5, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, depthWrite: false }))
   pv.add(glass)
-  const liquidMat = new THREE.MeshPhysicalMaterial({ color: solutionColor(p.liquid) ?? '#74c0fc', transparent: true, opacity: 0.8, roughness: 0.05, ior: 1.33, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 })
+  const liquidMat = new THREE.MeshPhysicalMaterial({ color: solutionColor(p.liquid) ?? '#74c0fc', transparent: true, opacity: p.sediment ? 0.55 : 0.8, roughness: 0.05, ior: 1.33, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 })
   const liquid = new THREE.Mesh(new THREE.BufferGeometry(), liquidMat); pv.add(liquid)
+  const surface = new THREE.Mesh(new THREE.CircleGeometry(1, 40), liquidMat); surface.rotation.x = -Math.PI / 2; pv.add(surface)   // 液面：法线朝上（旋转体的顶盖法线朝下会发黑）
   const ramp = p.liquidBy ? liquidRamp(p.liquidBy) : null
   const tmp = new THREE.Color(); let lastLevel = -1
+  const turbidColor = p.turbid ? new THREE.Color(solutionColor(p.turbid.color) ?? '#f2f3ee') : null
+  let sediment: THREE.Mesh | null = null; const flocs: THREE.Mesh[] = []
+  if (p.sediment) {
+    const sm = new THREE.MeshStandardMaterial({ color: solutionColor(p.sediment.color) ?? '#4fa3e0', roughness: 0.9 })
+    sediment = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 28), sm); pv.add(sediment)
+    for (let i = 0; i < 16; i++) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), sm); flocs.push(f); pv.add(f) }
+  }
   /** 在轮廓上取高度 y 处的内半径（线性插值），略小于外壁 */
   const radiusAt = (y: number) => { for (let i = 1; i < prof.length; i++) if (y <= prof[i][1]) { const [r0, y0] = prof[i - 1], [r1, y1] = prof[i]; return (r0 + (r1 - r0) * ((y - y0) / ((y1 - y0) || 1))) * 0.93 } return prof[prof.length - 1][0] * 0.93 }
   updaters.push(() => {
@@ -229,12 +274,24 @@ function vessel(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
       liquid.geometry.dispose()
       const top = Math.max(0.0001, lv * H * 0.92), pts: THREE.Vector2[] = [new THREE.Vector2(0, 0.01)]
       for (const [, y] of prof) if (y > 0.01 && y < top) pts.push(new THREE.Vector2(radiusAt(y), y))
-      pts.push(new THREE.Vector2(radiusAt(top), top), new THREE.Vector2(0, top))
-      liquid.geometry = new THREE.LatheGeometry(pts.sort((a, b) => a.y - b.y || b.x - a.x), 48); liquid.visible = lv > 0.005
+      pts.push(new THREE.Vector2(radiusAt(top), top))
+      surface.position.y = top; surface.scale.setScalar(radiusAt(top))
+      liquid.geometry = new THREE.LatheGeometry(pts.sort((a, b) => a.y - b.y || b.x - a.x), 48); liquid.visible = surface.visible = lv > 0.005
     }
     if (p.liquidBy) {
       const v = sim.value(p.liquidBy.expr)
       liquidMat.color.copy(ramp!(Number.isFinite(v) ? v : 0, tmp))
+    }
+    if (p.turbid) {   // 浑浊：悬浮的细小沉淀让溶液向沉淀色过渡、变得不透明
+      const t = Math.min(1, Math.max(0, sim.value(p.turbid.expr) || 0))
+      liquidMat.color.lerp(turbidColor!, t); liquidMat.opacity = (p.sediment ? 0.55 : 0.8) + 0.3 * t
+    }
+    if (sediment) {   // 沉淀：沉在容器底部的一层，越多越厚
+      const amt = Math.min(1, Math.max(0, sim.value(p.sediment.amount) || 0))
+      sediment.visible = amt > 0.01
+      const r = radiusAt(0.03) * 0.97, hgt = 0.02 + amt * 0.22 * H
+      sediment.scale.set(r, hgt, r); sediment.position.y = hgt / 2
+      flocs.forEach((f, i) => { f.visible = amt > 0.01; const a = i * 2.399, rr = r * 0.75 * Math.sqrt((i + 0.5) / flocs.length); f.position.set(Math.cos(a) * rr, hgt + 0.01, Math.sin(a) * rr); f.scale.setScalar(0.02 + 0.05 * amt * (0.5 + ((i * 7) % 5) / 8)) })
     }
   })
   const g = new THREE.Group(); g.add(pv)

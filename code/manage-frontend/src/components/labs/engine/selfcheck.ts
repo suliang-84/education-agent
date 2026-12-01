@@ -23,6 +23,12 @@ function collect(part: AnyPart, path: string, out: { path: string; src: Num }[])
     const o = part[side] as { dist?: Num; mass?: Num } | undefined
     if (o && typeof o === 'object') { push(o.dist, `${path}.${side}.dist`); push(o.mass, `${path}.${side}.mass`) }
   }
+  const sed = part.sediment as { amount?: unknown } | undefined
+  if (sed) push(sed.amount, `${path}.sediment.amount`)
+  const tb = part.turbid as { expr?: unknown } | undefined
+  if (tb) push(tb.expr, `${path}.turbid.expr`)
+  const tp = part.tap as { when?: unknown } | undefined
+  if (tp?.when !== undefined) push(tp.when, `${path}.tap.when`)
   if (part.colorBy && typeof (part.colorBy as { expr?: unknown }).expr === 'string') push((part.colorBy as { expr: string }).expr, `${path}.colorBy.expr`)
   if (part.part === 'group') (part.children as AnyPart[]).forEach((c, j) => collect(c, `${path}.children[${j}]`, out))
 }

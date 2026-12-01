@@ -120,6 +120,11 @@ KIT_CHEM = """
   · liquid 优先写溶液名（系统内置真实颜色）：water / colorless（水和无色溶液：盐酸、NaOH、NaCl、石灰水澄清时都是无色，不要涂成蓝色）、cuso4 蓝、cucl2 蓝绿、kmno4 紫红、k2cr2o7 橙、k2cro4 黄、fecl3 棕黄、feso4 浅绿、niso4 绿、coso4 粉红、iodine 碘水棕褐、bromine 溴水橙黄、fescn 血红、limewater 变浑浊的石灰水乳白、starch_iodine 淀粉遇碘蓝黑；也可以写 #rrggbb。
   · 指示剂变色用 liquidBy 的 indicator（按教材变色范围，expr 写 pH）：phenolphthalein 酚酞（8.2 以下无色，8.2～10 粉红到红）、methyl_orange 甲基橙（3.1 以下红，3.1～4.4 橙，4.4 以上黄）、litmus 石蕊（5 以下红，5～8 紫，8 以上蓝）、bromothymol_blue 溴麝香草酚蓝（6 以下黄，6～7.6 绿，7.6 以上蓝）、methyl_red 甲基红、universal 广泛 pH 指示剂（红橙黄绿蓝靛紫）。其他变色用 stops：{"expr":"x","stops":[[数值,"#颜色"],…]}（2～8 个，数值递增）。
   · 水的颜色不随温度变化（加热水不要写 liquidBy）。pH 要用真实公式算（强酸强碱滴定用 H⁺ 浓度的 -log10，终点恰好 pH = 7），实验数据要和教材一致，不确定就在 assumptions 里写明假设。
+  反应现象（滴入其他液体发生化学反应时，必须画出动作和变化，不能只改读数）：
+  · dropper 滴管：{"part":"dropper","pos":["dx",1.9,0],"liquid":"colorless","drag":{"param":"dx","axis":"x"},"tap":{"param":"V","step":0.5,"when":"step(0.4 - abs(dx))"}}，pos 是管口；学生拖滴管到容器上方，点击滴一次、按住持续滴加（tap 绑定「滴入体积」滑块，when>0 才生效）。
+  · stream 液流：{"part":"stream","from":["dx",1.9,0],"to":["dx","液面高度",0],"liquid":"colorless","of":"V","flow":"step(0.4 - abs(dx))"}，学生操作 of 参数时才流出（滴管 / 滴定管放液必配）；滴定管（vessel burette）自己加 "tap":{"param":"V","step":0.5} 即可点击 / 按住放液。
+  · 接收容器的 level 要随滴入体积上升；颜色用 liquidBy（指示剂 / stops，expr 用「反应进行程度」如 ext = min(V / 恰好反应体积, 1)）；沉淀用 "sediment":{"color":"cuso4","amount":"ext"}；悬浮浑浊用 "turbid":{"expr":"3 * ext * (1 - ext)","color":"#6fb3ee"}；气体用 bubbles 的 rate。
+  · 数据按化学计量数算（如 CuSO₄ + 2NaOH：1 mmol Cu²⁺ 需要 2 mmol OH⁻），沉淀质量 = 物质的量 × 摩尔质量，过量后沉淀不再增加。
   要整体放大缩小用 "scale"
 - lamp（酒精灯）：{"part":"lamp","pos":[0,0,0],"flame":"fl"}（flame 0～1，0 熄灭），高约 0.65，火焰在其上方；烧杯放在 y≈1.15 才不会压到火焰
 - bubbles（气泡）：{"part":"bubbles","pos":[0,1.2,0],"radius":0.5,"height":0.6,"rate":"boil"}（在圆柱范围内上升；rate 0～1 控制多少，沸腾、产生气体时用）
