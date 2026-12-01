@@ -2,7 +2,7 @@
   <div class="page-root">
     <div class="page-header">
       <div style="display:flex;align-items:center;gap:12px">
-        <el-button size="small" @click="$router.push('/students')">
+        <el-button size="small" @click="$router.push('/users?tab=students')">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px">
             <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/>
           </svg>

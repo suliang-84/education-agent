@@ -92,6 +92,7 @@
 </template>
 
 <script setup lang="ts">
+const emit = defineEmits<{ (e: 'total', n: number): void }>()   // 通知「用户管理」页：当前列表总数（显示在标签上）
 import { ref, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { parentApi } from '@/api'
@@ -111,6 +112,7 @@ async function loadData() {
     const res = await parentApi.getList({ keyword: keyword.value, page: page.value, limit: pageSize.value })
     parents.value = res.list
     total.value = res.total
+    emit('total', res.total)
   } finally { loading.value = false }
 }
 

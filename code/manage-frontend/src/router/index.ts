@@ -166,23 +166,15 @@ const router = createRouter({
           meta: { title: '编辑测试题目' },
         },
         {
-          path: 'students',
-          name: 'StudentManage',
-          component: () => import('@/views/students/StudentManageView.vue'),
-          meta: { title: '学生管理' },
+          path: 'users',
+          name: 'UserCenter',
+          component: () => import('@/views/users/UserCenterView.vue'),
+          meta: { title: '用户管理' },
         },
-        {
-          path: 'parents',
-          name: 'ParentManage',
-          component: () => import('@/views/students/ParentManageView.vue'),
-          meta: { title: '家长管理' },
-        },
-        {
-          path: 'admin-users',
-          name: 'AdminManage',
-          component: () => import('@/views/students/AdminManageView.vue'),
-          meta: { title: '管理员管理' },
-        },
+        // 旧地址：学生管理 / 家长管理 / 管理员管理已合并为「用户管理」，书签和外部链接仍可用
+        { path: 'students', redirect: '/users?tab=students' },
+        { path: 'parents', redirect: '/users?tab=parents' },
+        { path: 'admin-users', redirect: '/users?tab=admins' },
         {
           path: 'training-config',
           name: 'TrainingConfig',

@@ -1,7 +1,7 @@
 <template>
   <div class="page-root" v-loading="loading">
     <div class="form-topbar">
-      <el-button @click="$router.push('/students')">← 返回</el-button>
+      <el-button @click="$router.push('/users?tab=students')">← 返回</el-button>
       <div style="flex:1" />
       <el-button @click="handleSave" :loading="saving">
         <SvgIcon v-if="!saving" name="save" :size="14" style="margin-right:4px" />

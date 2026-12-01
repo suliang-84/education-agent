@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+const emit = defineEmits<{ (e: 'total', n: number): void }>()   // 通知「用户管理」页：当前列表总数（显示在标签上）
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminUserApi } from '@/api'
@@ -109,6 +110,7 @@ async function loadData() {
   try {
     const res = await adminUserApi.getList()
     adminUsers.value = res.list
+    emit('total', res.list.length)
   } finally { loading.value = false }
 }
 

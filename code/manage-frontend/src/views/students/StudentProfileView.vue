@@ -2,7 +2,7 @@
   <div class="page-root" v-loading="loading">
     <!-- 顶部操作栏 -->
     <div class="form-topbar">
-      <el-button @click="$router.push('/students')">← 返回</el-button>
+      <el-button @click="$router.push('/users?tab=students')">← 返回</el-button>
       <div style="flex:1" />
       <el-date-picker
         v-model="dateRange" type="daterange" :clearable="false" :editable="false"
