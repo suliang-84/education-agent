@@ -178,6 +178,6 @@ watch(() => props.detail, (d) => { noteDraft.value = d?.note || '' }, { immediat
 
 /* 复习记录 */
 
-.wd__foot { display: flex; justify-content: flex-end; gap: 10px; }
+.wd__foot { display: flex; justify-content: flex-end; gap: 15px; }
 .wd__foot :deep(.el-button + .el-button) { margin-left: 0; }
 </style>

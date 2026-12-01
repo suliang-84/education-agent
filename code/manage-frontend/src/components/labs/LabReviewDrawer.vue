@@ -73,5 +73,5 @@ async function submit(decision: 'approve' | 'reject') {
 .rv__list { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
 .rv__item { height: auto; min-height: 30px; margin-right: 0; white-space: normal; line-height: 1.6; }
 .rv__item :deep(.el-checkbox__label) { white-space: normal; font-size: 13.5px; color: var(--text-1); }
-.rv__foot { display: flex; justify-content: flex-end; gap: 10px; }
+.rv__foot { display: flex; justify-content: flex-end; gap: 15px; }
 </style>

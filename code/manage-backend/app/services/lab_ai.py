@@ -135,6 +135,13 @@ def sanitize_text(spec: dict) -> dict:
                 l[k] = to_plain(l[k])
         if isinstance(l.get("steps"), list):
             l["steps"] = [to_plain(s) if isinstance(s, str) else s for s in l["steps"]]
+        for q in l.get("quests") or []:
+            if isinstance(q, dict):
+                for k in ("ask", "summary"):
+                    if isinstance(q.get(k), str):
+                        q[k] = to_plain(q[k])
+                if isinstance(q.get("measure"), dict) and isinstance(q["measure"].get("label"), str):
+                    q["measure"]["label"] = to_plain(q["measure"]["label"])
         if isinstance(l.get("task"), dict):
             for k in ("goal", "summary"):
                 if isinstance(l["task"].get(k), str):

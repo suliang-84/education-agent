@@ -1,6 +1,8 @@
-import { EXPR_KEYS, paramEdges, validateSpec } from './spec/validate'
+import { EXPR_KEYS, paramEdges, paramRange, validateSpec } from './spec/validate'
+import { compile } from './solver/expr'
+import { lessonNames } from './spec/validate'
 import { Simulation } from './solver/simulation'
-import type { LabSpec, Num, PartSpec, SpecIssue } from './spec/types'
+import type { LabSpec, LessonSpec, Num, ParamSpec, PartSpec, SpecIssue } from './spec/types'
 
 export interface SelfCheckResult { ok: boolean; issues: SpecIssue[] }
 
@@ -32,6 +34,59 @@ function walkParts(parts: PartSpec[], path: string, fn: (p: AnyPart, path: strin
   })
 }
 
+/** 一个参数在网格上取哪些值：滑块按 step 取（最多 121 个，超出均匀抽样），没有 step 取 9 个；开关取 0 / 1；下拉取每个选项 */
+function gridValues(q: ParamSpec): number[] {
+  if (q.type === 'switch') return [0, 1]
+  if (q.type === 'select') return (q.options ?? []).map(o => o.value)
+  const lo = q.min ?? 0, hi = q.max ?? 0
+  if (q.step && q.step > 0) {
+    const n = Math.floor((hi - lo) / q.step + 1e-9) + 1, all = Array.from({ length: n }, (_, i) => lo + i * q.step!)
+    return all.length <= 121 ? all : Array.from({ length: 121 }, (_, i) => all[Math.round((i * (all.length - 1)) / 120)])   // 尽量取滑块的真实位置，抽样会漏掉恰好的点
+  }
+  return Array.from({ length: 9 }, (_, i) => lo + ((hi - lo) * i) / 8)
+}
+
+/** 探究题检查：判定条件和反馈表达式必须是有限数；并在参数网格上验证「每道题能做出来、又不是随便什么状态都通过」。
+ *  参数组合太多、无法穷举时，只做「不会处处都通过」的检查，不下「做不出来」的结论。 */
+function checkQuests(l: LessonSpec, p: string, issues: SpecIssue[]) {
+  const qs = l.quests; if (!qs?.length) return
+  const base = new Simulation(l)
+  qs.forEach((q, i) => {
+    if (!Number.isFinite(base.value(q.check))) issues.push({ path: `${p}.quests[${i}].check`, message: '判定条件为 NaN 或无穷' })
+    if (q.measure && !Number.isFinite(base.value(q.measure.expr))) issues.push({ path: `${p}.quests[${i}].measure`, message: '反馈表达式为 NaN 或无穷' })
+    if (q.measure?.target !== undefined && !Number.isFinite(base.value(q.measure.target))) issues.push({ path: `${p}.quests[${i}].measure.target`, message: '目标值为 NaN 或无穷' })
+  })
+  // 静态题：判定条件只用到参数和「只由参数算出的派生量」，调参数就能满足，可以在参数网格上直接判定；
+  // 动态题：用到状态 / 时间 / 测量值，学生要等运动到某个时刻，或先后调整参数，固定参数的模拟看不出能不能做到
+  const paramOnly = new Set(l.params.map(q => q.key))
+  for (const d of l.derived ?? []) { try { if (compile(d.expr, lessonNames(l)).names.every(n => paramOnly.has(n))) paramOnly.add(d.name) } catch { /* 表达式问题已在校验里报告 */ } }
+  const isStatic = (src: string) => { try { return compile(src, lessonNames(l)).names.every(n => paramOnly.has(n)) } catch { return false } }
+  const staticQ = qs.map(q => isStatic(q.check))
+  const dynamic = l.equations.length > 0 && staticQ.some(v => !v)
+  const grids = l.params.map(gridValues), total = grids.reduce((n, g) => n * Math.max(1, g.length), 1)
+  const limit = dynamic ? 40 : 3000
+  const exhaustive = total <= limit
+  // 要试的参数组合：能穷举就全部；否则按固定步长从全部组合里均匀抽 limit 个
+  const picks: number[][] = []
+  const stride = exhaustive ? 1 : Math.max(1, Math.floor(total / limit))
+  for (let n = 0; n < total && picks.length < limit; n += stride) {
+    let r = n; picks.push(grids.map(g => { const v = g[r % g.length]; r = Math.floor(r / g.length); return v }))
+  }
+  const pass = qs.map(() => 0); let samples = 0
+  const sim = new Simulation(l)
+  for (const combo of picks) {
+    sim.reset(); l.params.forEach((q, k) => { sim.params[q.key] = combo[k] }); sim.reset()
+    const look = () => { samples++; qs.forEach((q, i) => { if (sim.value(q.check) > 0) pass[i]++ }) }
+    look()
+    if (dynamic) for (let k = 0; k < 10 && !sim.halted && !sim.diverged; k++) { for (let m = 0; m < 10; m++) sim.advance(0.016); look() }   // 每个组合跑约 1.6 秒，每 0.16 秒查一次
+  }
+  qs.forEach((_q, i) => {
+    const path = `${p}.quests[${i}]`
+    if (samples >= 3 && pass[i] === samples) issues.push({ path, message: '这道题太容易：任何参数状态都能通过，没有判定意义' })
+    else if (exhaustive && staticQ[i] && pass[i] === 0) issues.push({ path, message: `这道题做不出来：在所有参数取值（共 ${picks.length} 种组合）下都不满足判定条件，请检查 check 表达式或目标值` })
+  })
+}
+
 /** 框架自检（不需要 DOM）：规格校验 + 每课时离线跑 seconds 秒，查发散与读数 / 场景表达式 NaN。画面空白检查由 LabEngine.hasContent() 负责。 */
 export function selfCheck(spec: LabSpec, seconds = 5): SelfCheckResult {
   const issues = validateSpec(spec)
@@ -49,6 +104,16 @@ export function selfCheck(spec: LabSpec, seconds = 5): SelfCheckResult {
       const found: { path: string; src: Num }[] = []
       collect(part, path, found)
       for (const f of found) if (!Number.isFinite(sim.value(f.src))) issues.push({ path: f.path.startsWith(path) ? path : f.path, message: `表达式 ${f.src} 结果非有限数` })
+      if (part.drag) {
+        for (const d of ([] as { param: string; axis: string; at?: Num }[]).concat(part.drag as never)) {
+          const prm = l.params.find(q => q.key === d.param)
+          const at = d.at ?? (part.pos as Num[] | undefined)?.['xyz'.indexOf(d.axis)]
+          if (!prm || at === undefined) continue
+          const [lo, hi] = paramRange(prm)
+          const a = sim.valueWith(at, { [d.param]: lo }), b = sim.valueWith(at, { [d.param]: hi })
+          if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) < 1e-6) issues.push({ path: `${path}.drag`, message: `拖动没有效果：${d.axis} 方向的位置不随参数「${d.param}」变化（请把 at 写成该参数的函数）` })
+        }
+      }
       if (part.part === 'curve') {
         const fn = sim.curve(part.fn as string); const a = part.from as number, b = part.to as number; let ok = 0
         for (let n = 0; n <= 100; n++) if (Number.isFinite(fn(a + ((b - a) * n) / 100))) ok++
@@ -65,6 +130,8 @@ export function selfCheck(spec: LabSpec, seconds = 5): SelfCheckResult {
         if (ok < 50) issues.push({ path, message: '参数曲线在区间内大部分点无定义' })
       }
     })
+
+    checkQuests(l, p, issues)
 
     // 参数边界：slider 的两端、switch 的 0 / 1、select 的每个选项，各跑一遍
     for (const q of l.params) for (const edge of paramEdges(q)) {

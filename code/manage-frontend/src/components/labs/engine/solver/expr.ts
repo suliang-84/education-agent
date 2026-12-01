@@ -19,14 +19,14 @@ export interface CompiledExpr {
 
 export const CONSTANTS: Readonly<Record<string, number>> = { PI: Math.PI, E: Math.E }
 
-interface FuncDef { arity: number; fn: (...a: number[]) => number }
+interface FuncDef { arity: number; fn: (...a: number[]) => number; /** 可变参数：参数个数为 arity ～ max（min / max 可以接多个条件） */ max?: number }
 const FUNCS: Readonly<Record<string, FuncDef>> = {
   sqrt: { arity: 1, fn: Math.sqrt }, abs: { arity: 1, fn: Math.abs },
   sin: { arity: 1, fn: Math.sin }, cos: { arity: 1, fn: Math.cos }, tan: { arity: 1, fn: Math.tan },
   asin: { arity: 1, fn: Math.asin }, acos: { arity: 1, fn: Math.acos }, atan: { arity: 1, fn: Math.atan },
   exp: { arity: 1, fn: Math.exp }, ln: { arity: 1, fn: Math.log },
   floor: { arity: 1, fn: Math.floor }, ceil: { arity: 1, fn: Math.ceil }, sign: { arity: 1, fn: Math.sign },
-  min: { arity: 2, fn: Math.min }, max: { arity: 2, fn: Math.max }, pow: { arity: 2, fn: Math.pow },
+  min: { arity: 2, max: 8, fn: Math.min }, max: { arity: 2, max: 8, fn: Math.max }, pow: { arity: 2, fn: Math.pow },
   clamp: { arity: 3, fn: (x, lo, hi) => Math.min(Math.max(x, lo), hi) },
   // 条件与取模：if(c, a, b) 当 c > 0 取 a 否则取 b（两个分支都会求值，所以不要在分支里放会除零的写法）；step(x) = x > 0 ? 1 : 0
   if: { arity: 3, fn: (c, a, b) => (c > 0 ? a : b) }, step: { arity: 1, fn: (x) => (x > 0 ? 1 : 0) },
@@ -135,7 +135,7 @@ class Parser {
           do { args.push(this.expr()) } while (this.eatOp(','))
           this.expectOp(')')
         }
-        if (args.length !== fn.arity) throw new ExprError(`函数 ${p.s} 需要 ${fn.arity} 个参数，实际 ${args.length} 个`)
+        if (args.length < fn.arity || args.length > (fn.max ?? fn.arity)) throw new ExprError(`函数 ${p.s} 需要 ${fn.max ? `${fn.arity}～${fn.max}` : fn.arity} 个参数，实际 ${args.length} 个`)
         return { k: 'call', fn, args }
       }
       if (Object.prototype.hasOwnProperty.call(CONSTANTS, p.s)) return { k: 'num', v: CONSTANTS[p.s] }

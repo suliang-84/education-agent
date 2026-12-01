@@ -86,7 +86,7 @@ def test_system_prompt_documents_every_part_and_the_safety_rules():
     for part in ("ball", "box", "cylinder", "cone", "torus", "plane", "grid", "axes", "spring", "arrow", "label", "curve", "path", "arc", "lever", "line", "polyline", "group",
                  "battery", "resistor", "bulb", "switch", "meter", "flow", "vessel", "lamp", "bubbles", "stand", "particles", "vectorfield", "tone"):
         assert f'"part":"{part}"' in SYSTEM_PROMPT, part
-    for rule in ("JSON Pointer", "不要用 $", "schema_version", "records_at_least", "不支持"):
+    for rule in ("可交互", "drag", "tap", "JSON Pointer", "不要用 $", "schema_version", "records_at_least", "不支持"):
         assert rule in SYSTEM_PROMPT, rule
 
 
@@ -110,6 +110,19 @@ def test_the_prompt_stays_small_for_simple_experiments_and_never_drops_the_core(
     assert simple.startswith(CORE) and full.startswith(CORE) and CORE in SYSTEM_PROMPT
     assert KIT_CIRCUIT not in simple and KIT_CHEM not in simple and KIT_FIELD not in simple
     assert KIT_CIRCUIT in full and KIT_CHEM in full and KIT_FIELD in full
-    assert len(simple) < len(full) * 0.75                                           # 简单实验省下四分之一以上的输入
+    assert len(simple) < len(full) * 0.8                                            # 简单实验省下五分之一以上的输入
     for must in ("events", "switch", "group", "if(c,a,b)", "scale"):
         assert must in simple, must                                                  # 通用能力永远在
+
+
+def test_prompt_teaches_the_three_quests_and_the_judging_convention():
+    for must in ("quests（新实验必须写", "正好 3 道", "值 > 0 为通过", "tol - abs", "min(条件1, 条件2", "measure", "由浅入深", "做不出来", "把 ask 里提到的所有条件都写进去", "不要重复同一种操作"):
+        assert must in CORE, must
+    assert "新实验不要写" in CORE                     # 旧版 task 不再推荐
+
+
+def test_sanitize_text_covers_the_quests():
+    s = copy.deepcopy(SPEC)
+    s["lessons"][0]["quests"] = [{"ask": "令 $x\\le 3$", "check": "1 - x", "summary": "$v^2$", "measure": {"label": "角 $\\theta$", "expr": "x"}}] * 3
+    q = ai.sanitize_text(s)["lessons"][0]["quests"][0]
+    assert "$" not in q["ask"] and "≤" in q["ask"] and "v²" in q["summary"] and "θ" in q["measure"]["label"] and q["check"] == "1 - x"

@@ -9,7 +9,11 @@ export const leverSpec: LabSpec = {
     id: 'l1', title: '探究杠杆的平衡条件',
     explain: '杠杆平衡时：动力 × 动力臂 = 阻力 × 阻力臂，即 m₁·d₁ = m₂·d₂。哪边力矩大，哪边下沉；两边相等时保持水平。',
     steps: ['调整左右钩码的质量和位置', '观察杠杆倾斜方向', '找到让杠杆水平的组合，点「记录数据」'],
-    task: { goal: '找出杠杆平衡时两边质量与力臂的关系', done_when: { records_at_least: 3 }, summary: '平衡时 m₁·d₁ = m₂·d₂：力臂越长越省力，质量与力臂成反比。' },
+    quests: [
+      { ask: '让杠杆保持水平：左边 1 kg、力臂 1 m，右边 1 kg，右边力臂调到多少？', check: 'min(0.05 - abs(m1 - 1), 0.05 - abs(d1 - 1), 0.05 - abs(m2 - 1), 0.05 - abs(d2 - 1))', measure: { label: '右力臂', expr: 'd2', unit: ' m', target: 1, digits: 1 }, summary: '两边质量相等时，力臂也相等，杠杆才平衡。' },
+      { ask: '左边 2 kg、力臂 0.6 m，右边 1 kg：右边力臂调到多少杠杆才水平？', check: 'min(0.05 - abs(m1 - 2), 0.05 - abs(d1 - 0.6), 0.05 - abs(m2 - 1), 0.05 - abs(d2 - 1.2))', measure: { label: '右力臂', expr: 'd2', unit: ' m', target: 1.2, digits: 1 }, summary: 'm₁d₁ = m₂d₂：2 × 0.6 = 1 × 1.2，质量小的一边力臂要更长。' },
+      { ask: '左边 1.5 kg、力臂 1.2 m，右边力臂固定为 0.9 m：右边质量调到多少才平衡？', check: 'min(0.05 - abs(m1 - 1.5), 0.05 - abs(d1 - 1.2), 0.05 - abs(d2 - 0.9), 0.05 - abs(m2 - 2))', measure: { label: '右质量', expr: 'm2', unit: ' kg', target: 2, digits: 1 }, summary: '1.5 × 1.2 = m₂ × 0.9，m₂ = 2 kg：力臂短的一边要挂更重的钩码。' },
+    ],
     params: [
       { key: 'm1', label: '左质量', unit: 'kg', min: 0.2, max: 3, step: 0.1, default: 1 },
       { key: 'd1', label: '左力臂', unit: 'm', min: 0.3, max: 1.8, step: 0.1, default: 1 },
@@ -28,7 +32,7 @@ export const leverSpec: LabSpec = {
     ],
     scene: [
       { part: 'grid', y: -2 },
-      { part: 'lever', length: 4, angle: 'th', left: { dist: 'd1', mass: 'm1' }, right: { dist: 'd2', mass: 'm2' } },
+      { part: 'lever', length: 4, angle: 'th', left: { dist: 'd1', mass: 'm1', drag: 'd1' }, right: { dist: 'd2', mass: 'm2', drag: 'd2' } },
     ],
     camera: { position: [0, 0.8, 6], target: [0, -0.6, 0] },
     readouts: [

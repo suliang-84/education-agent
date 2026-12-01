@@ -3463,6 +3463,9 @@ html[data-theme="dark"] .app-drawer.el-drawer::before {
     }
   }
   .el-drawer__body { padding-top: 10px; }
+  // 底部按钮间距统一 15px：以 gap 为准，去掉 Element Plus 相邻按钮自带的 12px 左外边距，避免叠加
+  .el-drawer__footer > div { display: flex; justify-content: flex-end; gap: 15px; }
+  .el-drawer__footer .el-button + .el-button { margin-left: 0; }
 }
 .app-drawer__title {
   display: inline-flex;

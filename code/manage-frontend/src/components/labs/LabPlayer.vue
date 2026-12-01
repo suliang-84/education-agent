@@ -120,6 +120,7 @@ function drawCharts() {
       <div class="lp__left">
         <section ref="stageWrap" class="surface lp__stage">
           <div ref="host" class="lp__canvas" />
+          <span v-if="snap?.interactive" class="lp__tip">可直接拖动 / 点击场景中的器具</span>
           <div v-if="status === 'loading'" class="lp__mask">
             {{ timedOut ? '加载较慢，请检查网络或在电脑上使用' : '实验加载中…' }}
             <el-button v-if="timedOut" size="small" @click="mount">重新加载</el-button>
@@ -167,8 +168,9 @@ function drawCharts() {
             <button type="button" :disabled="!snap?.records.length" @click="engine?.clearRecords()">清空</button>
           </span>
         </h4>
-        <el-table v-if="snap?.records.length" :data="snap.records.map(r => ({ t: r.t.toFixed(2), ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.toFixed(3)])) }))" size="small" max-height="220">
+        <el-table v-if="snap?.records.length" :data="snap.records.map(r => ({ t: r.t.toFixed(2), q: r.quest ? `第 ${r.quest.no} 题 ${r.quest.ok ? '✓' : '✗'}` : '', ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.toFixed(3)])) }))" size="small" max-height="220">
           <el-table-column prop="t" label="t/s" width="64" />
+          <el-table-column v-if="snap.quests.length" prop="q" label="判定" width="84" />
           <el-table-column v-for="k in Object.keys(snap.records[0].values)" :key="k" :prop="k" :label="k" min-width="84" />
         </el-table>
         <div v-else class="lp__empty">还没有记录。调好参数后，点舞台下方的「记录数据」把当前读数记下来。</div>
@@ -178,7 +180,26 @@ function drawCharts() {
 
       <!-- 右栏：任务 / 参数 / 读数 / 图表 -->
       <aside v-if="lesson" class="lp__side">
-        <section v-if="task" class="surface wb-pad lp__card lp__task" :class="{ 'is-done': snap?.taskDone }">
+        <!-- 新版任务：三道探究题，按顺序一次一题；调好参数点「记录数据」，系统判定这一题 -->
+        <section v-if="snap?.quests.length" class="surface wb-pad lp__card lp__quest" :class="{ 'is-done': snap.taskDone }">
+          <h4><SvgIcon name="wb_check_list" :size="14" />探究任务<span class="lp__qn wb-mono">{{ snap.quests.filter(q => q.state === 'done').length }} / {{ snap.quests.length }}</span><span v-if="snap.taskDone" class="lp__ok">全部完成</span></h4>
+          <ol class="lp__qs">
+            <li v-for="(q, i) in snap.quests" :key="i" :class="q.state">
+              <i class="lp__qdot">{{ q.state === 'done' ? '✓' : i + 1 }}</i>
+              <div class="lp__qbody">
+                <div v-if="q.state !== 'locked'" class="lp__qask">{{ q.ask }}</div>
+                <div v-else class="lp__qask">完成上一题后解锁</div>
+                <div v-if="q.state === 'done' && q.summary" class="lp__qsum">{{ q.summary }}</div>
+              </div>
+            </li>
+          </ol>
+          <div v-if="snap.feedback" class="lp__fb" :class="snap.feedback.ok ? 'is-ok' : 'is-bad'">
+            <b>第 {{ snap.feedback.no }} 题</b>{{ snap.feedback.text }}
+          </div>
+          <p v-else-if="!snap.taskDone" class="lp__hint">调好参数后点「记录数据」，系统会检查你做的这一题。</p>
+        </section>
+
+        <section v-else-if="task" class="surface wb-pad lp__card lp__task" :class="{ 'is-done': snap?.taskDone }">
           <h4><SvgIcon name="wb_check_list" :size="14" />探究任务<span v-if="snap?.taskDone" class="lp__ok">已完成</span></h4>
           <p class="lp__goal">{{ task.goal }}</p>
           <div class="lp__dots" :aria-label="`已记录 ${got} / ${need} 次`">
@@ -269,6 +290,20 @@ function drawCharts() {
 .lp__dots i.on { background: linear-gradient(90deg, #7aa2ff, #5e8df9); }
 .lp__task.is-done .lp__dots i.on { background: var(--green); }
 .lp__dots span { margin-left: 6px; font-size: 12px; color: var(--text-2); }
+.lp__qn { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.lp__qs { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.lp__qs li { display: flex; gap: 10px; align-items: flex-start; }
+.lp__qdot { flex: 0 0 22px; height: 22px; margin-top: 1px; display: grid; place-items: center; border-radius: 50%; font-style: normal; font-size: 12px; font-weight: 700; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 22%, transparent); }
+.lp__qs li.active .lp__qdot { color: #fff; background: linear-gradient(135deg, #7aa2ff, #5e8df9); box-shadow: 0 0 0 4px color-mix(in srgb, #5e8df9 20%, transparent); }
+.lp__qs li.done .lp__qdot { color: #fff; background: var(--green); }
+.lp__qask { font-size: 13.5px; line-height: 1.65; color: var(--text-1); }
+.lp__qs li.locked .lp__qask { color: var(--text-3); }
+.lp__qs li.done .lp__qask { color: var(--text-2); }
+.lp__qsum { margin-top: 3px; font-size: 12.5px; line-height: 1.6; color: var(--green); }
+.lp__fb { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--amber); border-radius: 4px; font-size: 13px; line-height: 1.65; color: var(--text-1); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.lp__fb b { margin-right: 8px; }
+.lp__fb.is-ok { border-left-color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.lp__tip { position: absolute; left: 14px; top: 12px; z-index: 2; padding: 3px 9px; border-radius: 4px; font-size: 12px; color: #fff; background: rgba(15, 23, 42, 0.55); pointer-events: none; }
 .lp__hint { margin: 8px 0 0; font-size: 12px; color: var(--text-3); }
 .lp__sum { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--green); border-radius: 4px; font-size: 13px; line-height: 1.7; color: var(--text-1); background: color-mix(in srgb, var(--green) 9%, transparent); }
 

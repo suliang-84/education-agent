@@ -146,8 +146,24 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
   const usesPart = (parts: unknown[], name: string): boolean => parts.some(x => { const q = x as { part?: string; children?: unknown[] }; return q.part === name || (q.part === 'group' && usesPart(q.children ?? [], name)) })
   if (usesPart(l.scene ?? [], 'vectorfield') && (allowed.has('px') || allowed.has('py'))) add(`${p}.scene`, '含 vectorfield 的课时不能声明名为 px / py 的名字（它们是格子中心坐标）')
   if (usesVar(l.scene ?? [], 'path') && allowed.has('s')) add(`${p}.scene`, '含 path 的课时不能声明名为 s 的参数 / 状态 / 派生量（s 是参数曲线的自变量）')
-  l.scene?.forEach((s, i) => validatePart(s as unknown as Record<string, unknown> & { part: string }, `${p}.scene[${i}]`, allowed, add, 0))
+  l.scene?.forEach((s, i) => validatePart(s as unknown as Record<string, unknown> & { part: string }, `${p}.scene[${i}]`, allowed, add, 0, l.params))
 
+  if (l.quests !== undefined) {
+    if (l.task) add(`${p}.quests`, 'quests（三道探究题）和 task（记录满 N 次）只能二选一')
+    if (!Array.isArray(l.quests) || l.quests.length !== LIMITS.QUESTS) add(`${p}.quests`, `必须正好 ${LIMITS.QUESTS} 道探究题`)
+    else l.quests.forEach((q, i) => {
+      const qp = `${p}.quests[${i}]`
+      if (typeof q?.ask !== 'string' || !q.ask.trim()) add(`${qp}.ask`, '题目文字必填')
+      else if (q.ask.length > LIMITS.MAX_TEXT_LEN) add(`${qp}.ask`, '题目过长')
+      if (typeof q?.summary === 'string' && q.summary.length > LIMITS.MAX_TEXT_LEN) add(`${qp}.summary`, '小结过长')
+      check(q?.check, `${qp}.check`)
+      if (q?.measure !== undefined) {
+        if (typeof q.measure.label !== 'string' || !q.measure.label) add(`${qp}.measure.label`, 'measure 需要 label')
+        check(q.measure.expr, `${qp}.measure.expr`)
+        if (q.measure.target !== undefined) check(q.measure.target, `${qp}.measure.target`)
+      }
+    })
+  }
   if (l.task) {
     const n = l.task.done_when?.records_at_least
     if (!Number.isInteger(n) || n < 1 || n > LIMITS.MAX_RECORDS_REQUIRED) add(`${p}.task.done_when`, 'records_at_least 须为 1～20 的整数')
@@ -160,7 +176,7 @@ function countParts(parts: unknown[]): number {
 }
 
 type Add = (path: string, m: string) => void
-function validatePart(s: Record<string, unknown> & { part: string }, sp: string, allowed: Set<string>, add: Add, depth: number) {
+function validatePart(s: Record<string, unknown> & { part: string }, sp: string, allowed: Set<string>, add: Add, depth: number, lessonParams?: ParamSpec[]) {
   if (!PARTS.includes(s.part)) { add(sp, `未知部件：${s.part}`); return }
   const check = (src: unknown, path: string, extra?: ReadonlySet<string>) => {
     if (typeof src === 'number') { if (!Number.isFinite(src)) add(path, '数值非法'); return }
@@ -183,6 +199,29 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
   }
   if (s.part === 'plane' && s.size !== undefined && !(Array.isArray(s.size) && s.size.length === 2 && s.size.every(Number.isFinite))) add(`${sp}.size`, 'plane 的 size 须是 [宽, 深]')
   for (const k of ['color']) if (s[k] !== undefined && !(typeof s[k] === 'string' && COLOR_RE.test(s[k] as string))) add(`${sp}.${k}`, '颜色须是 #rrggbb')
+  const NOT_PICKABLE = ['label', 'grid', 'axes', 'curve', 'path', 'arc', 'plane', 'particles', 'vectorfield', 'tone']
+  const NOT_DRAGGABLE = [...NOT_PICKABLE, 'line', 'polyline', 'spring', 'arrow', 'lever', 'flow', 'bubbles', 'stand', 'lamp']
+  if (s.drag !== undefined) {
+    const ds = Array.isArray(s.drag) ? s.drag : [s.drag]
+    if (NOT_DRAGGABLE.includes(s.part)) add(`${sp}.drag`, `${s.part} 不能拖动（可拖：ball / box / cylinder / cone / torus / group / vessel 等有「位置」的实体）`)
+    else if (ds.length < 1 || ds.length > 2) add(`${sp}.drag`, 'drag 需要 1～2 个方向')
+    else ds.forEach((d: { param?: string; axis?: string; at?: unknown }, j) => {
+      const dp = `${sp}.drag[${j}]`
+      const prm = lessonParams?.find(q => q.key === d?.param)
+      if (!prm) add(dp, `drag.param「${d?.param}」不是本课时的参数`)
+      else if (prm.type === 'switch' || prm.type === 'select') add(dp, '拖动只能绑定滑块参数')
+      if (!['x', 'y', 'z'].includes(d?.axis ?? '')) add(dp, 'axis 须是 x / y / z')
+      if (d?.at !== undefined) check(d.at, `${dp}.at`)
+      else if (!Array.isArray(s.pos)) add(dp, '没有 pos 时必须写 at（部件位置随参数变化的表达式）')
+    })
+  }
+  if (s.tap !== undefined) {
+    const t = s.tap as { param?: string }
+    const prm = lessonParams?.find(q => q.key === t?.param)
+    if (NOT_PICKABLE.includes(s.part)) add(`${sp}.tap`, `${s.part} 不能点击`)
+    else if (!prm) add(`${sp}.tap`, `tap.param「${t?.param}」不是本课时的参数`)
+    else if (prm.type !== 'switch' && prm.type !== 'select') add(`${sp}.tap`, '点击只能切换开关或下拉参数')
+  }
   if (s.colorBy !== undefined) {
     const c = s.colorBy as { expr?: string; from?: string; to?: string; min?: number; max?: number }
     check(c?.expr, `${sp}.colorBy.expr`)
@@ -251,12 +290,19 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
         const o = s[side] as { dist?: Num; mass?: Num } | undefined
         check(o?.dist, `${sp}.${side}.dist`)
         check(o?.mass, `${sp}.${side}.mass`)
+        const dg = (o as { drag?: unknown } | undefined)?.drag
+        if (dg !== undefined) {
+          const prm = lessonParams?.find(q => q.key === dg)
+          if (!prm) add(`${sp}.${side}.drag`, `drag「${String(dg)}」不是本课时的参数`)
+          else if (prm.type === 'switch' || prm.type === 'select') add(`${sp}.${side}.drag`, '拖动只能绑定滑块参数')
+          else if (typeof o?.dist !== 'string' || !new RegExp(`\\b${dg}\\b`).test(o.dist)) add(`${sp}.${side}.drag`, `${side}.dist 必须是含参数「${String(dg)}」的表达式，拖动才有效果`)
+        }
       }
       break
     case 'group':
       if (depth >= LIMITS.MAX_GROUP_DEPTH) add(sp, `分组嵌套不能超过 ${LIMITS.MAX_GROUP_DEPTH} 层`)
       else if (!Array.isArray(s.children) || !s.children.length) add(`${sp}.children`, '分组至少要有一个部件')
-      else (s.children as (Record<string, unknown> & { part: string })[]).forEach((c, j) => validatePart(c, `${sp}.children[${j}]`, allowed, add, depth + 1))
+      else (s.children as (Record<string, unknown> & { part: string })[]).forEach((c, j) => validatePart(c, `${sp}.children[${j}]`, allowed, add, depth + 1, lessonParams))
       break
   }
 }

@@ -79,6 +79,14 @@ export class Simulation {
     return v => { env.s = v; return cc.eval(env) }
   }
 
+  /** 假设某些参数取别的值时表达式的值（拖动器具时反推参数用；派生量会按新参数重算，不改动当前状态） */
+  valueWith(src: Num, over: Record<string, number>): number {
+    if (typeof src === 'number') return src
+    const env: Env = { ...this.env(), ...over }
+    for (const d of this.derivedExprs) env[d.name] = d.c.eval(env)
+    return this.expr(src).eval(env)
+  }
+
   env(): Env { return { ...this.params, ...this.state, ...this.derived, ...this.measured, t: this.t } }
 
   setParam(key: string, v: number) {

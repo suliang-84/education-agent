@@ -89,3 +89,12 @@ def test_card_summary():
     s = copy.deepcopy(SPEC); s["lessons"][0]["task"] = {"goal": "找规律", "done_when": {"records_at_least": 3}, "summary": "x"}
     assert ls.card_summary(s) == {"lessons": 1, "explain": "e", "goal": "找规律", "tasks": 1, "kps": ["简谐运动"]}
     assert ls.card_summary({"lessons": []})["lessons"] == 0
+
+
+def test_quests_must_be_exactly_three_complete_questions():
+    ok = copy.deepcopy(SPEC); q = {"ask": "把入射角调到 30°", "check": "1"}
+    ok["lessons"][0]["quests"] = [q, q, q]
+    assert ls.check_spec_basic(ok) == []
+    for bad in ([q, q], [q] * 4, [q, q, {"ask": "x"}], [q, q, {"check": "1"}], "x"):
+        s = copy.deepcopy(SPEC); s["lessons"][0]["quests"] = bad
+        assert any("quests" in e for e in ls.check_spec_basic(s)), bad

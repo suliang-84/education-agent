@@ -31,7 +31,7 @@ export interface LabStats { total: number; by_status: Record<LabStatus, number>;
 export interface CheckReport { ok: boolean; issues: { path: string; message: string }[] }
 
 /** spec 不传 = 只建基本信息，随后进入 AI 创建页生成 */
-export interface LabCreateBody { name: string; subject: LabSubject; grade: string | null; summary: string; sort_order: number; spec?: LabSpec; check_report?: CheckReport }
+export interface LabCreateBody { name: string; subject: LabSubject; grade: string | null; summary: string; spec?: LabSpec; check_report?: CheckReport }
 
 export interface AiMessage { id: number; role: 'user' | 'assistant'; content: string; assumptions: string | null; version_id: number | null; version_no: number | null; failed: boolean; created_at: string }
 export interface AiQuota { used: number; limit: number; left: number }

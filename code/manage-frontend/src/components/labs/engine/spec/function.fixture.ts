@@ -10,7 +10,11 @@ export const functionSpec: LabSpec = {
       id: 'l1', title: '二次函数的平移',
       explain: '把 y = x² 向右平移 h、向上平移 k，得到 y = (x - h)² + k，顶点从原点移到 (h, k)。虚线是原函数 y = x²。',
       steps: ['拖动 h，观察顶点左右移动', '拖动 k，观察顶点上下移动', '换几组 (h, k)，点「记录数据」'],
-      task: { goal: '找出顶点坐标与 h、k 的关系', done_when: { records_at_least: 3 }, summary: 'y = (x - h)² + k 的顶点是 (h, k)：h 控制左右平移（注意符号），k 控制上下平移。' },
+      quests: [
+        { ask: '把抛物线的顶点移到 (2, 0)。', check: 'min(0.25 - abs(h - 2), 0.25 - abs(k))', measure: { label: '水平平移 h', expr: 'h', target: 2, digits: 1 }, summary: '顶点是 (h, k)：h = 2、k = 0 时，顶点在 (2, 0)。' },
+        { ask: '让抛物线的顶点落在 (-1.5, 3)。', check: 'min(0.25 - abs(h + 1.5), 0.25 - abs(k - 3))', measure: { label: '水平平移 h', expr: 'h', target: -1.5, digits: 1 }, summary: 'h 控制左右（向左移 h 取负），k 控制上下，顶点就是 (h, k)。' },
+        { ask: '让抛物线的对称轴是直线 x = 1，并且最小值是 -2。', check: 'min(0.25 - abs(h - 1), 0.25 - abs(k + 2))', measure: { label: '最小值', expr: 'k', target: -2, digits: 1 }, summary: '对称轴是 x = h，最小值是 k：h = 1、k = -2。' },
+      ],
       params: [
         { key: 'h', label: '水平平移 h', min: -4, max: 4, step: 0.5, default: 0 },
         { key: 'k', label: '竖直平移 k', min: -4, max: 4, step: 0.5, default: 0 },
@@ -21,7 +25,7 @@ export const functionSpec: LabSpec = {
         { part: 'axes', size: 6 },
         { part: 'curve', fn: 'x^2', from: -6, to: 6, color: '#8892a0', dashed: true },
         { part: 'curve', fn: '(x - h)^2 + k', from: -6, to: 6, color: '#4f7cff' },
-        { part: 'ball', pos: ['h', 'k', 0], radius: 0.12, color: '#e5484d' },
+        { part: 'ball', pos: ['h', 'k', 0], radius: 0.12, color: '#e5484d', drag: [{ param: 'h', axis: 'x' }, { param: 'k', axis: 'y' }] },
         { part: 'label', pos: ['h', '(k) - 0.6', 0], text: '顶点', value: 'h', digits: 1 },
       ],
       camera: { position: [0, 1, 13], target: [0, 1, 0] },
@@ -35,7 +39,11 @@ export const functionSpec: LabSpec = {
       id: 'l2', title: '正弦函数的振幅与周期',
       explain: 'y = a·sin(b·x)：a 决定振幅（负数则上下翻转），b 决定周期 T = 2π / |b|。虚线是 y = sin x。',
       steps: ['改变 a，观察高度和翻转', '改变 b，观察波的疏密', '对照读数里的振幅与周期'],
-      task: { goal: '找出周期与 b 的关系', done_when: { records_at_least: 3 }, summary: '周期 T = 2π / |b|：b 越大，波越密、周期越短；振幅等于 |a|。' },
+      quests: [
+        { ask: '让振幅是 2（a 取正数）。', check: '0.05 - abs(a - 2)', measure: { label: '振幅系数 a', expr: 'a', target: 2, digits: 2 }, summary: '振幅等于 |a|：a = 2 时波峰高度是 2。' },
+        { ask: '让周期等于 π（约 3.14）。', check: '0.05 - abs(b - 2)', measure: { label: '周期 T', expr: '2 * PI / abs(b)', target: 'PI', digits: 2 }, summary: '周期 T = 2π / |b|：b = 2 时周期是 π，b 越大波越密。' },
+        { ask: '让波形上下翻转，同时振幅是 1.5、周期是 2π / 3。', check: 'min(0.05 - abs(a + 1.5), 0.05 - abs(b - 3))', measure: { label: '振幅系数 a', expr: 'a', target: -1.5, digits: 2 }, summary: 'a 为负数时波形上下翻转；振幅是 |a| = 1.5，b = 3 时周期是 2π / 3。' },
+      ],
       params: [
         { key: 'a', label: '振幅系数 a', min: -3, max: 3, step: 0.25, default: 1 },
         { key: 'b', label: '频率系数 b', min: 0.5, max: 4, step: 0.25, default: 1 },

@@ -62,3 +62,15 @@ describe('expr 受限表达式', () => {
     expect(() => compile('1+'.repeat(150) + '1', new Set())).toThrow(/过长/)
   })
 })
+
+describe('min / max 可以接多个参数', () => {
+  const ev2 = (s: string, env: Record<string, number> = {}) => compile(s, new Set(Object.keys(env))).eval(env)
+  it('2～8 个参数；少于 2 个或多于 8 个报错', () => {
+    expect(ev2('min(5, 3, 8, 4)')).toBe(3)
+    expect(ev2('max(5, 3, 8, 4, 1)')).toBe(8)
+    expect(ev2('min(a - 1, b - 2, c - 3)', { a: 5, b: 3, c: 9 })).toBe(1)
+    expect(() => ev2('min(1)')).toThrow(/2～8/)
+    expect(() => ev2('max(1,2,3,4,5,6,7,8,9)')).toThrow(/2～8/)
+    expect(() => ev2('pow(1, 2, 3)')).toThrow(/需要 2 个参数/)
+  })
+})

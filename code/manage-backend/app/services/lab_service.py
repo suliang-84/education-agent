@@ -50,6 +50,9 @@ def check_spec_basic(spec) -> list[str]:
         for k, t in (("id", str), ("title", str), ("explain", str), ("params", list), ("state", dict), ("equations", list), ("scene", list), ("readouts", list)):
             if not isinstance(l.get(k), t):
                 errs.append(f"lessons[{i}].{k} 缺失或类型不对")
+        qs = l.get("quests")
+        if qs is not None and (not isinstance(qs, list) or len(qs) != 3 or any(not isinstance(q, dict) or not isinstance(q.get("ask"), str) or not isinstance(q.get("check"), str) for q in qs)):
+            errs.append(f"lessons[{i}].quests 必须正好 3 道题，每道题要有 ask 和 check")
     return errs
 
 
@@ -208,7 +211,7 @@ def new_code() -> str:
     return "lab-" + "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
 
 
-async def create(db: AsyncSession, admin_id: int | None, name: str, subject: str, grade: str | None, summary: str, sort_order: int, spec: dict | None, report) -> int:
+async def create(db: AsyncSession, admin_id: int | None, name: str, subject: str, grade: str | None, summary: str, sort_order: int | None, spec: dict | None, report) -> int:
     """新增实验。带规格 = 直接写入初版；不带规格 = 只建基本信息，随后进入 AI 创建页生成"""
     if subject not in SUBJECTS:
         raise AppException("学科只能是 math / physics / chemistry")
@@ -222,6 +225,8 @@ async def create(db: AsyncSession, admin_id: int | None, name: str, subject: str
         code = new_code()
     if (await db.execute(text("SELECT 1 FROM lab_experiments WHERE code = :c AND deleted_at IS NULL"), {"c": code})).first():
         raise AppException(f"实验标识 {code} 已存在，请换一个（规格里的 meta.code）")
+    if sort_order is None:       # 不指定排序：新实验放到最后
+        sort_order = (await db.execute(text("SELECT COALESCE(max(sort_order), 0) + 10 FROM lab_experiments WHERE deleted_at IS NULL"))).scalar_one()
     exp_id = (await db.execute(text("""INSERT INTO lab_experiments (code, name, subject_id, grade, summary, sort_order, created_by, updated_by)
         VALUES (:c, :n, :s, :g, :sum, :so, :by, :by) RETURNING id"""),
                                 {"c": code, "n": name, "s": await _subject_id(db, subject), "g": grade, "sum": summary, "so": sort_order, "by": admin_id})).scalar_one()

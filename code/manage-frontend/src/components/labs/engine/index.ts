@@ -2,10 +2,13 @@ import { validateSpec } from './spec/validate'
 import type { ChartSpec, LabSpec, LessonSpec, SpecIssue } from './spec/types'
 import { Simulation } from './solver/simulation'
 import { LabScene } from './scene/render'
+import { judgeQuest } from './quest'
 
 export interface ReadoutValue { label: string; text: string }
 export interface ChartData { spec: ChartSpec; points: [number, number][] }
-export interface RecordRow { t: number; values: Record<string, number> }
+export interface RecordRow { t: number; values: Record<string, number>; /** 这条记录对应第几题、判定结果（只在有探究题的课时） */ quest?: { no: number; ok: boolean } }
+export interface QuestView { ask: string; state: 'done' | 'active' | 'locked'; summary?: string }
+export interface QuestFeedback { no: number; ok: boolean; text: string; summary?: string }
 
 export interface LabSnapshot {
   t: number
@@ -15,12 +18,17 @@ export interface LabSnapshot {
   halted: boolean
   /** 当前课时有声音部件 / 声音是否开着 */
   hasSound: boolean
+  /** 场景里有可拖动 / 可点击的器具 */
+  interactive: boolean
   soundOn: boolean
   params: Record<string, number>
   readouts: ReadoutValue[]
   charts: ChartData[]
   records: RecordRow[]
   taskDone: boolean
+  /** 三道探究题（新版任务）：每题的状态、最近一次判定的反馈；没有探究题的课时为空 */
+  quests: QuestView[]
+  feedback: QuestFeedback | null
 }
 
 export type LabEvent =
@@ -43,6 +51,8 @@ export class LabEngine {
   private lastSample = 0
   private lastTick = 0
   private done = new Set<string>()
+  private questNo = 0                       // 当前题（从 0 开始）；全部通过 = 题目数
+  private feedback: QuestFeedback | null = null
   private listeners = new Set<(e: LabEvent) => void>()
 
   constructor(host: HTMLElement, private spec: LabSpec, dark = false) {
@@ -51,6 +61,7 @@ export class LabEngine {
     if (issues.length) { queueMicrotask(() => this.emit({ type: 'spec-error', issues })); return }
     this.openLesson(0)
     this.scene.onFrame = dt => this.frame(dt)
+    this.scene.onParam = (k, v) => this.setParam(k, v)
     this.scene.start()
     queueMicrotask(() => this.emit({ type: 'ready' }))
   }
@@ -64,6 +75,7 @@ export class LabEngine {
     this.lessonIdx = i
     this.sim = new Simulation(this.lesson)
     this.records = []
+    this.questNo = 0; this.feedback = null
     this.charts = (this.lesson.charts ?? []).map(spec => ({ spec, points: [] }))
     this.lastSample = 0
     this.scene.load(this.lesson, this.sim)
@@ -82,23 +94,35 @@ export class LabEngine {
   snapshotImage() { return this.scene.snapshot() }
   hasContent() { return this.scene.hasContent() }
 
-  /** 记录数据：把当前所有读数 + 参数追加到表格 */
+  /** 记录数据：把当前所有读数 + 参数追加到表格；有探究题时，同时用当前这一题的判定条件检查这条记录 */
   record() {
     const row: RecordRow = { t: this.sim.t, values: {} }
     for (const r of this.lesson.readouts) row.values[r.label] = this.sim.value(r.expr)
     for (const p of this.lesson.params) row.values[p.label] = this.sim.params[p.key]
+    const qs = this.lesson.quests
+    if (qs && this.questNo < qs.length) {
+      const r = judgeQuest(qs[this.questNo], this.sim), ok = r.ok
+      row.quest = { no: this.questNo + 1, ok }
+      this.feedback = { no: this.questNo + 1, ok, text: r.text, summary: r.summary }
+      if (ok) {
+        this.questNo++
+        if (this.questNo === qs.length) { this.done.add(this.lesson.id); this.emit({ type: 'progress', event: 'lesson_done', lessonId: this.lesson.id }) }
+      }
+    }
     this.records.push(row)
     this.checkTask()
     this.pushTick(true)
   }
+
   clearRecords() { this.records = []; this.pushTick(true) }
 
   toCsv(): string {
     if (!this.records.length) return ''
     const heads = Object.keys(this.records[0].values)
     const esc = (s: string) => /^[=+\-@]/.test(s) ? `'${s}` : s // 防 CSV 公式注入
-    return [['t', ...heads].map(esc).join(','),
-      ...this.records.map(r => [r.t, ...heads.map(h => r.values[h])].join(','))].join('\n')
+    const withQuest = this.records.some(r => r.quest)
+    return [['t', ...(withQuest ? ['题目', '判定'] : []), ...heads].map(esc).join(','),
+      ...this.records.map(r => [r.t, ...(withQuest ? [r.quest?.no ?? '', r.quest ? (r.quest.ok ? '通过' : '未通过') : ''] : []), ...heads.map(h => r.values[h])].join(','))].join('\n')
   }
 
   /** 离线跑 seconds 秒，用于自检（不渲染） */
@@ -145,13 +169,16 @@ export class LabEngine {
   private pushTick(_force: boolean) {
     const fmt = (r: LessonSpec['readouts'][number]) => {
       const v = this.sim.value(r.expr)
-      return { label: r.label, text: Number.isFinite(v) ? `${v.toFixed(r.digits ?? 2)}${r.unit ? ' ' + r.unit : ''}` : '—' }
+      const num = Number.isFinite(v) ? v.toFixed(r.digits ?? 2).replace(/^-(0(\.0*)?)$/, '$1') : null          // 不显示 -0.0
+      return { label: r.label, text: num !== null ? `${num}${r.unit ? ' ' + r.unit : ''}` : '—' }
     }
     this.emit({ type: 'tick', snapshot: {
-      t: this.sim.t, playing: this.playing, diverged: this.sim.diverged, halted: this.sim.halted, hasSound: this.scene.hasSound(), soundOn: this.scene.soundOn,
+      t: this.sim.t, playing: this.playing, diverged: this.sim.diverged, halted: this.sim.halted, hasSound: this.scene.hasSound(), interactive: this.scene.hasInteractive(), soundOn: this.scene.soundOn,
       params: { ...this.sim.params }, readouts: this.lesson.readouts.map(fmt),
       charts: this.charts.map(c => ({ spec: c.spec, points: c.points.slice() })),
       records: this.records.slice(), taskDone: this.done.has(this.lesson.id),
+      quests: (this.lesson.quests ?? []).map((q, i) => ({ ask: q.ask, state: i < this.questNo ? 'done' : i === this.questNo ? 'active' : 'locked', summary: i < this.questNo ? q.summary : undefined })),
+      feedback: this.feedback,
     } })
   }
 }

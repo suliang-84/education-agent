@@ -11,12 +11,15 @@ export interface Built { obj: THREE.Object3D; primary?: THREE.Object3D }
 
 
 /** 把一个部件画成 three 对象，并接上公共外观（旋转 / 缩放 / 显示 / 不透明度 / 渐变着色）；每帧的刷新函数登记到 updaters */
-export function buildPart(p: PartSpec, sim: Simulation, updaters: Updater[]): THREE.Object3D {
+export interface Interactive { wrap: THREE.Object3D; target: THREE.Object3D; part: AnyPart }
+
+export function buildPart(p: PartSpec, sim: Simulation, updaters: Updater[], inter?: Interactive[]): THREE.Object3D {
   const part = p as unknown as AnyPart
   const wrap = new THREE.Group()
-  const b = make(part, sim, updaters)
+  const b = make(part, sim, updaters, inter)
   wrap.add(b.obj)
   const target = b.primary ?? wrap
+  if (inter && (part.drag || part.tap)) inter.push({ wrap, target: b.obj, part })
   const hasCommon = ['rot', 'scale', 'visible', 'opacity', 'colorBy'].some(k => part[k] !== undefined)
   if (hasCommon) {
     const from = part.colorBy ? new THREE.Color(part.colorBy.from) : null, to = part.colorBy ? new THREE.Color(part.colorBy.to) : null
@@ -43,7 +46,7 @@ export function buildPart(p: PartSpec, sim: Simulation, updaters: Updater[]): TH
   return wrap
 }
 
-function make(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
+function make(p: AnyPart, sim: Simulation, updaters: Updater[], inter?: Interactive[]): Built {
   const val = (n: Num) => sim.value(n)
   switch (p.part) {
     case 'grid': {
@@ -141,11 +144,11 @@ function make(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
     }
     case 'group': {
       const g = new THREE.Group()
-      for (const c of p.children as PartSpec[]) g.add(buildPart(c, sim, updaters))
+      for (const c of p.children as PartSpec[]) g.add(buildPart(c, sim, updaters, inter))
       if (p.pos) updaters.push(() => g.position.copy(vec(sim, p.pos)))
       return { obj: g, primary: g }
     }
-    case 'lever': return lever(p, sim, updaters)
+    case 'lever': return lever(p, sim, updaters, inter)
     case 'spring': {
       const coils = p.coils ?? 12, r = p.radius ?? 0.12, pts = coils * 16 + 1
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts * 3), 3))
@@ -226,7 +229,7 @@ function primitive(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
   return { obj: root, primary: pv }
 }
 
-function lever(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
+function lever(p: AnyPart, sim: Simulation, updaters: Updater[], inter?: Interactive[]): Built {
   const root = new THREE.Group()
   const pv = new THREE.Vector3(...((p.pivot ?? [0, 0, 0]) as [number, number, number]))
   const beam = new THREE.Mesh(new THREE.BoxGeometry(p.length, 0.08, 0.2), new THREE.MeshStandardMaterial({ color: '#b08a5a' }))
@@ -241,6 +244,12 @@ function lever(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
     root.add(w, tag, str); return { w, el, tag, stringGeo }
   }
   const L = mkSide('#4f7cff'), R = mkSide('#e5484d'), HANG = 0.7
+  // 钩码可沿杠杆拖：水平位置 = 支点 x + 方向 × 力臂 × cos(倾角)，拖动改力臂所绑的参数
+  for (const [side, dir, spec] of [[L, -1, p.left], [R, 1, p.right]] as const) {
+    if (!spec.drag) continue
+    const at = `${pv.x} + ${dir} * (${spec.dist}) * cos(${p.angle})`
+    inter?.push({ wrap: root, target: side.w, part: { part: 'weight', drag: { param: spec.drag, axis: 'x', at } } })
+  }
   updaters.push(() => {
     const th = sim.value(p.angle)
     beam.position.copy(pv); beam.rotation.z = -th

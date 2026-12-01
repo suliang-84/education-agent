@@ -16,11 +16,7 @@
             </el-select>
           </div>
           <div class="wb-field lf__full"><label>一句话简介</label>
-            <el-input v-model="form.summary" maxlength="120" show-word-limit placeholder="学生一眼看懂这个实验做什么" />
-          </div>
-          <div class="wb-field"><label>排序值</label>
-            <el-input-number v-model="form.sort_order" :min="0" :max="100000" :step="10" controls-position="right" style="width: 100%" />
-            <span class="lf__tip">数字越小越靠前</span>
+            <el-input v-model="form.summary" type="textarea" :rows="2" resize="none" maxlength="120" show-word-limit placeholder="学生一眼看懂这个实验做什么" />
           </div>
         </div>
       </section>
@@ -86,13 +82,13 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'save
 const isEdit = computed(() => props.labId !== null)
 const loading = ref(false)
 const saving = ref(false)
-const form = reactive<{ name: string; subject: LabSubject; grade: string | null; summary: string; sort_order: number }>({ name: '', subject: 'physics', grade: null, summary: '', sort_order: 100 })
+const form = reactive<{ name: string; subject: LabSubject; grade: string | null; summary: string }>({ name: '', subject: 'physics', grade: null, summary: '' })
 const specText = ref('')
 const originalSpec = ref('')
 const changeNote = ref('')
 const result = ref<CheckReport | null>(null)
 const showSpec = ref(false)
-let original = { name: '', subject: 'physics' as LabSubject, grade: null as string | null, summary: '', sort_order: 100 }
+let original = { name: '', subject: 'physics' as LabSubject, grade: null as string | null, summary: '' }
 
 const normalized = (t: string) => { try { return JSON.stringify(JSON.parse(t)) } catch { return t } }
 const specChanged = computed(() => normalized(specText.value) !== originalSpec.value)
@@ -101,14 +97,14 @@ watch(() => props.modelValue, async (open) => {
   if (!open) return
   result.value = null; changeNote.value = ''; showSpec.value = false
   if (!isEdit.value) {
-    Object.assign(form, { name: '', subject: 'physics', grade: null, summary: '', sort_order: 100 }); specText.value = ''; originalSpec.value = ''
+    Object.assign(form, { name: '', subject: 'physics', grade: null, summary: '' }); specText.value = ''; originalSpec.value = ''
     return
   }
   loading.value = true
   try {
     const d = await labManageApi.detail(props.labId!)
-    Object.assign(form, { name: d.name, subject: d.subject, grade: d.grade, summary: d.summary, sort_order: d.sort_order })
-    original = { name: d.name, subject: d.subject, grade: d.grade, summary: d.summary, sort_order: d.sort_order }
+    Object.assign(form, { name: d.name, subject: d.subject, grade: d.grade, summary: d.summary })
+    original = { name: d.name, subject: d.subject, grade: d.grade, summary: d.summary }
     if (d.current_version_id) {
       const v = await labManageApi.version(d.id, d.current_version_id)
       specText.value = JSON.stringify(v.spec, null, 2); originalSpec.value = JSON.stringify(v.spec)
@@ -142,19 +138,19 @@ async function save() {
   try {
     if (!isEdit.value) {
       if (!specText.value.trim()) {       // 没有规格：只建基本信息，进入 AI 创建页生成
-        const { id } = await labManageApi.create({ name: form.name.trim(), subject: form.subject, grade: form.grade, summary: form.summary.trim(), sort_order: form.sort_order })
+        const { id } = await labManageApi.create({ name: form.name.trim(), subject: form.subject, grade: form.grade, summary: form.summary.trim() })
         ElMessage.success('已创建，接下来用 AI 生成实验')
         emit('saved', id, true)
         return
       }
       const report = runCheck(); if (!report) return
-      const { id } = await labManageApi.create({ name: form.name.trim(), subject: form.subject, grade: form.grade, summary: form.summary.trim(), sort_order: form.sort_order, spec: parseSpec()!, check_report: report })
+      const { id } = await labManageApi.create({ name: form.name.trim(), subject: form.subject, grade: form.grade, summary: form.summary.trim(), spec: parseSpec()!, check_report: report })
       ElMessage.success(report.ok ? '已保存为草稿，自检通过，可以提交审核' : '已保存为草稿，自检未通过，修好后才能提交审核')
       emit('saved', id)
       return
     }
     const patch: Record<string, unknown> = {}
-    for (const k of ['name', 'subject', 'grade', 'summary', 'sort_order'] as const) if (form[k] !== original[k]) patch[k] = form[k]
+    for (const k of ['name', 'subject', 'grade', 'summary'] as const) if (form[k] !== original[k]) patch[k] = form[k]
     if (Object.keys(patch).length) await labManageApi.patch(props.labId!, patch)
     if (specChanged.value) {
       const report = runCheck(); if (!report) return
@@ -188,5 +184,5 @@ async function save() {
 .lf__issues { margin: 10px 0 0; padding: 8px 12px; list-style: none; display: grid; gap: 4px; border-left: 3px solid var(--red); border-radius: 4px; font-size: 12.5px; line-height: 1.6; color: var(--text-1); background: color-mix(in srgb, var(--red) 8%, transparent); }
 .lf__issues code { margin-right: 8px; padding: 1px 6px; border-radius: 4px; font-size: 11.5px; color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
 .lf__note { margin-top: 12px; }
-.lf__foot { display: flex; justify-content: flex-end; gap: 10px; }
+.lf__foot { display: flex; justify-content: flex-end; gap: 15px; }
 </style>

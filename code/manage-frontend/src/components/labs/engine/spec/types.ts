@@ -48,7 +48,15 @@ export interface ChartSpec {
 }
 
 /** 所有部件共有的可选外观：旋转（度，绕自身中心 / 原点）、整体缩放、是否显示（>0 显示）、不透明度（0～1）、按数值渐变着色 */
+/** 拖动：学生直接拖这个部件，等于调节参数 param。at = 该部件在（所在坐标系）axis 方向上的位置，
+ *  写成参数的函数（如弹簧球的位置就是振幅 A）；不写则取 pos 里对应分量。位置必须真的随参数变化，否则拖不动。 */
+export interface DragSpec { param: string; axis: 'x' | 'y' | 'z'; at?: Num }
+
 export interface PartBase {
+  /** 可拖动（一个或两个方向，每个方向绑一个 slider 参数） */
+  drag?: DragSpec | DragSpec[]
+  /** 可点击：点一下切换开关参数（switch）或轮换下拉参数（select）的取值 */
+  tap?: { param: string }
   rot?: Vec3
   scale?: Num
   visible?: Num
@@ -59,6 +67,17 @@ export interface PartBase {
 
 /** 颜色随表达式渐变（温度、pH、浓度）：与 PartBase.colorBy 同结构 */
 export type ColorBy = NonNullable<PartBase['colorBy']>
+
+/** 一道探究题：学生把实验调到某个状态，点「记录数据」，系统用 check 判定这条记录对不对。
+ *  check 是表达式，值 > 0 为通过（用记录那一刻的参数 / 状态 / 派生量 / 测量值求值），如「入射角约等于 30°」写成 0.5 - abs(i - 30）。
+ *  measure 用来在没通过时告诉学生「现在是多少、目标是多少、差多少」（不显示答案以外的东西）。 */
+export interface QuestSpec {
+  ask: string
+  check: string
+  measure?: { label: string; expr: string; unit?: string; target?: Num; digits?: number }
+  /** 答对后给学生的小结（说明这一题说明了什么） */
+  summary?: string
+}
 
 export interface TaskSpec {
   goal: string
@@ -120,7 +139,12 @@ export type PartSpec = PartBase & (
 )
 
 /** 杠杆一侧：悬挂点到支点的距离与钩码质量（均可为表达式） */
-export interface LeverSide { dist: Num; mass: Num }
+export interface LeverSide {
+  /** 学生可沿杠杆拖动这个钩码：写它的力臂（dist）所绑定的滑块参数名 */
+  drag?: string
+  dist: Num
+  mass: Num
+}
 
 export interface LessonSpec {
   id: string
@@ -128,6 +152,8 @@ export interface LessonSpec {
   explain: string
   steps: string[]
   task?: TaskSpec
+  /** 三道探究题（新版任务，与 task 二选一）：按顺序一次一题，每道题记录一次并判定 */
+  quests?: QuestSpec[]
   params: ParamSpec[]
   /** 状态变量初始值：数字，或引用参数的表达式 */
   state: Record<string, Num>
@@ -163,6 +189,7 @@ export const LIMITS = {
   MAX_CHARTS: 4,
   MAX_STEPS: 12,
   MAX_EVENTS: 8,
+  QUESTS: 3,
   MAX_GROUP_DEPTH: 3,
   MAX_TRAIL: 600,
   MAX_EXPR_LEN: 200,

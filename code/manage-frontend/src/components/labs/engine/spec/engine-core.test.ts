@@ -4,6 +4,8 @@ import { Simulation } from '../solver/simulation'
 import { validateSpec } from './validate'
 import { selfCheck } from '../selfcheck'
 import type { LabSpec, LessonSpec } from './types'
+import { springSpec as SPRING_SPEC } from './spring.fixture'
+import { leverSpec } from './lever.fixture'
 
 const lesson = (over: Partial<LessonSpec> = {}): LessonSpec => ({ id: 'l1', title: 't', explain: 'e', steps: [], params: [], state: {}, equations: [], scene: [], readouts: [], ...over })
 const spec = (l: LessonSpec): LabSpec => ({ schema_version: '1.0', meta: { code: 'x-test', name: 't', subject: 'physics' }, lessons: [l] })
@@ -193,5 +195,77 @@ describe('字段名不能和通用外观字段撞名', () => {
       const p = part as unknown as Record<string, unknown>
       if (p.scale !== undefined) expect(['number', 'string']).toContain(typeof p.scale)   // 通用缩放：数字或表达式，不是别的含义
     }
+  })
+})
+
+import { judgeQuest } from '../quest'
+import { reflectionSpec as reflectionQuestSpec } from './reflection.fixture'
+import { circuitSpec as circuitQuestSpec } from './kits.fixture'
+describe('探究题（三题版）', () => {
+  const sim = (s: LabSpec, over: Record<string, number> = {}) => { const m = new Simulation(s.lessons[0]); for (const [k, v] of Object.entries(over)) m.setParam(k, v); return m }
+  it('光的反射：每题只有调到对应状态才通过，差距会说明方向和大小', () => {
+    const qs = reflectionQuestSpec.lessons[0].quests!
+    expect(qs).toHaveLength(3)
+    expect(judgeQuest(qs[0], sim(reflectionQuestSpec, { i: 30 })).ok).toBe(true)
+    expect(judgeQuest(qs[0], sim(reflectionQuestSpec, { i: 35 })).ok).toBe(false)
+    expect(judgeQuest(qs[1], sim(reflectionQuestSpec, { i: 50 })).ok).toBe(true)
+    expect(judgeQuest(qs[2], sim(reflectionQuestSpec, { i: 60 })).ok).toBe(true)
+    expect(judgeQuest(qs[2], sim(reflectionQuestSpec, { i: 50 })).ok).toBe(false)
+    const miss = judgeQuest(qs[0], sim(reflectionQuestSpec, { i: 40 }))
+    expect(miss.text).toContain('入射角是 40°'); expect(miss.text).toContain('目标约 30°'); expect(miss.text).toContain('大了 10°')
+    expect(judgeQuest(qs[0], sim(reflectionQuestSpec, { i: 20 })).text).toContain('小了 10°')
+    expect(judgeQuest(qs[0], sim(reflectionQuestSpec, { i: 30 })).summary).toContain('反射角也是 30°')      // 答对才给小结
+    expect(miss.summary).toBeUndefined()
+  })
+  it('串联电路：开关断开不算通过；第三题要同时满足三个条件', () => {
+    const qs = circuitQuestSpec.lessons[0].quests!
+    expect(judgeQuest(qs[0], sim(circuitQuestSpec, { sw: 1, U: 6, R: 10 })).ok).toBe(true)         // I = 6/20 = 0.3
+    expect(judgeQuest(qs[0], sim(circuitQuestSpec, { sw: 0, U: 6, R: 10 })).ok).toBe(false)        // 开关断开，电流 0
+    expect(judgeQuest(qs[1], sim(circuitQuestSpec, { sw: 1, U: 6, R: 10 })).ok).toBe(true)         // UL = 6·10/20 = 3
+    expect(judgeQuest(qs[2], sim(circuitQuestSpec, { sw: 1, U: 12, R: 2 })).ok).toBe(true)
+    for (const bad of [{ U: 12, R: 10 }, { U: 6, R: 2 }, { sw: 0, U: 12, R: 2 }]) expect(judgeQuest(qs[2], sim(circuitQuestSpec, { sw: 1, ...bad })).ok).toBe(false)
+  })
+  it('校验：必须正好三题；不能和 task 并存；判定表达式要合法；自检会拦下「做不出来」和「太容易」', () => {
+    const base = (): LabSpec => structuredClone(reflectionQuestSpec)
+    const two = base(); two.lessons[0].quests!.pop(); expect(validateSpec(two).some(i => i.message.includes('正好 3 道'))).toBe(true)
+    const both = base(); both.lessons[0].task = { goal: 'g', summary: 's', done_when: { records_at_least: 3 } }; expect(validateSpec(both).some(i => i.message.includes('二选一'))).toBe(true)
+    const bad = base(); bad.lessons[0].quests![0].check = 'zz - 1'; expect(validateSpec(bad).some(i => i.path.endsWith('quests[0].check'))).toBe(true)
+    const noAsk = base(); noAsk.lessons[0].quests![1].ask = ' '; expect(validateSpec(noAsk).some(i => i.path.endsWith('.ask'))).toBe(true)
+    const impossible = base(); impossible.lessons[0].quests![0].check = '-1'            // 永远不通过
+    const r1 = selfCheck(impossible); expect(r1.ok).toBe(false); expect(r1.issues.some(i => i.message.includes('做不出来'))).toBe(true)
+    const trivial = base(); trivial.lessons[0].quests![0].check = '1'                    // 永远通过
+    const r2 = selfCheck(trivial); expect(r2.ok).toBe(false); expect(r2.issues.some(i => i.message.includes('太容易'))).toBe(true)
+    const narrow = base(); narrow.lessons[0].quests![0].check = '0.1 - abs(i - 33)'      // 滑块步长 5，永远凑不出 33
+    expect(selfCheck(narrow).issues.some(i => i.message.includes('做不出来'))).toBe(true)
+  })
+  it('三题版示例本身通过自检（每题都做得出来）', () => {
+    expect(selfCheck(reflectionQuestSpec)).toEqual({ ok: true, issues: [] })
+    expect(selfCheck(circuitQuestSpec)).toEqual({ ok: true, issues: [] })
+  })
+})
+
+describe('拖动 / 点击声明', () => {
+  const base = () => structuredClone(SPRING_SPEC) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  it('valueWith 按假设的参数重算，不改当前状态', () => {
+    const sim = new Simulation(base().lessons[0])
+    const before = sim.params.A
+    expect(sim.valueWith('A * 2', { A: 0.3 })).toBeCloseTo(0.6)
+    expect(sim.params.A).toBe(before)
+  })
+  it('拖动绑定不存在的参数 / 非滑块参数 / 位置不随参数变化都会被拒绝', () => {
+    const s = base(); s.lessons[0].scene.find((p: any) => p.part === 'ball').drag = { param: 'nope', axis: 'x', at: 'A' }
+    expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
+    const t = base(); t.lessons[0].scene.find((p: any) => p.part === 'ball').drag = { param: 'A', axis: 'x', at: '1' }
+    expect(selfCheck(t).issues.some(i => i.message.includes('拖动没有效果'))).toBe(true)
+    const u = base(); u.lessons[0].scene.find((p: any) => p.part === 'ball').tap = { param: 'A' }
+    expect(validateSpec(u).some(i => i.message.includes('开关或下拉'))).toBe(true)
+  })
+  it('杠杆钩码拖动：绑定的参数必须出现在力臂表达式里', () => {
+    const s = structuredClone(leverSpec) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(validateSpec(s)).toEqual([])
+    s.lessons[0].scene[1].left.drag = 'm1'
+    expect(validateSpec(s).some(i => i.message.includes('含参数'))).toBe(true)
+    s.lessons[0].scene[1].left.drag = 'zz'
+    expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
   })
 })

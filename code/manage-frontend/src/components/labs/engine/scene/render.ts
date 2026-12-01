@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { PartSpec, LessonSpec } from '../spec/types'
-import { buildPart } from './parts'
+import { buildPart, type Interactive } from './parts'
+import { paramRange } from '../spec/validate'
 import { SoundBus, TONES } from './sound'
 import type { Simulation } from '../solver/simulation'
 
@@ -23,6 +24,11 @@ export class LabScene {
   private ro: ResizeObserver
   private disposed = false
   onFrame: (dt: number) => void = () => {}
+  /** 学生在场景里拖动 / 点击器具时，请求改某个参数 */
+  onParam: (key: string, value: number) => void = () => {}
+  private inter: Interactive[] = []
+  private drag: { it: Interactive; plane: THREE.Plane; frame: THREE.Object3D; tables: { axis: number; key: string; vals: number[]; coords: number[]; off: number }[]; x: number; y: number; moved: boolean } | null = null
+  private ray = new THREE.Raycaster()
 
   constructor(private host: HTMLElement, dark: boolean) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
@@ -37,6 +43,11 @@ export class LabScene {
     const dir = new THREE.DirectionalLight(0xffffff, 1.1)
     dir.position.set(3, 5, 4)
     this.scene.add(dir)
+    const el = this.renderer.domElement
+    el.addEventListener('pointerdown', this.onDown)
+    el.addEventListener('pointermove', this.onMove)
+    el.addEventListener('pointerup', this.onUp)
+    el.addEventListener('pointercancel', this.onUp)
     this.ro = new ResizeObserver(() => this.resize())
     this.ro.observe(host)
     this.resize()
@@ -127,9 +138,98 @@ export class LabScene {
     this.camera.updateProjectionMatrix()
   }
 
+  hasInteractive() { return this.inter.length > 0 }
+
+  private pick(e: PointerEvent): { it: Interactive; point: THREE.Vector3 } | null {
+    if (!this.inter.length) return null
+    const r = this.renderer.domElement.getBoundingClientRect()
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera)
+    for (const h of this.ray.intersectObjects(this.inter.map(i => i.target), true)) {
+      let o: THREE.Object3D | null = h.object
+      while (o) {
+        const it = this.inter.find(i => i.target === o)
+        if (it) return { it, point: h.point }
+        o = o.parent
+      }
+    }
+    return null
+  }
+
+  private onDown = (e: PointerEvent) => {
+    if (e.button !== 0 || !this.sim) return
+    const hit = this.pick(e)
+    if (!hit) return
+    const sim = this.sim
+    const { it, point } = hit
+    const specs = it.part.drag ? ([] as { param: string; axis: 'x' | 'y' | 'z'; at?: number | string }[]).concat(it.part.drag) : []
+    const frame = it.wrap.parent ?? this.scene
+    const local = frame.worldToLocal(point.clone())
+    const tables = specs.flatMap(d => {
+      const prm = sim.lesson.params.find(q => q.key === d.param)
+      if (!prm) return []
+      const axis = 'xyz'.indexOf(d.axis)
+      const [lo, hi] = paramRange(prm)
+      const n = 240
+      const vals = Array.from({ length: n + 1 }, (_, k) => lo + ((hi - lo) * k) / n)
+      const at = d.at ?? (it.part.pos ? it.part.pos[axis] : undefined)
+      if (at === undefined) return []
+      const coords = vals.map(v => sim.valueWith(at, { [d.param]: v }))
+      const cur = sim.valueWith(at, {})
+      return [{ axis, key: d.param, vals, coords, off: cur - local.getComponent(axis) }]
+    })
+    this.drag = { it, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()).negate(), point), frame, tables, x: e.clientX, y: e.clientY, moved: false }
+    if (tables.length) { this.controls.enabled = false; this.renderer.domElement.setPointerCapture(e.pointerId) }
+  }
+
+  private onMove = (e: PointerEvent) => {
+    const d = this.drag
+    if (!d) {
+      const el = this.renderer.domElement
+      const h = this.pick(e)
+      el.style.cursor = h ? (h.it.part.drag ? 'grab' : 'pointer') : ''
+      return
+    }
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true
+    if (!d.moved || !d.tables.length) return
+    const r = this.renderer.domElement.getBoundingClientRect()
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera)
+    const p = new THREE.Vector3()
+    if (!this.ray.ray.intersectPlane(d.plane, p)) return
+    const local = d.frame.worldToLocal(p)
+    for (const t of d.tables) {
+      const c = local.getComponent(t.axis) + t.off
+      let best = 0, bd = Infinity
+      t.coords.forEach((q, i) => { const dd = Math.abs(q - c); if (dd < bd) { bd = dd; best = i } })
+      const prm = this.sim?.lesson.params.find(q => q.key === t.key)
+      let v = t.vals[best]
+      if (prm?.step && prm.step > 0) { const lo = prm.min ?? 0; v = lo + Math.round((v - lo) / prm.step) * prm.step; v = Number(v.toFixed(6)) }   // 吸附到滑块的步长，和拖滑块一致
+      this.onParam(t.key, v)
+    }
+    this.renderer.domElement.style.cursor = 'grabbing'
+  }
+
+  private onUp = (e: PointerEvent) => {
+    const d = this.drag
+    this.drag = null
+    this.controls.enabled = true
+    this.renderer.domElement.style.cursor = ''
+    try { this.renderer.domElement.releasePointerCapture(e.pointerId) } catch { /* 未捕获 */ }
+    if (!d || d.moved || !d.it.part.tap || !this.sim) return
+    const prm = this.sim.lesson.params.find(q => q.key === d.it.part.tap.param)
+    if (!prm) return
+    const cur = this.sim.params[prm.key]
+    if (prm.type === 'switch') this.onParam(prm.key, cur > 0 ? 0 : 1)
+    else if (prm.type === 'select' && prm.options?.length) {
+      const i = prm.options.findIndex(o => o.value === cur)
+      this.onParam(prm.key, prm.options[(i + 1) % prm.options.length].value)
+    }
+  }
+
   private clear() {
     this.sound.stop()
     this.updaters = []
+    this.inter = []
+    this.drag = null
     for (const o of [...this.scene.children]) {
       if (o instanceof THREE.Light) continue
       this.scene.remove(o)
@@ -144,6 +244,6 @@ export class LabScene {
   }
 
   private addPart(p: PartSpec, sim: Simulation) {
-    this.scene.add(buildPart(p, sim, this.updaters))
+    this.scene.add(buildPart(p, sim, this.updaters, this.inter))
   }
 }

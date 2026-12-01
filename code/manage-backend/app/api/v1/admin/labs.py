@@ -37,7 +37,7 @@ class LabCreateReq(BaseModel):
     subject: str
     grade: str | None = Field(None, max_length=20)
     summary: str = Field("", max_length=120)
-    sort_order: int = Field(100, ge=0, le=100000)
+    sort_order: int | None = Field(None, ge=0, le=100000)      # 不传 = 自动排到最后（当前最大排序值 + 10）
     spec: dict | None = None              # 不传 = 只建基本信息，随后进入 AI 创建页生成
     check_report: dict | None = None      # 前端框架自检的结果 {ok, issues}
 
