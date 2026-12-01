@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExamQuestion } from '@/types/examGrading'
 import {
-  canProofread, fitSize, formatAccuracy, isImageFile, isProcessing, moveItem, pickImages, pollInterval, summaryText, wrongBookCandidates,
+  canProofread, fitSize, formatAccuracy, isImageFile, isProcessing, moveItem, paperRoute, pickImages, pollInterval, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -111,5 +111,20 @@ describe('moveItem 拖动排序（不改原数组）', () => {
     expect(moveItem(src, -1, 2)).toEqual(src)
     expect(moveItem(src, 0, 9)).toEqual(src)
     expect(src).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('paperRoute 点击试卷进入哪个页面', () => {
+  const p = (status: string, fail_stage: string | null = null) => ({ id: 'p1', status, fail_stage }) as never
+  it('待校对 / 识别中进校对页；已批改 / 判分中进结果页（判分进度在结果页）', () => {
+    expect(paperRoute(p('to_check'))).toBe('/exam-grading/papers/p1/check')
+    expect(paperRoute(p('recognizing'))).toBe('/exam-grading/papers/p1/check')
+    expect(paperRoute(p('graded'))).toBe('/exam-grading/papers/p1')
+    expect(paperRoute(p('grading'))).toBe('/exam-grading/papers/p1')
+  })
+  it('失败的按失败阶段：识别失败进校对页，判分失败进结果页', () => {
+    expect(paperRoute(p('failed', 'recognize'))).toBe('/exam-grading/papers/p1/check')
+    expect(paperRoute(p('failed', 'grade'))).toBe('/exam-grading/papers/p1')
+    expect(paperRoute(p('failed', null))).toBe('/exam-grading/papers/p1/check')
   })
 })

@@ -1,7 +1,7 @@
 /**
  * 试卷批改的纯逻辑（不依赖 Vue / 浏览器，可单测）：图片缩放尺寸、状态判断、轮询节奏、展示文案、入本候选。
  */
-import type { ExamQuestion, PaperCounts, PaperStatus } from '@/types/examGrading'
+import type { ExamQuestion, FailStage, PaperCounts, PaperStatus } from '@/types/examGrading'
 
 /** 按长边等比缩小到 maxEdge；已不超过的原样返回（不放大）；结果是 ≥ 1 的整数 */
 export function fitSize(w: number, h: number, maxEdge: number): { w: number; h: number } {
@@ -72,4 +72,12 @@ export function moveItem<T>(arr: T[], from: number, to: number): T[] {
   const [it] = out.splice(from, 1)
   out.splice(to, 0, it)
   return out
+}
+
+/** 点击一份试卷该去哪：识别阶段（含识别失败）去校对页，判分阶段（含判分失败）和已批改去结果页 */
+export function paperRoute(p: { id: string; status: PaperStatus; fail_stage: FailStage | null }): string {
+  const base = `/exam-grading/papers/${p.id}`
+  if (p.status === 'graded' || p.status === 'grading') return base
+  if (p.status === 'failed' && p.fail_stage === 'grade') return base
+  return `${base}/check`
 }

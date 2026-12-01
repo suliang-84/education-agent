@@ -105,19 +105,21 @@
 
 **实现备注（与上面描述的差异）：** ①**没有做年级选择**：前端拿不到学生档案年级和年级编码表，不传 `grade_code` 时后端自动取学生档案年级，所以只保留科目和名称；②图片区**不用 `el-upload`**，改成自绘缩略图网格 + 原生 HTML5 拖放（`el-upload` 的列表无法拖动排序），预览用 `el-image-viewer`；③新增纯函数 `isImageFile`、`pickImages`（类型 / 原图 ≤ 40MB / 张数上限）、`moveItem`（拖动排序）并有单测；④样式写在页面的 scoped 样式里，没有用 `exam.css`（上传页独有）；⑤缩略图上的序号、删除钮是叠在照片上的半透明黑底白字，**有意写死色值**（照片底色不定，要保证对比度），Task 8 的色值 grep 要排除 `up__no` / `up__del`；⑥压缩失败会提示是第几张、哪个文件，并中止提交。
 
-## Task 4: 试卷列表页
+## Task 4: 试卷列表页 ✅（vue-tsc、build 通过；全量 113 个测试通过）
 
 **Files:** Replace `src/views/exam-grading/ExamPaperListView.vue`；Create `src/views/exam-grading/useExamPolling.ts`
 
-- [ ] **轮询组合式函数** `useExamPolling(fetchFn, shouldPoll: () => boolean, intervalMs)`：`onMounted` 先拉一次；`shouldPoll()` 为真时按间隔再拉，为假时停；`onBeforeUnmount` 清定时器；页面隐藏（`document.hidden`）时暂停，回到前台立即补拉一次；拉取失败不中断轮询（连续失败 3 次后停止并提示「网络不稳定，已暂停刷新」）
-- [ ] **版式**（设计书 §3.2）：标题 `WbTitle icon="wb_doc" page` + 右侧「上传试卷」主按钮；筛选栏：科目 `el-select`、状态 `el-select multiple`、日期范围 `el-date-picker type="daterange"`（`value-format="YYYY-MM-DD"`）、关键词 `el-input`（回车或 300ms 防抖搜索）、排序 `el-select`（最新上传 / 正确率低到高 / 高到低）
-- [ ] **表格**（`el-table`，沿用系统表格风格）：勾选列、名称（点击进入）、科目、上传时间（dayjs `MM-DD HH:mm`）、题数、对 / 错 / 部分（`summaryText` 的简版，未批改显示 `—`）、正确率（`formatAccuracy`）、已入本（`in_book_count / wrong_total`，未批改 `—`）、状态（`WbTag` + `PAPER_STATUS`，`recognizing` / `grading` 带 `wb-spin`；`queued` 为真显示「排队中」）、操作
-- [ ] **操作**：按状态——`graded`「查看」；`to_check`「去校对」；`recognizing` / `grading`「查看进度」；`failed`「重试」（调 `retry` 后刷新，同时在行内显示 `FAIL_TEXT`）；「⋯」下拉：重命名（`ElMessageBox.prompt`）、重新批改（仅 `graded`，确认框里 `el-checkbox` 「保留我改判过的题」默认勾选，调 `regrade`）、删除（`ElMessageBox.confirm`：「删除后已加入错题本的题不受影响」）
-- [ ] **批量**：选中后底部出现「已选 N 项  [批量删除]」，调 `batchRemove`
-- [ ] **分页**：`el-pagination`（`page` + `limit`，10 / 20 / 50）；`total_pages` 为 0 时显示空状态：「还没有试卷，上传第一份试卷开始批改」+ 上传按钮
-- [ ] **轮询**：当前页存在 `recognizing` / `grading` 的试卷时每 5 秒刷新当前页（保持筛选与页码）
-- [ ] 验证：`npx vue-tsc --noEmit`、`npm run build`
+- [x] **轮询组合式函数** `useExamPolling(fetchFn, shouldPoll: () => boolean, intervalMs)`：`onMounted` 先拉一次；`shouldPoll()` 为真时按间隔再拉，为假时停；`onBeforeUnmount` 清定时器；页面隐藏（`document.hidden`）时暂停，回到前台立即补拉一次；拉取失败不中断轮询（连续失败 3 次后停止并提示「网络不稳定，已暂停刷新」）
+- [x] **版式**（设计书 §3.2）：标题 `WbTitle icon="wb_doc" page` + 右侧「上传试卷」主按钮；筛选栏：科目 `el-select`、状态 `el-select multiple`、日期范围 `el-date-picker type="daterange"`（`value-format="YYYY-MM-DD"`）、关键词 `el-input`（回车或 300ms 防抖搜索）、排序 `el-select`（最新上传 / 正确率低到高 / 高到低）
+- [x] **表格**（`el-table`，沿用系统表格风格）：勾选列、名称（点击进入）、科目、上传时间（dayjs `MM-DD HH:mm`）、题数、对 / 错 / 部分（`summaryText` 的简版，未批改显示 `—`）、正确率（`formatAccuracy`）、已入本（`in_book_count / wrong_total`，未批改 `—`）、状态（`WbTag` + `PAPER_STATUS`，`recognizing` / `grading` 带 `wb-spin`；`queued` 为真显示「排队中」）、操作
+- [x] **操作**：按状态——`graded`「查看」；`to_check`「去校对」；`recognizing` / `grading`「查看进度」；`failed`「重试」（调 `retry` 后刷新，同时在行内显示 `FAIL_TEXT`）；「⋯」下拉：重命名（`ElMessageBox.prompt`）、重新批改（仅 `graded`，确认框里 `el-checkbox` 「保留我改判过的题」默认勾选，调 `regrade`）、删除（`ElMessageBox.confirm`：「删除后已加入错题本的题不受影响」）
+- [x] **批量**：选中后底部出现「已选 N 项  [批量删除]」，调 `batchRemove`
+- [x] **分页**：`el-pagination`（`page` + `limit`，10 / 20 / 50）；`total_pages` 为 0 时显示空状态：「还没有试卷，上传第一份试卷开始批改」+ 上传按钮
+- [x] **轮询**：当前页存在 `recognizing` / `grading` 的试卷时每 5 秒刷新当前页（保持筛选与页码）
+- [x] 验证：`npx vue-tsc --noEmit`、`npm run build`
 - [ ] 提交：`git commit -m "feat(exam-ui): 试卷列表页与轮询"`
+
+**实现备注：** ①轮询拆成两层：`poller.ts`（纯逻辑：拉完再排下一次不重叠、`shouldPoll` 为假就停、页面隐藏暂停 / 回前台补拉、连续失败 3 次放弃并通知）+ `useExamPolling.ts`（接 Vue 生命周期和 `document.hidden`），核心有 8 个 vitest 用例（假定时器）；②新增纯函数 `paperRoute`（点击试卷该去校对页还是结果页：识别阶段含识别失败 → 校对页；判分阶段含判分失败、已批改 → 结果页）及单测；③列表请求用递增 `reqId` 丢弃过期响应；删除后当前页空了自动退回上一页；关键词 300ms 防抖；④「重新批改」用小对话框 + 「保留我改判过的题」复选框（`ElMessageBox` 不支持复选框）；⑤失败的试卷行内直接显示 `FAIL_TEXT` 和「重试」；⑥排队中（`queued`）显示「排队中」而不是「识别中」。
 
 ## Task 5: 页图查看器、判定标签
 
