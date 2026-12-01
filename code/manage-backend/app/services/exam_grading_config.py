@@ -54,3 +54,17 @@ async def load(db: AsyncSession) -> dict:
     except ValueError:        # 库里存了不合法的值：退回默认，不让上传接口因此报错
         cfg = merge(None)
     return cfg
+
+
+async def save(db: AsyncSession, cfg: dict, admin_id: int) -> dict:
+    """合并默认值 + 校验后整份写入（不 commit，由调用方提交）；不合法抛 ValueError，库里的旧值不变"""
+    cfg = merge(cfg)
+    validate(cfg)
+    row = (await db.execute(select(SystemConfig).where(SystemConfig.key == KEY))).scalar_one_or_none()
+    val = json.dumps(cfg, ensure_ascii=False)
+    if row:
+        row.value, row.updated_by = val, admin_id
+    else:
+        db.add(SystemConfig(key=KEY, value=val, value_type="json", description="试卷批改参数（总开关、页数 / 大小 / 题数上限、每日份数、AI 重判次数、低把握阈值）", updated_by=admin_id))
+    await db.flush()
+    return cfg

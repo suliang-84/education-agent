@@ -64,15 +64,38 @@ async def _wrong_cleanup_loop():
         await asyncio.sleep(WRONG_CLEANUP_INTERVAL_SEC)
 
 
+EXAM_SWEEP_DELAY_SEC = 90
+EXAM_SWEEP_INTERVAL_SEC = 5 * 60      # 每 5 分钟把处理超过 10 分钟的试卷（服务重启 / 任务中断）置为失败，学生可重试
+
+
+async def _exam_sweep_loop():
+    """试卷批改的超时恢复；出错只记日志，不影响服务"""
+    from loguru import logger
+
+    from app.services import exam_runner
+
+    await asyncio.sleep(EXAM_SWEEP_DELAY_SEC)
+    while True:
+        try:
+            await exam_runner.sweep_stuck()
+        except asyncio.CancelledError:
+            raise
+        except Exception:   # noqa: BLE001
+            logger.exception("试卷批改超时恢复失败")
+        await asyncio.sleep(EXAM_SWEEP_INTERVAL_SEC)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logger()
     await get_redis()  # 预热连接
     scan_task = asyncio.create_task(_warning_scan_loop())
     cleanup_task = asyncio.create_task(_wrong_cleanup_loop())
+    exam_task = asyncio.create_task(_exam_sweep_loop())
     yield
     scan_task.cancel()
     cleanup_task.cancel()
+    exam_task.cancel()
     await close_redis()
 
 
@@ -128,6 +151,7 @@ from app.api.v1.admin import router as admin_router  # noqa: E402
 from app.api.v1.miniapp import router as miniapp_router  # noqa: E402
 from app.api.v1.wrong_book import router as wrong_book_router  # noqa: E402
 from app.api.v1.labs import router as labs_router  # noqa: E402
+from app.api.v1.exam_grading import router as exam_grading_router  # noqa: E402
 from app.api.v1.files import router as files_router  # noqa: E402
 from app.api.v1.web_auth import router as web_auth_router  # noqa: E402
 
@@ -148,6 +172,7 @@ app.include_router(admin_router, prefix="/api/v1/admin")
 app.include_router(miniapp_router, prefix="/api/v1")
 app.include_router(wrong_book_router, prefix="/api/v1/wrong-book", tags=["错题本（学生/家长）"])
 app.include_router(labs_router, prefix="/api/v1/labs", tags=["实验室（学生/家长）"])
+app.include_router(exam_grading_router, prefix="/api/v1/exam-grading", tags=["试卷批改（学生）"])
 app.include_router(web_auth_router, prefix="/api/v1/web-auth")
 app.include_router(files_router, prefix="/api/v1/files")
 

@@ -243,6 +243,7 @@ class WbExternalItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     promoted_question_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    eg_question_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)      # 试卷批改入本时指向来源的 eg_questions.id（迁移 add_exam_grading.sql）
 
 
 class WbRecognitionTask(Base):

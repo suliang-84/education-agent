@@ -76,6 +76,8 @@ def new_name(ext: str, directory: str = DIR) -> str:
 def delete_file(path: str | None) -> bool:
     """物理删除原图（私有目录和旧位置都找）；返回是否删掉了文件"""
     key = normalize_key(path)
+    if key and key.startswith(f"{EXAM_DIR}/"):
+        return False        # 试卷页图被试卷和多道入本的错题共用，错题本的清理不能删；页图的生命周期跟随试卷
     p = file_path(key) if key else None
     if not p:
         return False

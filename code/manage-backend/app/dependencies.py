@@ -112,3 +112,12 @@ async def get_current_student_or_parent(
     if not user or not user.is_active or user.deleted_at:
         raise AppException("账号不存在或已停用", 401)
     return user, payload["role"]
+
+
+async def get_current_web_student(who: tuple[Student, str] = Depends(get_current_student_or_parent)) -> Student:
+    """试卷批改只给学生用：后台学习者端令牌里角色必须是 STUDENT（家长暂不支持）。
+    注意不是 get_current_student——那个认的是小程序令牌"""
+    user, role = who
+    if role != "STUDENT":
+        raise AppException("试卷批改仅学生使用", 403)
+    return user

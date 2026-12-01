@@ -86,8 +86,10 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 ### 3. 启动服务
 
 ```bash
-uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --reload-dir app --port 8000
 ```
+
+> `--reload-dir app`：只监听 `app/` 下的代码。不加的话，改 `tests/`、`scripts/` 里的文件也会重启服务，重启的几秒里前端会报 `http proxy error`（vite 转发到 8000 失败）。
 
 ### 4. 验证运行
 

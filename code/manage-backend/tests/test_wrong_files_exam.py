@@ -28,3 +28,19 @@ def test_exam_key_signs_and_verifies():
 def test_rejects_unknown_dir_and_path_traversal():
     assert wrong_files.normalize_key("other/" + "a" * 32 + ".jpg") is None
     assert wrong_files.normalize_key("exam_grading/../" + "a" * 32 + ".jpg") is None
+
+
+def test_delete_file_never_removes_exam_pages_but_still_removes_wrong_book_images():
+    """试卷页图被多道入本的错题共用，错题本的清理任务误删会让试卷和错题同时看不到图；错题原图照常能删"""
+    exam_key = wrong_files.new_name("png", wrong_files.EXAM_DIR)
+    book_key = wrong_files.new_name("png")
+    for key in (exam_key, book_key):
+        f = wrong_files.PRIVATE_ROOT / key
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    try:
+        assert wrong_files.delete_file(exam_key) is False and (wrong_files.PRIVATE_ROOT / exam_key).is_file()
+        assert wrong_files.delete_file(book_key) is True and not (wrong_files.PRIVATE_ROOT / book_key).exists()
+    finally:
+        (wrong_files.PRIVATE_ROOT / exam_key).unlink(missing_ok=True)
+        (wrong_files.PRIVATE_ROOT / book_key).unlink(missing_ok=True)
