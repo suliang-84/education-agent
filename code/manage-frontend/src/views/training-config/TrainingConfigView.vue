@@ -1,237 +1,235 @@
 <template>
   <div class="page-root" v-loading="loading">
 
-    <!-- 配置分组标签：每一项配置单独一个标签、单独保存；标签上的小红点表示这一项有未保存的修改 -->
+    <!-- 配置项标签：每一项配置单独一个标签、单独保存；标签上的小点表示这一项有未保存的修改 -->
     <nav class="cfg-tabs surface" aria-label="配置项">
-      <span class="cfg-tabs__grp">训练出题</span>
       <button v-for="f in forms" :key="f.dimension" type="button" class="cfg-tab" :class="{ on: activeTab === f.dimension }" @click="activeTab = f.dimension">
         {{ f.label }}<i v-if="isDirty(f.dimension)" class="cfg-tab__dot" title="有未保存的修改" />
       </button>
       <span class="cfg-tabs__sep" />
-      <span class="cfg-tabs__grp">分析与画像</span>
       <button v-for="t in OTHER_TABS" :key="t.key" type="button" class="cfg-tab" :class="{ on: activeTab === t.key }" @click="activeTab = t.key">
         {{ t.label }}<i v-if="isDirty(t.key)" class="cfg-tab__dot" title="有未保存的修改" />
       </button>
     </nav>
+    <!-- 操作栏：在标签栏和配置框之间，靠右；按钮对应当前标签的配置 -->
+    <div class="cfg__act cfg__bar">
+      <span v-if="isDirty(activeTab)" class="cfg__dirty">有未保存的修改</span>
+      <el-button v-if="resetLabel" title="只恢复页面上的数值，点「保存配置」后才生效" @click="resetActive"><SvgIcon name="reset_default" :size="14" style="margin-right: 4px" />{{ resetLabel }}</el-button>
+      <el-button type="primary" :loading="savingActive" @click="saveActive"><SvgIcon v-if="!savingActive" name="save" :size="14" style="margin-right: 4px" />保存配置</el-button>
+    </div>
 
-    <!-- ── 各训练方式的出题参数 ── -->
-    <div v-for="f in forms" v-show="activeTab === f.dimension" :key="f.dimension" class="surface section-block">
-      <div class="section-hd">
-        <span class="section-title">
-          <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />{{ f.label }}
-        </span>
-        <div class="hd-actions">
-          <el-button v-if="f.smart" size="small" text title="只恢复页面上的数值，点「保存」后才生效" style="color:var(--color-primary)" @click="resetSmart(f)">
-            <SvgIcon name="reset_default" :size="16" color="var(--color-primary)" style="margin-right:4px" />恢复算法默认值
-          </el-button>
-          <el-button size="small" text :loading="f.saving" style="color:var(--color-primary)" @click="saveDimension(f)">
-            <SvgIcon v-if="!f.saving" name="save" :size="16" color="var(--color-primary)" style="margin-right:4px" />保存
-          </el-button>
+    <!-- ══ 各训练方式的出题参数 ══ -->
+    <section v-for="f in forms" v-show="activeTab === f.dimension" :key="f.dimension" class="surface cfg">
+      <header class="cfg__hd">
+        <div class="cfg__t">
+          <h3>{{ f.label }}</h3>
+          <p>{{ f.smart ? '按学生画像自动选题：先分「槽位」，再给每道候选题打分抽取。保存后学生下一次开始训练时生效。' : '设置每次训练抽多少题、题型和难度怎么搭配。保存后学生下一次开始训练时生效。' }}</p>
         </div>
-      </div>
+      </header>
 
-      <el-form label-width="150px" class="cfg-form" @submit.prevent>
-        <el-form-item label="每次抽取题数">
-          <el-input-number v-model="f.questions_per_session" :min="1" :max="100" :step="1" />
-          <span class="hint">1 ~ 100 题，默认 5</span>
-        </el-form-item>
-        <el-form-item label="避开最近做过的题">
-          <el-input-number v-model="f.dedup_window_size" :min="0" :max="500" :step="5" />
-          <span class="hint">抽题时尽量避开最近做过的 N 道题；题库不够时仍会出题，0 表示不避开</span>
-        </el-form-item>
+      <div class="cfg__bd">
+        <div class="grp">
+          <h4 class="grp__t">出题规模</h4>
+          <div class="fgrid">
+            <div class="fld">
+              <label>每次抽取题数</label>
+              <el-input-number v-model="f.questions_per_session" :min="1" :max="100" :step="1" />
+            </div>
+            <div class="fld">
+              <label>避开最近做过的题</label>
+              <el-input-number v-model="f.dedup_window_size" :min="0" :max="500" :step="5" />
+            </div>
+          </div>
+        </div>
 
         <template v-if="f.dimension !== 'SMART'">
-          <el-form-item label="题型比例" class="title-row" />
-          <el-form-item label=" ">
-            <div class="ratio-row">
-              <div v-for="t in cfg.question_types" :key="t" class="ratio-item">
-                <div class="ratio-item__label"><SvgIcon :name="QT_ICONS[t] ?? 'qt_application'" :size="14" class="type-icon" :class="`type-icon--${t}`" />{{ typeLabel(t) }}</div>
-                <el-input-number v-model="f.typeR[t]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" size="small" class="ratio-val" />
+          <div class="grp">
+            <h4 class="grp__t">题型比例<span class="grp__n" :class="{ bad: sumOf(f.typeR) !== 100 }">合计 {{ sumOf(f.typeR) }}%</span></h4>
+            <div class="ratio">
+              <div v-for="t in cfg.question_types" :key="t" class="ratio__it">
+                <span class="ratio__lb"><SvgIcon :name="QT_ICONS[t] ?? 'qt_application'" :size="14" class="type-icon" :class="`type-icon--${t}`" />{{ typeLabel(t) }}</span>
+                <el-input-number v-model="f.typeR[t]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" class="ratio__in" />
               </div>
-              <span class="ratio-total" :class="{ bad: sumOf(f.typeR) !== 100 }">合计 {{ sumOf(f.typeR) }}%</span>
             </div>
-          </el-form-item>
-
-          <el-form-item label="难度比例" class="title-row" />
-          <el-form-item label=" ">
-            <div class="ratio-row">
-              <div v-for="d in cfg.difficulties" :key="d" class="ratio-item">
-                <div class="ratio-item__label"><span class="diff-dot" :class="`diff-dot--${d}`" />{{ diffLabel(d) }}</div>
-                <el-input-number v-model="f.diffR[d]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" size="small" class="ratio-val" />
-              </div>
-              <span class="ratio-total" :class="{ bad: sumOf(f.diffR) !== 100 }">合计 {{ sumOf(f.diffR) }}%</span>
-            </div>
-          </el-form-item>
-        </template>
-      </el-form>
-
-      <!-- 智能训练：算法参数 -->
-      <template v-if="f.dimension === 'SMART' && f.smart">
-        <el-form label-width="150px" class="cfg-form" @submit.prevent>
-          <el-form-item label="槽位配比" class="title-row" />
-          <el-form-item label=" ">
-            <div class="ratio-row">
-              <div v-for="s in SLOTS" :key="s.key" class="ratio-item">
-                <div class="ratio-item__label"><SvgIcon :name="s.icon" :size="14" class="slot-icon" :class="`slot-icon--${s.key}`" />{{ s.label }}</div>
-                <el-input-number v-model="f.smart.slots[s.key]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" size="small" class="ratio-val" />
-              </div>
-              <span class="ratio-total" :class="{ bad: sumOf(f.smart.slots) !== 100 }">合计 {{ sumOf(f.smart.slots) }}%</span>
-            </div>
-          </el-form-item>
-          <el-form-item label="近期困惑保底题数">
-            <el-input-number v-model="f.smart.intent_min_slots" :min="0" :max="5" />
-            <span class="hint">学生在 AI 助教里提到的困惑知识点，至少出几道题</span>
-          </el-form-item>
-        </el-form>
-
-        <el-form label-width="150px" class="cfg-form" @submit.prevent>
-          <el-form-item label="打分权重" class="title-row" />
-          <el-form-item label=" ">
-            <div class="ratio-row">
-              <div v-for="w in WEIGHTS" :key="w.key" class="ratio-item">
-                <div class="ratio-item__label">{{ w.label }}</div>
-                <el-input-number v-model="f.smart.weights[w.key]" :min="0" :max="5" :step="0.1" :precision="2" controls-position="right" size="small" class="ratio-val" />
-              </div>
-              <span class="ratio-total">数值越大越优先</span>
-            </div>
-          </el-form-item>
-        </el-form>
-
-        <div class="sub-title"><span class="sub-title__text">时间衰减与随机性</span></div>
-        <el-form label-width="150px" class="cfg-form cfg-form--lv3" @submit.prevent>
-          <div class="list-col">
-            <el-form-item label="做题历史半衰期（天）">
-              <el-input-number v-model="f.smart.half_life_days" :min="1" :max="365" size="small" controls-position="right" />
-              <span class="hint">学生的做题记录每过这么多天，对「薄弱度」判断的影响减半；越小越看重最近的表现，默认 14</span>
-            </el-form-item>
-            <el-form-item label="聊天困惑半衰期（天）">
-              <el-input-number v-model="f.smart.intent_half_life_days" :min="1" :max="365" size="small" controls-position="right" />
-              <span class="hint">学生在助教里提过的困惑，每过这么多天影响减半；越小越只关注最近聊的，默认 7</span>
-            </el-form-item>
-            <el-form-item label="平滑先验（错）">
-              <el-input-number v-model="f.smart.prior[0]" :min="0.1" :max="20" :step="0.5" :precision="1" size="small" controls-position="right" />
-              <span class="hint">做题很少时，假装多错了这么多道，避免「做 1 错 1 就判成 100% 错」；与「对」一起决定初始错误率，默认 1</span>
-            </el-form-item>
-            <el-form-item label="平滑先验（对）">
-              <el-input-number v-model="f.smart.prior[1]" :min="0.1" :max="20" :step="0.5" :precision="1" size="small" controls-position="right" />
-              <span class="hint">做题很少时，假装多做对了这么多道；默认 错 1 : 对 2，即没有记录时错误率按 1/3 算，默认 2</span>
-            </el-form-item>
-            <el-form-item label="最近做过的题扣分">
-              <el-input-number v-model="f.smart.recent_penalty" :min="0" :max="5" :step="0.1" :precision="2" size="small" controls-position="right" />
-              <span class="hint">最近做过的题得分减去这个值，越大越避免重复出同一道题，默认 0.8</span>
-            </el-form-item>
-            <el-form-item label="抽取随机程度">
-              <el-input-number v-model="f.smart.temperature" :min="0.05" :max="2" :step="0.05" :precision="2" size="small" controls-position="right" />
-              <span class="hint">越小越只选得分最高的题，越大越随机，默认 0.35</span>
-            </el-form-item>
-            <el-form-item label="同题型降权倍数">
-              <el-input-number v-model="f.smart.diversity_type" :min="0.1" :max="1" :step="0.1" :precision="2" size="small" controls-position="right" />
-              <span class="hint">同一张卷里，同题型每多出现一道，下一道同题型的得分乘这个值；越小越分散，1 表示不限制，默认 0.5</span>
-            </el-form-item>
-            <el-form-item label="同知识点降权倍数">
-              <el-input-number v-model="f.smart.diversity_kp" :min="0.1" :max="1" :step="0.1" :precision="2" size="small" controls-position="right" />
-              <span class="hint">同一张卷里，同知识点每多出现一道，下一道同知识点的得分乘这个值；越小越分散，1 表示不限制，默认 0.7</span>
-            </el-form-item>
+            <div class="rbar" :class="{ bad: sumOf(f.typeR) !== 100 }"><i v-for="t in cfg.question_types" :key="t" :style="{ flexGrow: Math.max(f.typeR[t] || 0, 0), background: QT_COLOR[t] ?? 'var(--indigo)' }" /></div>
           </div>
-          <el-form-item label="已攻克题复习间隔">
-            <el-input-number v-model="f.smart.review_interval_days" :min="1" :max="365" :step="1" size="small" controls-position="right" />
-            <span class="hint">已攻克的题每隔多少天复习一次，默认 7 天</span>
-          </el-form-item>
-        </el-form>
-      </template>
-    </div>
 
-    <!-- ── 题目分析（大模型）── -->
-    <div v-show="activeTab === 'analysis'" class="surface section-block">
-      <div class="section-hd">
-        <span class="section-title">
-          <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />题目分析（大模型）
-        </span>
-        <div class="hd-actions">
-          <el-button size="small" text :loading="analysisSaving" style="color:var(--color-primary)" @click="saveAnalysis">
-            <SvgIcon v-if="!analysisSaving" name="save" :size="16" color="var(--color-primary)" style="margin-right:4px" />保存
-          </el-button>
+          <div class="grp">
+            <h4 class="grp__t">难度比例<span class="grp__n" :class="{ bad: sumOf(f.diffR) !== 100 }">合计 {{ sumOf(f.diffR) }}%</span></h4>
+            <div class="ratio">
+              <div v-for="d in cfg.difficulties" :key="d" class="ratio__it">
+                <span class="ratio__lb"><span class="diff-dot" :style="{ background: DIFF_COLOR[d] }" />{{ diffLabel(d) }}</span>
+                <el-input-number v-model="f.diffR[d]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" class="ratio__in" />
+              </div>
+            </div>
+            <div class="rbar" :class="{ bad: sumOf(f.diffR) !== 100 }"><i v-for="d in cfg.difficulties" :key="d" :style="{ flexGrow: Math.max(f.diffR[d] || 0, 0), background: DIFF_COLOR[d] }" /></div>
+          </div>
+        </template>
+
+        <!-- 智能训练：算法参数 -->
+        <template v-if="f.dimension === 'SMART' && f.smart">
+          <div class="grp">
+            <h4 class="grp__t">槽位配比<span class="grp__n" :class="{ bad: sumOf(f.smart.slots) !== 100 }">合计 {{ sumOf(f.smart.slots) }}%</span></h4>
+            <div class="ratio">
+              <div v-for="sl in SLOTS" :key="sl.key" class="ratio__it">
+                <span class="ratio__lb"><SvgIcon :name="sl.icon" :size="14" class="slot-icon" :class="`slot-icon--${sl.key}`" />{{ sl.label }}</span>
+                <el-input-number v-model="f.smart.slots[sl.key]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" class="ratio__in" />
+              </div>
+            </div>
+            <div class="rbar" :class="{ bad: sumOf(f.smart.slots) !== 100 }"><i v-for="sl in SLOTS" :key="sl.key" :style="{ flexGrow: Math.max(f.smart.slots[sl.key] || 0, 0), background: SLOT_COLOR[sl.key] }" /></div>
+            <div class="fgrid fgrid--top">
+              <div class="fld">
+                <label>近期困惑保底题数</label>
+                <el-input-number v-model="f.smart.intent_min_slots" :min="0" :max="5" />
+                <p class="hint">学生在 AI 助教里提到的困惑知识点，至少出几道题</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grp">
+            <h4 class="grp__t">打分权重<span class="grp__n">数值越大越优先</span></h4>
+            <div class="ratio">
+              <div v-for="w in WEIGHTS" :key="w.key" class="ratio__it">
+                <span class="ratio__lb">{{ w.label }}</span>
+                <el-input-number v-model="f.smart.weights[w.key]" :min="0" :max="5" :step="0.1" :precision="2" controls-position="right" class="ratio__in" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grp">
+            <h4 class="grp__t">时间衰减与随机性</h4>
+            <div class="fgrid">
+              <div class="fld">
+                <label>做题历史半衰期（天）</label>
+                <el-input-number v-model="f.smart.half_life_days" :min="1" :max="365" controls-position="right" />
+                <p class="hint">做题记录每过这么多天，对「薄弱度」的影响减半；越小越看重最近的表现，默认 14</p>
+              </div>
+              <div class="fld">
+                <label>聊天困惑半衰期（天）</label>
+                <el-input-number v-model="f.smart.intent_half_life_days" :min="1" :max="365" controls-position="right" />
+                <p class="hint">助教里提过的困惑，每过这么多天影响减半；越小越只关注最近聊的，默认 7</p>
+              </div>
+              <div class="fld">
+                <label>平滑先验（错）</label>
+                <el-input-number v-model="f.smart.prior[0]" :min="0.1" :max="20" :step="0.5" :precision="1" controls-position="right" />
+                <p class="hint">做题很少时假装多错了这么多道，避免「做 1 错 1 就判成 100% 错」，默认 1</p>
+              </div>
+              <div class="fld">
+                <label>平滑先验（对）</label>
+                <el-input-number v-model="f.smart.prior[1]" :min="0.1" :max="20" :step="0.5" :precision="1" controls-position="right" />
+                <p class="hint">做题很少时假装多做对了这么多道；默认 错 1 : 对 2，没有记录时错误率按 1/3 算，默认 2</p>
+              </div>
+              <div class="fld">
+                <label>最近做过的题扣分</label>
+                <el-input-number v-model="f.smart.recent_penalty" :min="0" :max="5" :step="0.1" :precision="2" controls-position="right" />
+                <p class="hint">最近做过的题得分减去这个值，越大越避免重复出同一道题，默认 0.8</p>
+              </div>
+              <div class="fld">
+                <label>抽取随机程度</label>
+                <el-input-number v-model="f.smart.temperature" :min="0.05" :max="2" :step="0.05" :precision="2" controls-position="right" />
+                <p class="hint">越小越只选得分最高的题，越大越随机，默认 0.35</p>
+              </div>
+              <div class="fld">
+                <label>同题型降权倍数</label>
+                <el-input-number v-model="f.smart.diversity_type" :min="0.1" :max="1" :step="0.1" :precision="2" controls-position="right" />
+                <p class="hint">同一张卷里，同题型每多出现一道，下一道的得分乘这个值；越小越分散，1 表示不限制，默认 0.5</p>
+              </div>
+              <div class="fld">
+                <label>同知识点降权倍数</label>
+                <el-input-number v-model="f.smart.diversity_kp" :min="0.1" :max="1" :step="0.1" :precision="2" controls-position="right" />
+                <p class="hint">同一张卷里，同知识点每多出现一道，下一道的得分乘这个值；越小越分散，1 表示不限制，默认 0.7</p>
+              </div>
+              <div class="fld">
+                <label>已攻克题复习间隔（天）</label>
+                <el-input-number v-model="f.smart.review_interval_days" :min="1" :max="365" :step="1" controls-position="right" />
+                <p class="hint">已攻克的题每隔多少天复习一次，默认 7 天</p>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <!-- ══ 题目分析（大模型）══ -->
+    <section v-show="activeTab === 'analysis'" class="surface cfg">
+      <header class="cfg__hd">
+        <div class="cfg__t"><h3>题目分析（大模型）</h3><p>批量分析题目时调用大模型的并发数和超时时间。保存后，新触发的分析按新设置执行。</p></div>
+      </header>
+      <div class="cfg__bd">
+        <div class="grp">
+          <div class="fgrid">
+            <div class="fld">
+              <label>批量分析并发数</label>
+              <el-input-number v-model="analysis.question_analysis_concurrency" :min="1" :max="10" />
+              <p class="hint">批量分析时同时调用大模型的题数，其余排队；大模型繁忙时调小更稳</p>
+            </div>
+            <div class="fld">
+              <label>单题分析超时（秒）</label>
+              <el-input-number v-model="analysis.question_analysis_timeout_sec" :min="30" :max="600" :step="30" />
+              <p class="hint">超过后该题退回草稿，可重新分析；排队时间不计入</p>
+            </div>
+          </div>
         </div>
       </div>
-      <el-form label-width="150px" class="cfg-form" @submit.prevent>
-        <el-form-item label="批量分析并发数">
-          <el-input-number v-model="analysis.question_analysis_concurrency" :min="1" :max="10" />
-          <span class="hint">批量分析时同时调用大模型的题数，其余排队；大模型繁忙时调小更稳</span>
-        </el-form-item>
-        <el-form-item label="单题分析超时（秒）">
-          <el-input-number v-model="analysis.question_analysis_timeout_sec" :min="30" :max="600" :step="30" />
-          <span class="hint">超过后该题退回草稿，可重新分析；排队时间不计入</span>
-        </el-form-item>
-      </el-form>
-    </div>
-    <!-- ── 画像预警规则 ── -->
-    <div v-show="activeTab === 'rules'" class="surface section-block">
-      <div class="section-hd">
-        <span class="section-title">
-          <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />画像预警规则
-        </span>
-        <div class="hd-actions">
-          <el-button size="small" text title="只恢复页面上的数值，点「保存」后才生效" style="color:var(--color-primary)" @click="resetRules">
-            <SvgIcon name="reset_default" :size="16" color="var(--color-primary)" style="margin-right:4px" />恢复默认规则
-          </el-button>
-          <el-button size="small" text :loading="rulesSaving" style="color:var(--color-primary)" @click="saveRules">
-            <SvgIcon v-if="!rulesSaving" name="save" :size="16" color="var(--color-primary)" style="margin-right:4px" />保存
-          </el-button>
-        </div>
-      </div>
-      <el-form label-width="150px" class="cfg-form" @submit.prevent>
-        <el-form-item v-for="r in rules" :key="r.code" :label="r.name">
-          <div class="rule-line">
-            <el-switch v-model="r.enabled" size="small" />
-            <el-select v-if="!r.tiered" v-model="r.level" size="small" class="rule-level">
+    </section>
+
+    <!-- ══ 画像预警规则 ══ -->
+    <section v-show="activeTab === 'rules'" class="surface cfg">
+      <header class="cfg__hd">
+        <div class="cfg__t"><h3>画像预警规则</h3><p>决定学生画像页出现哪些预警、各是什么级别。保存后，管理员下次打开学生画像页时按新规则计算。</p></div>
+      </header>
+      <div class="cfg__bd cfg__bd--list">
+        <div v-for="r in rules" :key="r.code" class="rule" :class="{ off: !r.enabled }">
+          <el-switch v-model="r.enabled" class="rule__sw" />
+          <div class="rule__main">
+            <div class="rule__name">{{ r.name }}</div>
+            <div class="rule__desc">{{ r.desc }}</div>
+          </div>
+          <div class="rule__ctl">
+            <el-select v-if="!r.tiered" v-model="r.level" class="rule__lv">
               <el-option v-for="l in profileLevels" :key="l.value" :label="l.label" :value="l.value" />
             </el-select>
-            <span v-else class="hint tiered-tip">按天数分档定级</span>
-            <div v-for="f in r.fields" :key="f.key" class="rule-field">
-              <span class="rule-field__label">{{ f.label }}</span>
-              <el-select v-if="f.type === 'select'" v-model="r.params[f.key]" size="small" style="width:130px">
-                <el-option v-for="o in f.options" :key="o.value" :label="o.label" :value="o.value" />
+            <span v-else class="rule__tier">按天数分档定级</span>
+            <div v-for="fd in r.fields" :key="fd.key" class="rule__fd">
+              <span class="rule__fl">{{ fd.label }}</span>
+              <el-select v-if="fd.type === 'select'" v-model="r.params[fd.key]" style="width: 130px">
+                <el-option v-for="o in fd.options" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
-              <el-input-number v-else v-model="(r.params[f.key] as number)" :min="f.min" :max="f.max" :step="1" size="small" controls-position="right" class="ratio-val" />
-              <span class="rule-field__unit">{{ f.unit }}</span>
+              <el-input-number v-else v-model="(r.params[fd.key] as number)" :min="fd.min" :max="fd.max" :step="1" controls-position="right" class="rule__in" />
+              <span class="rule__fl">{{ fd.unit }}</span>
             </div>
           </div>
-          <div class="hint rule-desc">{{ r.desc }}</div>
-        </el-form-item>
-      </el-form>
-    </div>
-
-    <!-- ── 学习投入度权重 ── -->
-    <div v-show="activeTab === 'weights'" class="surface section-block">
-      <div class="section-hd">
-        <span class="section-title">
-          <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />学习投入度权重
-        </span>
-        <div class="hd-actions">
-          <el-button size="small" text :loading="weightsSaving" style="color:var(--color-primary)" @click="saveWeights">
-            <SvgIcon v-if="!weightsSaving" name="save" :size="16" color="var(--color-primary)" style="margin-right:4px" />保存
-          </el-button>
         </div>
       </div>
-      <el-form label-width="150px" class="cfg-form" @submit.prevent>
-        <el-form-item label="权重分配" class="title-row" />
-        <el-form-item label=" ">
-          <div class="ratio-row">
-            <div v-for="(label, k) in weightLabels" :key="k" class="ratio-item">
-              <div class="ratio-item__label">{{ label }}</div>
-              <el-input-number v-model="weights[k]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" size="small" class="ratio-val" />
+    </section>
+
+    <!-- ══ 学习投入度权重 ══ -->
+    <section v-show="activeTab === 'weights'" class="surface cfg">
+      <header class="cfg__hd">
+        <div class="cfg__t"><h3>学习投入度权重</h3><p>学习投入度由下面几项指标加权得出，权重合计需为 100%。保存后，画像页按新权重计算。</p></div>
+      </header>
+      <div class="cfg__bd">
+        <div class="grp">
+          <h4 class="grp__t">权重分配<span class="grp__n" :class="{ bad: sumOf(weights) !== 100 }">合计 {{ sumOf(weights) }}%</span></h4>
+          <div class="ratio">
+            <div v-for="(label, k, i) in weightLabels" :key="k" class="ratio__it">
+              <span class="ratio__lb"><span class="diff-dot" :style="{ background: WEIGHT_COLORS[i % WEIGHT_COLORS.length] }" />{{ label }}</span>
+              <el-input-number v-model="weights[k]" :min="0" :max="100" :step="5" :precision="0" controls-position="right" class="ratio__in" />
             </div>
-            <span class="ratio-total" :class="{ bad: sumOf(weights) !== 100 }">合计 {{ sumOf(weights) }}%</span>
           </div>
-        </el-form-item>
-        <div class="hint weights-tip">学习投入度按画像页所选的日期范围计算：训练频次（每 30 天 12 次满分，按所选天数折算，如 7 天为 3 次）、连续天数（7 天满分）、答题完成度、认真作答（「快而错」的题占比越低越高，40% 及以上为 0）、错题复盘（错题攻克率占 60%、时间范围内用错题集训练的次数占 40%，每 30 天 4 次满分，按所选天数折算，如 7 天为 1 次；错题不足 3 道时不计入）按上面的比例加权，满分 100。样本不足而不计入的项，其余各项按比例折算。</div>
-      </el-form>
-    </div>
+          <div class="rbar" :class="{ bad: sumOf(weights) !== 100 }"><i v-for="(label, k, i) in weightLabels" :key="k" :style="{ flexGrow: Math.max(weights[k] || 0, 0), background: WEIGHT_COLORS[i % WEIGHT_COLORS.length] }" /></div>
+        </div>
+        <div class="grp">
+          <h4 class="grp__t">各项指标怎么算</h4>
+          <p class="note">按画像页所选的日期范围计算：训练频次（每 30 天 12 次满分，按所选天数折算，如 7 天为 3 次）、连续天数（7 天满分）、答题完成度、认真作答（「快而错」的题占比越低越高，40% 及以上为 0）、错题复盘（错题攻克率占 60%、时间范围内用错题集训练的次数占 40%，每 30 天 4 次满分，按所选天数折算）。</p>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, onMounted } from 'vue'
+import { computed, reactive, ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { trainingConfigApi } from '@/api'
 import { QuestionTypeLabels } from '@/types'
@@ -266,6 +264,12 @@ const WEIGHTS = [
 const QT_ICONS: Record<string, string> = {
   SINGLE_CHOICE: 'qt_single', MULTIPLE_CHOICE: 'qt_multi', TRUE_FALSE: 'qt_judge', FILL_BLANK: 'qt_fill', APPLICATION: 'qt_application',
 }
+const QT_COLOR: Record<string, string> = {
+  SINGLE_CHOICE: 'var(--qt-single)', MULTIPLE_CHOICE: 'var(--qt-multi)', TRUE_FALSE: 'var(--qt-judge)', FILL_BLANK: 'var(--qt-fill)', APPLICATION: 'var(--qt-application)',
+}
+const DIFF_COLOR: Record<string, string> = { basic: 'var(--green)', advanced: 'var(--amber)', challenge: 'var(--red)' }
+const SLOT_COLOR: Record<string, string> = { weak: 'var(--amber)', strong: 'var(--green)', review: 'var(--teal)' }
+const WEIGHT_COLORS = ['var(--indigo)', 'var(--teal)', 'var(--amber)', 'var(--purple)', 'var(--green)', 'var(--red)']
 const DIFF_LABELS: Record<string, string> = { basic: '基础', advanced: '进阶', challenge: '挑战' }
 
 const loading = ref(false)
@@ -292,10 +296,30 @@ function snapshot(key: string): string {
   const f = forms.value.find((x) => x.dimension === key)
   return f ? JSON.stringify({ q: f.questions_per_session, d: f.dedup_window_size, t: f.typeR, r: f.diffR, s: f.smart }) : ''
 }
+const activeForm = computed(() => forms.value.find((x) => x.dimension === activeTab.value) ?? null)
+/** 每个配置项都能恢复默认配置（只恢复页面上的数值，点「保存配置」后才生效） */
+const resetLabel = computed(() => '恢复默认配置')
+const savingActive = computed(() => (activeForm.value ? activeForm.value.saving : activeTab.value === 'analysis' ? analysisSaving.value : activeTab.value === 'rules' ? rulesSaving.value : weightsSaving.value))
+function saveActive() {
+  const f = activeForm.value
+  if (f) return saveDimension(f)
+  if (activeTab.value === 'analysis') return saveAnalysis()
+  if (activeTab.value === 'rules') return saveRules()
+  return saveWeights()
+}
+function resetActive() {
+  const f = activeForm.value
+  if (f) resetForm(f)
+  else if (activeTab.value === 'analysis') Object.assign(analysis, ANALYSIS_DEFAULTS)
+  else if (activeTab.value === 'rules') resetRules()
+  else Object.assign(weights, defaultWeights.value)
+}
 const mark = (key: string) => { baseline[key] = snapshot(key) }
 const isDirty = (key: string) => key in baseline && baseline[key] !== snapshot(key)
 const analysis = reactive<AnalysisConfig>({ question_analysis_concurrency: 3, question_analysis_timeout_sec: 180 })
 const analysisSaving = ref(false)
+const ANALYSIS_DEFAULTS = { question_analysis_concurrency: 3, question_analysis_timeout_sec: 180 }
+const defaultWeights = ref<Record<string, number>>({})
 
 const typeLabel = (t: string) => QuestionTypeLabels[t as keyof typeof QuestionTypeLabels] ?? t
 const diffLabel = (d: string) => DIFF_LABELS[d] ?? d
@@ -348,6 +372,7 @@ function applyProfileConfig(c: ProfileConfig) {
   rules.value = clone(c.rules)
   profileLevels.value = c.levels
   weightLabels.value = c.weight_labels
+  defaultWeights.value = c.default_weights ?? {}
   Object.assign(weights, c.weights)
 }
 
@@ -404,8 +429,15 @@ async function load() {
   } finally { loading.value = false }
 }
 
-function resetSmart(f: Form) {
-  f.smart = slotsToPercent(clone(cfg.default_smart_params))
+/** 把一个训练方式恢复成系统默认：每次 5 题、避开最近 30 题、题型平均分配、难度按默认比例；智能训练的算法参数也恢复默认 */
+function resetForm(f: Form) {
+  f.questions_per_session = 5
+  f.dedup_window_size = 30
+  const tp = toPercent(null, cfg.question_types)
+  cfg.question_types.forEach((t) => { f.typeR[t] = tp[t] })
+  const dp = toPercent(cfg.default_difficulty_ratio, cfg.difficulties)
+  cfg.difficulties.forEach((d) => { f.diffR[d] = dp[d] })
+  if (f.smart) f.smart = slotsToPercent(clone(cfg.default_smart_params))
 }
 
 function sumOf(r: object) { return (Object.values(r) as number[]).reduce((a, b) => a + (Number(b) || 0), 0) }
@@ -452,7 +484,7 @@ onMounted(load)
 <style lang="scss" scoped>
 .cfg-tabs {
   display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex-shrink: 0;
-  padding: 0 10px; margin-bottom: 10px;
+  padding: 0 10px; margin-bottom: 5px;       // 页面纵向间距 10px + 5px = 标签栏、操作栏、配置框之间都是 15px
   border-radius: 4px !important; box-shadow: none !important; border: 1px solid rgba(96, 141, 248, 0.15) !important;
 }
 .cfg-tabs__grp { padding: 0 8px 0 4px; font-size: 11.5px; letter-spacing: 0.04em; color: var(--text-3); }
@@ -471,143 +503,76 @@ onMounted(load)
   &::-webkit-scrollbar { display: none; }
 }
 
-.section-block {
-  padding: 5px 15px 15px;
-  margin-bottom: 0;
-  flex-shrink: 0;          // 页面是纵向 flex 布局，不加这个卡片会被压扁、内容被裁掉
+// ── 配置卡片：头部（标题 + 说明 / 操作区）+ 正文（分组） ──
+.cfg {
+  flex-shrink: 0;            // 页面是纵向 flex 布局，不加这个卡片会被压扁
+  padding: 0;
   border-radius: 4px !important;
   box-shadow: none !important;
   border: 1px solid rgba(96, 141, 248, 0.15) !important;
 }
-
-.cfg-form {
-  :deep(.el-form-item) { margin-bottom: 10px; }
-  :deep(.el-form-item__label) { font-size: 13px; color: var(--text-1) !important; }
+.cfg__hd {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 16px 20px; border-bottom: 1px solid var(--border);
 }
+.cfg__t { min-width: 0; flex: 1 1 360px; }
+.cfg__t h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-1); }
+.cfg__t p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-3); }
+.cfg__act { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.cfg__bar { justify-content: flex-end; margin-bottom: 5px; }
+.cfg__act :deep(.el-button + .el-button) { margin-left: 0; }
+.cfg__dirty { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 12.5px; color: var(--amber); }
+.cfg__dirty::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.cfg__bd { padding: 6px 20px 22px; }
+.cfg__bd--list { padding: 0 20px; }
 
-.rule-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; width: 100%; }
-.rule-level { width: 90px; }
-.rule-field { display: flex; align-items: center; gap: 6px; }
-.rule-field__label, .rule-field__unit { font-size: 13px; color: var(--text-2); white-space: nowrap; }
-.rule-desc { margin-left: 0; margin-top: 4px; line-height: 1.6; width: 100%; }
-.tiered-tip { margin-left: 0; }
-.weights-tip { margin: 0 0 0 150px; padding-bottom: 5px; line-height: 1.7; }
+// ── 分组：用分割线区隔，不再套一层层的盒子 ──
+.grp { padding: 18px 0 0; }
+.grp + .grp { margin-top: 20px; border-top: 1px solid var(--border); }
+.grp__t { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 13.5px; font-weight: 600; color: var(--text-1); }
+.grp__t::before { content: ''; width: 3px; height: 13px; border-radius: 2px; background: linear-gradient(180deg, #5e8df9, #7a6cf7); }
+.grp__n { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.grp__n.bad { color: var(--red); font-weight: 600; }
+.note { margin: 0; font-size: 13px; line-height: 1.8; color: var(--text-2); }
 
-.hd-actions {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  // 文字按钮去掉自带的内边距，按钮之间 / 保存与卡片右边框的距离才是 15px；悬停时不变底色
-  :deep(.el-button) {
-    margin-left: 0 !important;
-    padding: 0 !important;
-    height: auto !important;
-    background: transparent !important;
-    border-color: transparent !important;
-    &:hover, &:focus, &:active { background: transparent !important; border-color: transparent !important; }
-  }
-}
-.cfg-form--lv3 :deep(.el-form-item__label) { color: var(--text-2) !important; }   // 三级标题：同难度比例的小标题色
+// ── 字段：标签在上，控件，提示在下 ──
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px 32px; }
+.fgrid--top { margin-top: 18px; }
+.fld label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--text-1); }
+.hint { margin: 6px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-3); }
+.fld :deep(.el-input-number) { width: 160px; }
 
-.list-col { display: block; }
+// ── 比例：输入 + 彩色分布条（合计不是 100% 时变红）──
+.ratio { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+.ratio__it { display: flex; flex-direction: column; gap: 8px; }
+.ratio__lb { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.ratio__in { width: 112px !important; }
+.rbar { display: flex; gap: 2px; height: 8px; margin-top: 14px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text-3) 22%, transparent); }
+.rbar i { display: block; flex-basis: 0; min-width: 0; height: 100%; transition: flex-grow 0.25s ease; }
+.rbar.bad { box-shadow: 0 0 0 1px var(--red); }
+.type-icon { flex-shrink: 0; color: var(--text-3); }
+.type-icon--SINGLE_CHOICE { color: var(--qt-single); }
+.type-icon--MULTIPLE_CHOICE { color: var(--qt-multi); }
+.type-icon--FILL_BLANK { color: var(--qt-fill); }
+.type-icon--TRUE_FALSE { color: var(--qt-judge); }
+.type-icon--APPLICATION { color: var(--qt-application); }
+.diff-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.slot-icon { flex-shrink: 0; }
+.slot-icon--weak { color: var(--amber); }
+.slot-icon--strong { color: var(--green); }
+.slot-icon--review { color: var(--teal); }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-  @media (max-width: 1100px) { grid-template-columns: 1fr; }
-}
-
-.hint {
-  margin-left: 12px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.sub-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-1);
-  margin: 10px 0 8px;
-  display: flex;
-  align-items: center;
-
-  // 与表单项标题同一列：宽 150px、右对齐、右侧留 12px（同 el-form-item__label）
-  &__text {
-    width: 150px;
-    padding-right: 12px;
-    box-sizing: border-box;
-    text-align: right;
-    flex-shrink: 0;
-  }
-  .hint { margin-left: 0; font-weight: 400; }
-}
-
-// 比例类配置：标题独占一行（右对齐，位置不变），配置条件在下一行（起点不变）
-.cfg-form :deep(.title-row) { margin-bottom: 0; }
-
-// 与训练题管理编辑页「五力训练权重」一致：标签在上、居中，输入框 90px 宽、增减按钮在右侧
-.ratio-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.ratio-item {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  align-items: center;
-
-  // 三级标题：与「五力训练权重」各项标签同色（--text-2）；题型前面的圆点颜色同训练题管理列表「题目类型」列
-  &__label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 20px;       // 继承自表单项的 32px 行高会把标题和输入框撑开
-    color: var(--text-2);
-    white-space: nowrap;
-  }
-}
-.type-icon {
-  flex-shrink: 0;
-  color: var(--text-3);
-
-  &--SINGLE_CHOICE   { color: var(--qt-single); }
-  &--MULTIPLE_CHOICE { color: var(--qt-multi); }
-  &--FILL_BLANK      { color: var(--qt-fill); }
-  &--TRUE_FALSE      { color: var(--qt-judge); }
-  &--APPLICATION     { color: var(--qt-application); }
-}
-.diff-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--text-3);
-
-  // 颜色同训练题管理列表「难度」列标签的背景色
-  &--basic     { background: #E8F5D0; }
-  &--advanced  { background: #FFF0D6; }
-  &--challenge { background: #FFE0E0; }
-}
-.slot-icon {
-  flex-shrink: 0;
-  // 弱项强化：琥珀（向上箭头 + 底线）／强项拓展：绿（向外扩张箭头）／复习探索：青（循环箭头）
-  &--weak   { color: var(--amber); }
-  &--strong { color: var(--green); }
-  &--review { color: var(--teal); }
-}
-.ratio-val { width: 90px !important; }
-:deep(.ratio-val .el-input__inner) { text-align: left !important; }
-.ratio-total {
-  font-size: 12px;
-  color: var(--text-3);
-  align-self: flex-end;      // 与输入框同一行底对齐，行高 = 输入框高度，文字就垂直居中
-  height: 30px;              // size=small 的输入框实际高 30px
-  line-height: 30px;
-  &.bad { color: var(--red); font-weight: 600; }
-}
+// ── 预警规则：每条一行（开关 | 名称和说明 | 级别与阈值）──
+.rule { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.rule:last-child { border-bottom: 0; }
+.rule__main { flex: 1 1 260px; min-width: 0; }
+.rule__name { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
+.rule__desc { margin-top: 3px; font-size: 12.5px; line-height: 1.6; color: var(--text-3); }
+.rule__ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; transition: opacity 0.15s; }
+.rule.off .rule__ctl, .rule.off .rule__main { opacity: 0.5; }
+.rule__lv { width: 100px; }
+.rule__tier { font-size: 12.5px; color: var(--text-3); }
+.rule__fd { display: inline-flex; align-items: center; gap: 6px; }
+.rule__fl { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.rule__in { width: 110px !important; }
 </style>
