@@ -3326,29 +3326,40 @@ html[data-theme="dark"] .surface.surface--table {
 }
 
 
-// ── 14. 筛选项与表格面板同一块「材质」 ──
-// 原因：筛选行直接坐在页面底上，控件是近透明的薄雾底 + 灰白描边；下方表格面板却是带云晕的深蓝紫渐变 + 加深后的边框，
-//       两者明度、色相、边框强度都对不上，看起来像两套组件。
-// 处理：筛选控件用与表格面板同一套底（同款渐变 + 左上偏白云晕）和同一档边框（第 13 节），悬停 / 聚焦逐步加亮。
+// ── 14. 列表上方的筛选项：实色底、细描边、统一高度（不用渐变）──
+// 设计取舍：筛选行排得密（输入框、选择框、按钮并排），渐变 / 云晕底会让相邻控件各自「发光」，视觉很碎，也和下方表格面板抢层次。
+// 所以这里只用一层实色底 + 一圈 1px 细描边：静止时安静，悬停描边加深，聚焦描边变主色（不加光圈，避免相邻控件互相叠）。
+// 高度统一 32px，与同一行的按钮一致；文字、占位符、前缀图标、下拉箭头的明度分档，让「已选内容」比「占位提示」更醒目。
+html[data-theme] :is(.inner-toolbar, .filter-bar) {
+  .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
+    height: 32px !important; min-height: 32px !important; padding: 0 10px !important; border-radius: 4px !important;
+    box-shadow: none !important; background-image: none !important;
+  }
+  .el-input__inner, .el-select__selected-item { font-size: 13px; line-height: 30px; }
+  .el-input__inner::placeholder, .el-select__placeholder { opacity: 1; }
+  .el-input__prefix, .el-input__suffix, .el-select__caret { color: var(--text-3); }
+  .el-select__wrapper:hover .el-select__caret, .el-input__wrapper:hover .el-input__prefix { color: var(--text-2); }
+  .el-select__wrapper.is-focused .el-select__caret { color: var(--indigo); }
+}
 html[data-theme="dark"] :is(.inner-toolbar, .filter-bar) {
   .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
-    background:
-      radial-gradient(180px circle at 0% 0%, rgba(222, 226, 255, 0.14), transparent 70%),
-      linear-gradient(160deg, rgba(26, 30, 56, 0.62), rgba(12, 14, 28, 0.74)) !important;
-    border: 1px solid rgba(210, 216, 255, 0.20) !important;
-    &:hover { border-color: rgba(214, 220, 255, 0.42) !important; }
-    &.is-focus, &.is-focused { border-color: rgba(222, 226, 255, 0.70) !important; }
+    background-color: rgba(210, 216, 255, 0.06) !important;
+    border: 1px solid rgba(210, 216, 255, 0.16) !important;
+    &:hover { background-color: rgba(210, 216, 255, 0.09) !important; border-color: rgba(190, 198, 255, 0.40) !important; }
+    &.is-focus, &.is-focused { background-color: rgba(210, 216, 255, 0.09) !important; border-color: rgba(154, 164, 239, 0.80) !important; }
   }
+  .el-input__inner::placeholder, .el-select__placeholder.is-transparent { color: rgba(210, 216, 255, 0.42) !important; }
+  .el-select__placeholder:not(.is-transparent), .el-input__inner { color: var(--text-1) !important; }
 }
 html[data-theme="light"] :is(.inner-toolbar, .filter-bar) {
   .el-input__wrapper, .el-select__wrapper, .el-date-editor.el-input__wrapper, .el-date-editor .el-input__wrapper, .el-cascader .el-input__wrapper {
-    background:
-      radial-gradient(180px circle at 0% 0%, rgba(94, 141, 249, 0.14), transparent 70%),
-      rgba(255, 255, 255, 0.80) !important;
-    border: 1px solid rgba(94, 141, 249, 0.30) !important;
+    background-color: #ffffff !important;
+    border: 1px solid rgba(94, 141, 249, 0.26) !important;
     &:hover { border-color: rgba(94, 141, 249, 0.55) !important; }
     &.is-focus, &.is-focused { border-color: #5e8df9 !important; }
   }
+  .el-input__inner::placeholder, .el-select__placeholder.is-transparent { color: #9aa3b5 !important; }
+  .el-select__placeholder:not(.is-transparent), .el-input__inner { color: var(--text-1) !important; }
 }
 
 
