@@ -26,8 +26,8 @@ export const FAIL_TEXT: Record<FailReason, string> = {
   other: '处理失败，请重试',
 }
 
-/** 上传限制的默认值：学生读不了后台配置，这里写死，以接口报错为准（后台可调） */
-export const UPLOAD_DEFAULTS = { maxPages: 8, maxImageMb: 8, maxEdge: 2000, quality: 0.85 }
+/** 上传限制的默认值：学生读不了后台配置，这里写死，以接口报错为准（后台可调）。maxRawMb 是压缩前的原图上限（手机原图常有十几 MB，压缩后才受 maxImageMb 约束） */
+export const UPLOAD_DEFAULTS = { maxPages: 8, maxImageMb: 8, maxEdge: 2000, quality: 0.85, maxRawMb: 40 }
 
 /** 客观题（单选、多选、判断、填空）只能判对或错，没有「部分对」 */
 export const OBJECTIVE_TYPES = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'FILL_BLANK']

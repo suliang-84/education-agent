@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExamQuestion } from '@/types/examGrading'
 import {
-  canProofread, fitSize, formatAccuracy, isProcessing, pollInterval, summaryText, wrongBookCandidates,
+  canProofread, fitSize, formatAccuracy, isImageFile, isProcessing, moveItem, pickImages, pollInterval, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -64,5 +64,52 @@ describe('入错题本候选', () => {
   it('只返回可入本的题，保持原顺序', () => {
     expect(wrongBookCandidates([q('a', true), q('b', false), q('c', true)]).map((x) => x.id)).toEqual(['a', 'c'])
     expect(wrongBookCandidates([])).toEqual([])
+  })
+})
+
+describe('isImageFile 按类型或扩展名判断（手机 HEIC 的 type 常为空）', () => {
+  it('常见图片通过', () => {
+    expect(isImageFile({ name: 'a.jpg', type: 'image/jpeg' })).toBe(true)
+    expect(isImageFile({ name: 'IMG_1.HEIC', type: '' })).toBe(true)
+    expect(isImageFile({ name: 'x.webp', type: '' })).toBe(true)
+  })
+  it('其它文件不通过', () => {
+    expect(isImageFile({ name: 'a.pdf', type: 'application/pdf' })).toBe(false)
+    expect(isImageFile({ name: 'noext', type: '' })).toBe(false)
+  })
+})
+
+describe('pickImages 选图：类型 / 单张大小 / 张数上限', () => {
+  const f = (name: string, size = 1000, type = 'image/jpeg') => ({ name, type, size })
+  it('全部合规：都接受', () => {
+    const r = pickImages(0, [f('a.jpg'), f('b.jpg')], 8, 40)
+    expect(r.accepted.map((x) => x.name)).toEqual(['a.jpg', 'b.jpg'])
+    expect(r.notImage + r.tooBig + r.overflow).toBe(0)
+  })
+  it('非图片和过大的被拒绝并计数', () => {
+    const r = pickImages(0, [f('a.jpg'), f('b.pdf', 10, 'application/pdf'), f('c.jpg', 41 * 1024 * 1024)], 8, 40)
+    expect(r.accepted.map((x) => x.name)).toEqual(['a.jpg'])
+    expect([r.notImage, r.tooBig, r.overflow]).toEqual([1, 1, 0])
+  })
+  it('超过张数上限的多出部分被忽略（按已选数量计算剩余名额）', () => {
+    const r = pickImages(6, [f('a.jpg'), f('b.jpg'), f('c.jpg')], 8, 40)
+    expect(r.accepted.map((x) => x.name)).toEqual(['a.jpg', 'b.jpg'])
+    expect(r.overflow).toBe(1)
+    expect(pickImages(8, [f('a.jpg')], 8, 40)).toMatchObject({ accepted: [], overflow: 1 })
+  })
+})
+
+describe('moveItem 拖动排序（不改原数组）', () => {
+  it('前移、后移', () => {
+    expect(moveItem(['a', 'b', 'c', 'd'], 3, 1)).toEqual(['a', 'd', 'b', 'c'])
+    expect(moveItem(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+  })
+  it('原地、越界时返回原样拷贝', () => {
+    const src = ['a', 'b', 'c']
+    expect(moveItem(src, 1, 1)).toEqual(src)
+    expect(moveItem(src, 1, 1)).not.toBe(src)
+    expect(moveItem(src, -1, 2)).toEqual(src)
+    expect(moveItem(src, 0, 9)).toEqual(src)
+    expect(src).toEqual(['a', 'b', 'c'])
   })
 })

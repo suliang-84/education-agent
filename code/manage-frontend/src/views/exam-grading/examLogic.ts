@@ -45,3 +45,31 @@ export function summaryText(c: Omit<PaperCounts, 'accuracy'>): string {
 export function wrongBookCandidates(questions: ExamQuestion[]): ExamQuestion[] {
   return questions.filter((q) => q.can_add_to_wrong_book)
 }
+
+/** 是不是图片：看 MIME 类型，或扩展名（手机 HEIC 照片的 type 经常是空串） */
+export function isImageFile(f: { name: string; type: string }): boolean {
+  return f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)
+}
+
+/** 选图校验：非图片、单张过大（原图，压缩前）、超出张数上限的分别计数并拒绝；currentCount 是已选张数 */
+export function pickImages<T extends { name: string; type: string; size: number }>(
+  currentCount: number, incoming: T[], maxPages: number, maxRawMb: number,
+): { accepted: T[]; notImage: number; tooBig: number; overflow: number } {
+  const out = { accepted: [] as T[], notImage: 0, tooBig: 0, overflow: 0 }
+  for (const f of incoming) {
+    if (!isImageFile(f)) out.notImage++
+    else if (f.size > maxRawMb * 1024 * 1024) out.tooBig++
+    else if (currentCount + out.accepted.length >= maxPages) out.overflow++
+    else out.accepted.push(f)
+  }
+  return out
+}
+
+/** 把第 from 项移到第 to 项的位置（拖动排序）；越界或原地返回原样拷贝，不改原数组 */
+export function moveItem<T>(arr: T[], from: number, to: number): T[] {
+  const out = arr.slice()
+  if (from === to || from < 0 || to < 0 || from >= arr.length || to >= arr.length) return out
+  const [it] = out.splice(from, 1)
+  out.splice(to, 0, it)
+  return out
+}

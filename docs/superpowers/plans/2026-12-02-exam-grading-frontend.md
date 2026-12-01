@@ -92,16 +92,18 @@
 
 **实现备注：** ①4 个视图目前是占位模板（`（开发中）`），Task 3~7 逐个替换；②守卫判断用独立的 `isParent()`（读 localStorage 里的角色），管理员原有的规则没动；③菜单整组 `v-if="authStore.user?.role === 'STUDENT'"`；④路由守卫没有单测（需要浏览器环境），由 Task 8 人工清单第 10 条覆盖。
 
-## Task 3: 上传页
+## Task 3: 上传页 ✅（vue-tsc、build 通过；全量 103 个测试通过）
 
 **Files:** Create/Replace `src/views/exam-grading/ExamUploadView.vue`、`src/views/exam-grading/exam.css`
 
-- [ ] **版式**（设计书 §3.3）：单个 `surface wb-pad` 卡片；标题 `WbTitle icon="upload" page`；表单：科目 `WbSeg`（`SUBJECTS`）、年级 `el-select`（默认取登录学生档案年级；档案没有则「不选，用我的年级」留空由后端取默认）、试卷名称 `el-input`（选填，maxlength 100，占位「默认：数学 12-01 试卷」）
-- [ ] **图片区**：`el-upload`（`drag`、`multiple`、`:auto-upload="false"`、`list-type="picture-card"`），`accept="image/jpeg,image/png,image/webp,image/heic"`；右上角 `已选 n / 8`；超过 8 张给提示并忽略多出的；支持**拖动排序**（用原生 HTML5 拖放实现缩略图重排，不新增依赖）与删除、点击预览（`ExamImageViewer` 之前先用 `el-image-viewer`，Task 6 再统一）；提示文案「请按页序拍摄，尽量平整、光线均匀、不要拍到姓名等个人信息」
-- [ ] **提交**：「开始识别」按钮未选图片时禁用；点击后逐张 `compressImage`（显示「正在处理图片 2/4」进度，任一张失败给出具体文件名和原因并中止），拼 `FormData`（`subject_code`、`grade_code?`、`title?`、`images` 多次追加，**按排序后的顺序**），调用 `examGradingApi.create`，成功后 `router.replace('/exam-grading/papers/${paper_id}/check')`；按钮 `loading` 期间禁用整个表单
-- [ ] 错误：`EXAM-001`（功能关闭）/ `EXAM-002`（图片不合规）/ `EXAM-003`（今日份数用完）由拦截器统一提示；页面不重复弹
-- [ ] 验证：`npx vue-tsc --noEmit`、`npm run build`
+- [x] **版式**（设计书 §3.3）：单个 `surface wb-pad` 卡片；标题 `WbTitle icon="upload" page`；表单：科目 `WbSeg`（`SUBJECTS`）、年级 `el-select`（默认取登录学生档案年级；档案没有则「不选，用我的年级」留空由后端取默认）、试卷名称 `el-input`（选填，maxlength 100，占位「默认：数学 12-01 试卷」）
+- [x] **图片区**：`el-upload`（`drag`、`multiple`、`:auto-upload="false"`、`list-type="picture-card"`），`accept="image/jpeg,image/png,image/webp,image/heic"`；右上角 `已选 n / 8`；超过 8 张给提示并忽略多出的；支持**拖动排序**（用原生 HTML5 拖放实现缩略图重排，不新增依赖）与删除、点击预览（`ExamImageViewer` 之前先用 `el-image-viewer`，Task 6 再统一）；提示文案「请按页序拍摄，尽量平整、光线均匀、不要拍到姓名等个人信息」
+- [x] **提交**：「开始识别」按钮未选图片时禁用；点击后逐张 `compressImage`（显示「正在处理图片 2/4」进度，任一张失败给出具体文件名和原因并中止），拼 `FormData`（`subject_code`、`grade_code?`、`title?`、`images` 多次追加，**按排序后的顺序**），调用 `examGradingApi.create`，成功后 `router.replace('/exam-grading/papers/${paper_id}/check')`；按钮 `loading` 期间禁用整个表单
+- [x] 错误：`EXAM-001`（功能关闭）/ `EXAM-002`（图片不合规）/ `EXAM-003`（今日份数用完）由拦截器统一提示；页面不重复弹
+- [x] 验证：`npx vue-tsc --noEmit`、`npm run build`
 - [ ] 提交：`git commit -m "feat(exam-ui): 试卷上传页（压缩、排序、提交）"`
+
+**实现备注（与上面描述的差异）：** ①**没有做年级选择**：前端拿不到学生档案年级和年级编码表，不传 `grade_code` 时后端自动取学生档案年级，所以只保留科目和名称；②图片区**不用 `el-upload`**，改成自绘缩略图网格 + 原生 HTML5 拖放（`el-upload` 的列表无法拖动排序），预览用 `el-image-viewer`；③新增纯函数 `isImageFile`、`pickImages`（类型 / 原图 ≤ 40MB / 张数上限）、`moveItem`（拖动排序）并有单测；④样式写在页面的 scoped 样式里，没有用 `exam.css`（上传页独有）；⑤缩略图上的序号、删除钮是叠在照片上的半透明黑底白字，**有意写死色值**（照片底色不定，要保证对比度），Task 8 的色值 grep 要排除 `up__no` / `up__del`；⑥压缩失败会提示是第几张、哪个文件，并中止提交。
 
 ## Task 4: 试卷列表页
 
@@ -164,7 +166,7 @@
 **Files:** Modify `src/views/exam-grading/exam.css`（样式收口）；Create `docs/superpowers/plans/2026-12-02-exam-grading-frontend-checklist.md`（可选，把下面清单落成文件）
 
 - [ ] 响应式：窗口 ≥ 1280px 下校对页左右两栏；< 1100px 时校对页上下堆叠（原图在上，可折叠）；结果页答题卡在 < 1100px 时收为顶部横条
-- [ ] 深浅主题：用系统令牌，**不出现写死的色值**（`grep -nE '#[0-9a-fA-F]{3,8}' src/views/exam-grading src/components/exam-grading` 应为空）
+- [ ] 深浅主题：用系统令牌，**不出现写死的色值**（`grep -nE '#[0-9a-fA-F]{3,8}' src/views/exam-grading src/components/exam-grading` 应为空；唯一例外是上传页缩略图上叠在照片上的序号 / 删除钮）
 - [ ] 无内联 SVG / `<img src="*.svg">`：`grep -rnE '<svg|\.svg' src/views/exam-grading src/components/exam-grading` 应为空
 - [ ] 全量验证：`npm test`、`npx vue-tsc --noEmit`、`npm run build` 全部通过
 - [ ] **人工验收清单**（需要真实试卷照片和视觉模型；用学生账号登录后台）：
