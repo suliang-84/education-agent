@@ -1,5 +1,7 @@
 # 试卷批改 · 前端 Implementation Plan（计划 3/3）
 
+> **状态：任务 1~8 代码、自动检查全部完成**（前端 141 个测试、`vue-tsc`、`npm run build` 通过）；**人工验收清单**见 `2026-12-02-exam-grading-frontend-checklist.md`，需真实照片和视觉模型，尚未执行。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在后台管理系统（`manage-frontend`）里给学生做「试卷批改」的四个页面：试卷列表、上传、校对、批改结果，并接入路由和侧栏。
@@ -169,15 +171,15 @@
 
 **实现备注：** ①页面里的纯判断抽进 `examLogic.ts` 并有单测：`filterQuestions`（全部 / 仅错题 / 无法判定 / 未入本）、`canPartial`（客观题不给「部分对」）、`applyUpdate`（改判 / 重判后用响应里的题目和汇总原地更新，不改原对象）、`importResultText`（批量入本文案）；②`ExamQuestionCard` 只 emit 事件，接口调用和状态更新全在结果页（改判 / 重判用响应原地更新，入本后 `refresh` 保持一致）；③无法判定的题参考答案默认展开并直接给「我做对了 / 我做错了 / 部分对」自评按钮；未作答 / 含图的题不显示 AI 重判；④判分中只显示进度，不展示半成品；答题卡和题目卡在判分中无判定颜色；⑤入本失败的题列在确认框上方，候选列表刷新后仍在，可直接再点确认重试；⑥「已入本 · 查看」只跳转到错题本列表（不改错题本页）；⑦答题卡当前题高亮用 `IntersectionObserver`（`threshold: 0.3`）；⑧识别阶段的试卷进入结果页会自动跳校对页。
 
-## Task 8: 收尾与人工验收清单
+## Task 8: 收尾与人工验收清单 ✅（自动检查 + 清单文件已完成；人工验收待做）
 
 **Files:** Modify `src/views/exam-grading/exam.css`（样式收口）；Create `docs/superpowers/plans/2026-12-02-exam-grading-frontend-checklist.md`（可选，把下面清单落成文件）
 
-- [ ] 响应式：窗口 ≥ 1280px 下校对页左右两栏；< 1100px 时校对页上下堆叠（原图在上，可折叠）；结果页答题卡在 < 1100px 时收为顶部横条
-- [ ] 深浅主题：用系统令牌，**不出现写死的色值**（`grep -nE '#[0-9a-fA-F]{3,8}' src/views/exam-grading src/components/exam-grading` 应为空；唯一例外是上传页缩略图上叠在照片上的序号 / 删除钮）
-- [ ] 无内联 SVG / `<img src="*.svg">`：`grep -rnE '<svg|\.svg' src/views/exam-grading src/components/exam-grading` 应为空
-- [ ] 全量验证：`npm test`、`npx vue-tsc --noEmit`、`npm run build` 全部通过
-- [ ] **人工验收清单**（需要真实试卷照片和视觉模型；用学生账号登录后台）：
+- [x] 响应式：窗口 ≥ 1280px 下校对页左右两栏；< 1100px 时校对页上下堆叠（原图在上，可折叠）；结果页答题卡在 < 1100px 时收为顶部横条
+- [x] 深浅主题：用系统令牌，**不出现写死的色值**（`grep -nE '#[0-9a-fA-F]{3,8}' src/views/exam-grading src/components/exam-grading` 应为空；唯一例外是上传页缩略图上叠在照片上的序号 / 删除钮）
+- [x] 无内联 SVG / `<img src="*.svg">`：`grep -rnE '<svg|\.svg' src/views/exam-grading src/components/exam-grading` 应为空
+- [x] 全量验证：`npm test`、`npx vue-tsc --noEmit`、`npm run build` 全部通过
+- [ ] **人工验收清单**（已落成文件 `2026-12-02-exam-grading-frontend-checklist.md`，需真实照片和视觉模型，**尚未执行**）（需要真实试卷照片和视觉模型；用学生账号登录后台）：
   1. 上传 3 张手机拍的试卷照片（含一张大于 8MB 的原图）→ 自动压缩后提交成功，页序与拖动后的顺序一致
   2. 识别中页面有进度，可「返回列表」，列表里该试卷显示「识别中」并自动变为「待校对」
   3. 校对页：点题目左侧原图跳到对应页；改题干 / 作答自动保存；勾「未作答」清空作答；删一道误识别的题、新增一道遗漏的题；补传 1 页后回到识别中并追加题目
@@ -190,6 +192,9 @@
   10. 家长账号登录：侧栏没有「试卷批改」，直接访问 `/exam-grading/papers` 被重定向；管理员同样进不去
   11. 深色 / 浅色主题下各页面可读；判定标签不靠颜色也能区分（可用灰度模式检查）
 - [ ] 提交：`git commit -m "feat(exam-ui): 试卷批改前端收尾与验收清单"`
+
+
+**实现备注：** ①色值 / 内联 SVG / 图标文件存在性不再靠人工 grep，改成自动化测试 `views/exam-grading/styleGuard.test.ts`（6 个用例）；已用临时塞入违规的方式验证它能抓到三类问题；②响应式在各页面的样式里已有断点（校对页、结果页 ≤ 1100px 单列），没有额外改动，实际效果靠清单第 6 节；③人工清单扩充到 7 节，增加了权限与限制、入错题本边界和质量评估。
 
 ## 整体验证
 
