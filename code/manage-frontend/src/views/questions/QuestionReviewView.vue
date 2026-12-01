@@ -26,10 +26,21 @@
       <!-- ══ 题目档案头：这道题是什么、属于哪里、难不难——一眼看全，编辑时随下面的修改实时更新 ══ -->
       <header class="qh">
         <div class="qh__top">
-          <span class="qh__status" :class="`qh__status--${question.status}`"><i />{{ QuestionStatusLabels[question.status as QuestionStatus] ?? question.status }}</span>
+          <svg v-if="isEditable" class="qh__ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M10.5 4l1.9 5.1L17.5 11l-5.1 1.9L10.5 18l-1.9-5.1L3.5 11l5.1-1.9z"/><path d="M10.5 4l1.9 5.1L17.5 11l-5.1 1.9L10.5 18l-1.9-5.1L3.5 11l5.1-1.9zM18 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7zM18.5 15.5l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/></svg>
+          <svg v-else class="qh__ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M5 3.5h8.5L18 8v4.5A6 6 0 0010.5 20H5z"/><path d="M13.5 3.5H5V20h5.5M13.5 3.5V8H18M13.5 3.5L18 8M8 9.5h3M8 13h2.2"/><circle cx="16" cy="16.5" r="3.4"/><path d="M18.6 19.2L21 21.5"/></svg>
           <h3 class="qh__title">{{ isEditable ? '大模型分析结果' : '题目详情' }}</h3>
-          <span class="qh__id wb-mono">Q-{{ String(question.id).padStart(4, '0') }}</span>
-          <span v-if="isEditable" class="qh__hint"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>所有字段均可修改，确认无误后再发布</span>
+          <div class="qh__right">
+            <span v-if="isEditable" class="qh__hint"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>所有字段均可修改，确认无误后再发布</span>
+            <!-- 状态：右上角的实心胶囊，带状态图标 -->
+            <span class="qstatus" :class="`is-${question.status}`">
+              <svg v-if="question.status === 'published'" width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.2l2.5 1.8 3.1-.3 1.3 2.8 2.8 1.4-.3 3.1L23 12l-1.8 2.5.3 3.1-2.8 1.4-1.3 2.8-3.1-.3L12 21.8 9.5 20l-3.1.3-1.3-2.8-2.8-1.4.3-3.1L1 12l1.8-2.5-.3-3.1 2.8-1.4 1.3-2.8 3.1.3z"/><path fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M7.8 12.3l2.9 2.9 5.5-5.9"/></svg>
+              <svg v-else-if="question.status === 'pending_review'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.2"/><path d="M12 7v5.2l3.2 2"/></svg>
+              <svg v-else-if="question.status === 'analyzing'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-opacity="0.25"/><path d="M12 3a9 9 0 019 9"/></svg>
+              <svg v-else-if="question.status === 'archived'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11H4zM3 4.5h18V8H3zM10 12.5h4"/></svg>
+              <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l5 5L9.5 19.5 4 20l.5-5.5z"/></svg>
+              {{ QuestionStatusLabels[question.status as QuestionStatus] ?? question.status }}
+            </span>
+          </div>
         </div>
         <div class="qh__meta">
           <span class="qm qm--type"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h9.5L19 8v12.5H5zM8.5 12h7M8.5 15.5h4.5"/></svg>{{ questionTypeLabel }}</span>
@@ -51,7 +62,16 @@
           <section class="qcard qcard--stem" :class="{ 'is-wide': !isEditable }">
             <header class="qcard__hd"><svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M15 4l5 5L9.5 19.5 4 20l.5-5.5z"/><path d="M15 4l5 5L9.5 19.5 4 20l.5-5.5zM12.5 6.5l5 5M13 20.5h7.5"/></svg><div class="qcard__t"><h4>题目内容</h4><span class="qcard__sub">题干原文</span></div></header>
             <div class="qcard__bd">
-              <div v-if="!isEditable" class="q-stem-view">{{ question.stem }}</div>
+              <div v-if="!isEditable" class="qstem">
+                <svg class="qstem__q" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M4 17.5c0-4.4 1.9-7.6 5.6-9.5l.9 1.4C8.4 10.6 7.5 12 7.4 13.5H10V19H4zM14 17.5c0-4.4 1.9-7.6 5.6-9.5l.9 1.4c-2.1 1.2-3 2.6-3.1 4.1H20V19h-6z"/></svg>
+                <p class="qstem__t">{{ stemParts.text }}</p>
+                <ul v-if="stemParts.options.length" class="qstem__opts">
+                  <li v-for="o in stemParts.options" :key="o.k" :class="{ on: isCorrectOption(o.k) }">
+                    <i>{{ o.k }}</i><span>{{ o.t }}</span>
+                    <svg v-if="isCorrectOption(o.k)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                  </li>
+                </ul>
+              </div>
               <el-input v-else v-model="question.stem" class="stem-input q-stem-input" type="textarea" :autosize="{ minRows: 6, maxRows: 16 }" />
             </div>
             <footer v-if="isEditable" class="qattr">
@@ -437,6 +457,22 @@ const selectedKnowledgePointNames = computed(() =>
 /** 答案区的体量：选择 / 判断题答案只有一两个字母，用窄卡片；填空中等；应用题有结论和步骤，用宽卡片。解析占剩下的宽度 */
 const answerSize = computed(() => (['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE'].includes(form.question_type) ? 'sm' : form.question_type === 'FILL_BLANK' ? 'md' : 'lg'))
 
+/** 把题干拆成「题目文字」和「选项」：选择题的 A. B. C. D. 选项单独排成两列，并标出正确选项；识别不出来就按原文显示 */
+const stemParts = computed(() => {
+  const raw = String(question.value?.stem ?? '')
+  const marker = /(^|[\s\u3000（(）)])([A-H])[.．、:：]\s*/g
+  const hits: { k: string; at: number; end: number }[] = []
+  let m: RegExpExecArray | null
+  while ((m = marker.exec(raw))) hits.push({ k: m[2], at: m.index + m[1].length, end: m.index + m[0].length })
+  // 必须从 A 开始、字母依次递增，且至少 2 个选项，才当作选项处理
+  const seq = hits.filter((h, i) => h.k === String.fromCharCode(65 + i))
+  if (seq.length < 2 || seq[0].k !== 'A' || seq.length !== hits.length) return { text: raw.trim(), options: [] as { k: string; t: string }[] }
+  const options = seq.map((h, i) => ({ k: h.k, t: raw.slice(h.end, seq[i + 1]?.at ?? raw.length).trim() })).filter(o => o.t)
+  return { text: raw.slice(0, seq[0].at).trim() || raw.trim(), options }
+})
+const isCorrectOption = (k: string) =>
+  form.question_type === 'SINGLE_CHOICE' ? form.answer_single === k : form.question_type === 'MULTIPLE_CHOICE' ? form.answer_multi.includes(k) : false
+
 const kpNameList = computed(() =>
   form.knowledge_point_ids.map(id => knowledgePointOptions.value.find(kp => kp.id === id)?.name ?? '').filter(Boolean)
 )
@@ -563,7 +599,7 @@ function renderRadar() {
     backgroundColor: 'transparent',
     radar: {
       indicator: powers.map((p, i) => ({ name: `${FivePowerLabels[p as FivePower]}  ${values[i]}`, max: 10, key: p })),
-      radius: 88,
+      radius: 112,
       splitNumber: 5,
       axisName: {
         color: primary,
@@ -1208,20 +1244,23 @@ async function handleReject() {
 .qpage { flex-shrink: 0; padding: 0 !important; border-radius: 4px !important; box-shadow: none !important; border: 1px solid rgba(96, 141, 248, 0.15) !important; overflow: hidden; }   // flex-shrink: 0：页面根盒子是纵向 flex 且自己负责滚动，不加这个，带 overflow 的面板会被压成容器高度、内容被裁掉、没法往下滚
 
 // ── 页头 ──
-.qh { position: relative; padding: 18px 28px 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--indigo) 6%, transparent), transparent); }
+.qh { position: relative; padding: 14px 20px 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--indigo) 6%, transparent), transparent); }
 .qh__top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .qh__title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-1); }
+.qh__ic { flex-shrink: 0; margin-right: -4px; color: var(--indigo); }
 .qh__id { font-size: 12px; letter-spacing: 0.05em; color: var(--text-3); }
-.qh__hint { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12.5px; color: var(--text-3); }
+.qh__right { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+.qh__hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+@keyframes qspin { to { transform: rotate(360deg); } }
+// 状态：浅色底的胶囊 + 状态图标（已发布是一枚带对勾的徽章），文字同色
+.qstatus { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 14px 0 9px; border-radius: 14px; font-size: 13px; font-weight: 600; letter-spacing: 0.03em; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent); }
+.qstatus.is-published { color: var(--green); background: linear-gradient(135deg, color-mix(in srgb, var(--green) 20%, transparent), color-mix(in srgb, var(--green) 8%, transparent)); }
+.qstatus.is-pending_review { color: var(--amber); background: linear-gradient(135deg, color-mix(in srgb, var(--amber) 20%, transparent), color-mix(in srgb, var(--amber) 8%, transparent)); }
+.qstatus.is-analyzing { color: var(--indigo); background: linear-gradient(135deg, color-mix(in srgb, var(--indigo) 20%, transparent), color-mix(in srgb, var(--indigo) 8%, transparent)); }
+.qstatus.is-analyzing svg { animation: qspin 1.2s linear infinite; }
 .qh__hint svg { color: var(--indigo); }
-.qh__status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
-.qh__status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.qh__status--pending_review { color: var(--amber); }
-.qh__status--pending_review i { animation: qpulse 1.8s ease-in-out infinite; }
-.qh__status--published { color: var(--green); }
-.qh__status--analyzing { color: var(--indigo); }
 @keyframes qpulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); } 60% { box-shadow: 0 0 0 5px transparent; } }
-.qh__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 14px; }
+.qh__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; }
 .qm { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
 .qm--type { font-weight: 600; color: var(--indigo); }
 .qm--path em { margin: 0 7px; font-style: normal; color: var(--text-3); }
@@ -1249,17 +1288,17 @@ async function handleReject() {
 .qcard--stem.is-wide { grid-column: span 12; }
 .qcard--answer, .qcard--solution, .qcard--power { border-top: 1px solid var(--border); }
 @media (min-width: 1181px) {
-  .qgrid--sm .qcard--answer { grid-column: span 4; }
-  .qgrid--sm .qcard--solution { grid-column: span 8; }
+  .qgrid--sm .qcard--answer { grid-column: span 5; }
+  .qgrid--sm .qcard--solution { grid-column: span 7; }
   .qgrid--sm .qcard--answer .qcard__sub, .qgrid--sm .qcard--answer .qcard__hint { display: none; }   // 窄卡片里标题要一行放下，题型提示在页头已经有了
-  .qgrid--md .qcard--answer { grid-column: span 5; }
-  .qgrid--md .qcard--solution { grid-column: span 7; }
+  .qgrid--md .qcard--answer { grid-column: span 6; }
+  .qgrid--md .qcard--solution { grid-column: span 6; }
 }
 @media (max-width: 1180px) { .qcard--stem, .qcard--path, .qcard--answer, .qcard--solution { grid-column: span 12; border-left: 0; } .qcard--path { border-top: 1px solid var(--border); } }
 
 // ── 模块：没有盒子，只有标题 + 内容 ──
-.qcard { display: flex; flex-direction: column; min-width: 0; padding: 20px 28px 22px; }
-.qcard__hd { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.qcard { display: flex; flex-direction: column; min-width: 0; padding: 14px 20px 16px; }
+.qcard__hd { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 .qic { flex-shrink: 0; color: var(--qc); }
 .qcard__t { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .qcard__t h4 { white-space: nowrap; margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--text-1); }
@@ -1268,16 +1307,26 @@ async function handleReject() {
 .qcard__bd { flex: 1; display: flex; flex-direction: column; }
 .qcard__bd > .el-textarea { flex: 1; }
 
-// 题目内容
+// 题目内容（只读）：引号装饰 + 大字题干 + 两列选项（正确项高亮）
+.qstem { position: relative; padding: 2px 0 0 38px; }
+.qstem__q { position: absolute; left: 0; top: 0; color: var(--qc); opacity: 0.35; }
+.qstem__t { margin: 0; font-size: 16.5px; line-height: 1.9; font-weight: 500; letter-spacing: 0.01em; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+.qstem__opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 28px; margin: 14px 0 0; padding: 0; list-style: none; }
+.qstem__opts li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px dashed color-mix(in srgb, var(--text-3) 24%, transparent); font-size: 14.5px; line-height: 1.6; color: var(--text-2); }
+.qstem__opts li i { flex-shrink: 0; display: grid; place-items: center; width: 22px; height: 22px; align-self: center; border-radius: 50%; font-style: normal; font-size: 12px; font-weight: 700; color: var(--text-3); background: color-mix(in srgb, var(--text-3) 14%, transparent); }
+.qstem__opts li span { flex: 1; min-width: 0; }
+.qstem__opts li.on { color: var(--text-1); font-weight: 600; border-bottom-color: color-mix(in srgb, var(--green) 45%, transparent); }
+.qstem__opts li.on i { color: #fff; background: var(--green); }
+.qstem__opts li.on svg { align-self: center; color: var(--green); }
 .q-stem-view { padding-left: 16px; border-left: 3px solid color-mix(in srgb, var(--qc) 60%, transparent); font-size: 16px; line-height: 2; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
 .q-stem-input :deep(.el-textarea__inner) { font-size: 15.5px; line-height: 1.85; padding: 14px 16px; }
-.qattr { display: flex; flex-wrap: wrap; gap: 14px 30px; margin-top: 18px; }
+.qattr { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 12px; }
 .qattr__g { display: flex; align-items: center; gap: 12px; }
 .qattr__l { font-size: 13px; color: var(--text-3); white-space: nowrap; }
 
 // 归属路径
 .qpath { margin: 0; padding: 0; list-style: none; }
-.qpath__it { position: relative; display: flex; flex-direction: column; gap: 5px; padding: 0 0 16px 22px; min-width: 0; }
+.qpath__it { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 0 0 12px 20px; min-width: 0; }
 .qpath__it:last-child { padding-bottom: 0; }
 .qpath__it::before { content: ''; position: absolute; left: 0; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--qc); }
 .qpath__it::after { content: ''; position: absolute; left: 4px; top: 18px; bottom: -4px; width: 1px; background: color-mix(in srgb, var(--qc) 35%, transparent); }
@@ -1285,7 +1334,7 @@ async function handleReject() {
 .qpath__k { font-size: 12.5px; color: var(--text-3); line-height: 16px; }
 .qpath__v { font-size: 15px; font-weight: 500; line-height: 1.6; color: var(--text-1); word-break: break-word; }
 .qpath :deep(.el-select) { width: 100%; }
-.qpath--edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+.qpath--edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
 .qpath--edit .qpath__it { padding: 0; gap: 6px; }
 .qpath--edit .qpath__it::before, .qpath--edit .qpath__it::after { display: none; }
 .qpath--edit .qpath__it:nth-child(4), .qpath--edit .qpath__it:nth-child(5) { grid-column: 1 / -1; }
@@ -1318,9 +1367,9 @@ async function handleReject() {
 .qsum { margin-left: 10px; font-size: 12.5px; font-weight: 600; }
 .qsum.is-ok { color: var(--green); }
 .qsum.is-bad { color: var(--red); }
-.qpower { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 4px 40px; align-items: center; }
-.qpower__radar { width: 100%; height: 300px; }
-.qpower__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 20px; }
+.qpower { display: grid; grid-template-columns: 460px minmax(0, 1fr); gap: 4px 28px; align-items: center; }
+.qpower__radar { width: 100%; height: 350px; }
+.qpower__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
 .qpower__row { display: grid; grid-template-columns: 82px minmax(60px, 1fr) 78px; align-items: center; gap: 6px 16px; }
 .qpower__name { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text-1); }
 .qpower__name i { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
@@ -1332,9 +1381,10 @@ async function handleReject() {
 .qpower__why, .qpower__why-in { grid-column: 1 / -1; margin: 0; }
 .qpower__why { font-size: 13.5px; line-height: 1.7; color: var(--text-2); }
 @media (max-width: 1100px) { .qpower { grid-template-columns: 1fr; } }
+@media (max-width: 1400px) { .qpower { grid-template-columns: 400px minmax(0, 1fr); } }
 
 // 典型错误：一行带图标的提醒，不再是一个盒子
-.qerr { display: flex; gap: 10px; padding: 18px 28px 20px; border-top: 1px solid var(--border); }
+.qerr { display: flex; gap: 10px; padding: 12px 20px 14px; border-top: 1px solid var(--border); }
 .qic--warn { margin-top: 2px; color: var(--amber); }
 .qerr__main { flex: 1; min-width: 0; }
 .qerr__main h4 { margin: 0 0 4px; font-size: 13.5px; font-weight: 700; color: var(--text-1); }
@@ -1342,7 +1392,7 @@ async function handleReject() {
 .qerr__txt { margin: 0; font-size: 15px; line-height: 1.85; color: var(--text-1); }
 
 // 表单：标签在上；输入框改成淡底、无边框，悬停 / 聚焦才出现描边
-.qform :deep(.el-form-item) { margin-bottom: 14px; }
+.qform :deep(.el-form-item) { margin-bottom: 10px; }
 .qform :deep(.el-form-item:last-child) { margin-bottom: 0; }
 .qform :deep(.el-form-item__label) { height: auto !important; margin-bottom: 6px !important; padding: 0 !important; font-size: 12px; font-weight: 500; line-height: 18px !important; color: var(--text-3); }
 .qform :deep(.el-input__wrapper), .qform :deep(.el-select__wrapper), .qform :deep(.el-textarea__inner) { background: color-mix(in srgb, var(--text-3) 9%, transparent) !important; border: 1px solid transparent !important; }
