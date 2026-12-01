@@ -73,22 +73,24 @@
 
 **实现备注：** ①`compressImage` 的 canvas 部分只能在浏览器里跑，靠 Task 8 人工清单；②`OBJECTIVE_TYPES`、`PAPER_SORTS`、`OverrideResult` 等也一并放进了常量 / 类型，后续页面直接用；③`QuestionUpdateResp` 同时用于校对修改、改判、重判（后端 `payload` 的返回结构）。
 
-## Task 2: 路由、菜单、图标
+## Task 2: 路由、菜单、图标 ✅（vue-tsc 与 build 通过）
 
 **Files:** Modify `src/router/index.ts`、`src/layouts/AdminLayout.vue`；Create `src/icons/exam_partial.svg`、`src/icons/exam_blank.svg`
 
-- [ ] **图标**：`exam_partial.svg`（圆环 + 右半实心，对应「半对」）、`exam_blank.svg`（圆环 + 横杠，对应「未作答」），风格与 `check_circle.svg` / `close_circle.svg` 一致（`viewBox="0 0 1024 1024"`，单色，不写死 `fill` 颜色以便跟随 `color`）；菜单入口复用 `wb_doc`
-- [ ] **路由**（写在错题本路由之后、实验室之前；固定路径在 `:id` 之前）：
+- [x] **图标**：`exam_partial.svg`（圆环 + 右半实心，对应「半对」）、`exam_blank.svg`（圆环 + 横杠，对应「未作答」），风格与 `check_circle.svg` / `close_circle.svg` 一致（`viewBox="0 0 1024 1024"`，单色，不写死 `fill` 颜色以便跟随 `color`）；菜单入口复用 `wb_doc`
+- [x] **路由**（写在错题本路由之后、实验室之前；固定路径在 `:id` 之前）：
   - `exam-grading` → 重定向 `exam-grading/papers`
   - `exam-grading/papers` → `ExamPaperListView`，`meta: { title: '试卷批改', forStudentParent: true, studentOnly: true }`
   - `exam-grading/upload` → `ExamUploadView`，`title: '上传试卷'`
   - `exam-grading/papers/:id` → `ExamResultView`，`title: '批改结果'`
   - `exam-grading/papers/:id/check` → `ExamCheckView`，`title: '校对试卷'`
   - 均 `forStudentParent: true, studentOnly: true`
-- [ ] **守卫**：在现有 `beforeEach` 里加一条：登录用户角色是 `PARENT` 且 `to.meta.studentOnly` → 重定向 `/wrong-book/mine`（只在学生 / 家长分支里判断，管理员原有的「不能进 forStudentParent 页」规则不变）
-- [ ] **菜单**：`AdminLayout.vue` 学习者区（`v-if="authStore.isStudentOrParent"` 内）新增分组标签「试卷批改」和一项「我的试卷」（图标 `wb_doc`，链接 `/exam-grading/papers`，激活态 `route.path.startsWith('/exam-grading')`），整组加 `v-if="authStore.user?.role === 'STUDENT'"`
-- [ ] 验证：`npx vue-tsc --noEmit`；`npm run build`（视图文件此时还不存在，路由用懒加载 `() => import(...)`，所以**本任务要先建 4 个只含占位模板的视图文件**，构建才能通过，后续任务逐个替换）
+- [x] **守卫**：在现有 `beforeEach` 里加一条：登录用户角色是 `PARENT` 且 `to.meta.studentOnly` → 重定向 `/wrong-book/mine`（只在学生 / 家长分支里判断，管理员原有的「不能进 forStudentParent 页」规则不变）
+- [x] **菜单**：`AdminLayout.vue` 学习者区（`v-if="authStore.isStudentOrParent"` 内）新增分组标签「试卷批改」和一项「我的试卷」（图标 `wb_doc`，链接 `/exam-grading/papers`，激活态 `route.path.startsWith('/exam-grading')`），整组加 `v-if="authStore.user?.role === 'STUDENT'"`
+- [x] 验证：`npx vue-tsc --noEmit`；`npm run build`（视图文件此时还不存在，路由用懒加载 `() => import(...)`，所以**本任务要先建 4 个只含占位模板的视图文件**，构建才能通过，后续任务逐个替换）
 - [ ] 提交：`git commit -m "feat(exam-ui): 试卷批改路由、仅学生守卫、菜单与图标"`
+
+**实现备注：** ①4 个视图目前是占位模板（`（开发中）`），Task 3~7 逐个替换；②守卫判断用独立的 `isParent()`（读 localStorage 里的角色），管理员原有的规则没动；③菜单整组 `v-if="authStore.user?.role === 'STUDENT'"`；④路由守卫没有单测（需要浏览器环境），由 Task 8 人工清单第 10 条覆盖。
 
 ## Task 3: 上传页
 

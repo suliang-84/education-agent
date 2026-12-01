@@ -10,6 +10,14 @@ function isStudentOrParent(): boolean {
   }
 }
 
+function isParent(): boolean {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY) || 'null')?.role === 'PARENT'
+  } catch {
+    return false
+  }
+}
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -48,6 +56,35 @@ const router = createRouter({
           name: 'WrongBookReview',
           component: () => import('@/views/wrong-book/WrongBookReviewView.vue'),
           meta: { title: '今日复习', forStudentParent: true },
+        },
+        // ── 试卷批改（仅学生，家长看不到）：上传整卷 → AI 识别 → 学生校对 → AI 判分 → 逐题入错题本 ──
+        {
+          path: 'exam-grading',
+          redirect: '/exam-grading/papers',
+        },
+        {
+          path: 'exam-grading/papers',
+          name: 'ExamPaperList',
+          component: () => import('@/views/exam-grading/ExamPaperListView.vue'),
+          meta: { title: '试卷批改', forStudentParent: true, studentOnly: true },
+        },
+        {
+          path: 'exam-grading/upload',
+          name: 'ExamUpload',
+          component: () => import('@/views/exam-grading/ExamUploadView.vue'),
+          meta: { title: '上传试卷', forStudentParent: true, studentOnly: true },
+        },
+        {
+          path: 'exam-grading/papers/:id',
+          name: 'ExamResult',
+          component: () => import('@/views/exam-grading/ExamResultView.vue'),
+          meta: { title: '批改结果', forStudentParent: true, studentOnly: true },
+        },
+        {
+          path: 'exam-grading/papers/:id/check',
+          name: 'ExamCheck',
+          component: () => import('@/views/exam-grading/ExamCheckView.vue'),
+          meta: { title: '校对试卷', forStudentParent: true, studentOnly: true },
         },
         // ── 实验室（学生 / 家长）：preview 等固定路径须写在 :id 之前 ──
         {
@@ -230,6 +267,8 @@ router.beforeEach((to) => {
   if (token && !to.meta.public) {
     if (studentOrParent && !to.meta.forStudentParent) return { path: '/wrong-book/mine' }
     if (!studentOrParent && to.meta.forStudentParent) return { path: '/' }
+    // 试卷批改只给学生用：家长登录后台也进不去（暂不支持家长）
+    if (isParent() && to.meta.studentOnly) return { path: '/wrong-book/mine' }
   }
 })
 

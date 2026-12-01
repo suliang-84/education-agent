@@ -34,6 +34,14 @@
             <span class="nav-item__icon"><SvgIcon name="slot_review" :size="16" /></span>
             <span class="nav-item__label">今日复习</span>
           </router-link>
+          <!-- 试卷批改：仅学生（家长暂不支持） -->
+          <template v-if="authStore.user?.role === 'STUDENT'">
+            <div class="nav-section__label">试卷批改</div>
+            <router-link to="/exam-grading/papers" class="nav-item" :class="{ active: route.path.startsWith('/exam-grading') }">
+              <span class="nav-item__icon"><SvgIcon name="wb_doc" :size="16" /></span>
+              <span class="nav-item__label">我的试卷</span>
+            </router-link>
+          </template>
           <div class="nav-section__label">实验室</div>
           <router-link to="/labs" class="nav-item" :class="{ active: route.path.startsWith('/labs') }">
             <span class="nav-item__icon"><SvgIcon name="physics" :size="16" /></span>
