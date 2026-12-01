@@ -1,113 +1,65 @@
 <template>
   <div class="page-root">
-    <div class="page-header">
-      <div style="display:flex;align-items:center;gap:12px">
-        <el-button size="small" @click="$router.push('/users?tab=students')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/>
-          </svg>
-          返回用户管理
-        </el-button>
-        <div>
-          <h1 class="page-title">{{ student?.nickname || '学生' }}（ID: {{ route.params.id }}）的知识点练习统计</h1>
-          <p class="page-subtitle" v-if="student">
-            当前：{{ student.grade }} · {{ currentSemester }}
-          </p>
+    <div class="form-topbar">
+      <el-button @click="$router.push('/users?tab=students')">← 返回</el-button>
+    </div>
+
+    <div class="qpage surface">
+      <header class="qh">
+        <div class="qh__top">
+          <svg class="qh__ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7z"/><path d="M4 20V10h4v10zM10 20V4h4v16zM16 20v-7h4v7zM3 20.5h18"/></svg>
+          <h3 class="qh__title">知识点练习统计</h3>
+          <div v-if="student" class="qh__right"><span class="qh__hint">{{ student.nickname }}（ID {{ route.params.id }}）· {{ student.grade }} · {{ currentSemester }}</span></div>
         </div>
+        <div class="qh__meta qh__meta--bar">
+          <span class="qpills" role="tablist" aria-label="学科">
+            <button v-for="sub in ['数学', '物理', '化学']" :key="sub" type="button" role="tab" :class="{ on: selectedSubject === sub }" @click="selectedSubject = sub; loadStats()">{{ sub }}</button>
+          </span>
+          <button type="button" class="qcard__link qh__right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 11L12 15.5 16.5 11M5 19.5h14"/></svg>导出 CSV</button>
+        </div>
+      </header>
+
+      <!-- 汇总：三个数字，不用方块 -->
+      <div class="qstats">
+        <div><b class="num">{{ stats.length }}</b><span>知识点</span></div>
+        <div class="is-ok"><b class="num">{{ validCount }}</b><span>已统计</span></div>
+        <div class="is-wait"><b class="num">{{ invalidCount }}</b><span>待积累（练习不足 5 题）</span></div>
       </div>
-    </div>
 
-    <!-- 筛选栏 -->
-    <div class="filter-bar">
-      <el-select v-model="selectedSubject" placeholder="学科" style="width:120px" @change="loadStats">
-        <el-option label="数学" value="数学" />
-        <el-option label="物理" value="物理" />
-        <el-option label="化学" value="化学" />
-      </el-select>
-      <div style="margin-left:auto">
-        <el-button size="small">导出 CSV</el-button>
-      </div>
-    </div>
-
-    <!-- 统计表格 -->
-    <div class="surface" style="overflow:hidden" v-loading="loading">
-      <el-table :data="stats" style="width:100%">
-
-        <el-table-column label="知识点" min-width="220">
-          <template #default="{ row }">
-            <span style="color:var(--text-1);font-size:13.5px">{{ row.knowledge_point }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="练习题数" width="110" align="center">
-          <template #default="{ row }">
-            <span class="num" style="font-weight:600;color:var(--indigo)">{{ row.practice_count }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="错误率" width="140" align="center">
-          <template #default="{ row }">
-            <template v-if="row.is_stat_valid && row.error_rate !== null">
-              <div style="display:flex;align-items:center;gap:8px">
-                <span class="error-dot" :class="errorLevel(row.error_rate)" />
-                <span class="num" style="font-weight:600" :class="errorTextClass(row.error_rate)">
-                  {{ (row.error_rate * 100).toFixed(1) }}%
-                </span>
+      <div v-loading="loading" class="qtable">
+        <el-table :data="stats" style="width:100%">
+          <el-table-column label="知识点" min-width="220">
+            <template #default="{ row }"><span style="color:var(--text-1);font-size:13.5px">{{ row.knowledge_point }}</span></template>
+          </el-table-column>
+          <el-table-column label="练习题数" width="110" align="center">
+            <template #default="{ row }"><span class="num" style="font-weight:600;color:var(--indigo)">{{ row.practice_count }}</span></template>
+          </el-table-column>
+          <el-table-column label="错误率" min-width="240">
+            <template #default="{ row }">
+              <div v-if="row.is_stat_valid && row.error_rate !== null" class="qrate">
+                <span class="qrate__bar"><i :class="errorLevel(row.error_rate).replace('error-dot--', 'qlv-')" :style="{ width: `${Math.max(2, row.error_rate * 100)}%` }" /></span>
+                <span class="num qrate__n" :class="errorTextClass(row.error_rate)">{{ (row.error_rate * 100).toFixed(1) }}%</span>
               </div>
+              <span v-else style="font-size:12px;color:var(--text-3)">—</span>
             </template>
-            <span v-else style="font-size:12px;color:var(--text-3)">—</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="统计状态" width="140">
-          <template #default="{ row }">
-            <span v-if="row.is_stat_valid" class="stat-badge stat-badge--valid">已统计</span>
-            <span v-else class="stat-badge stat-badge--pending">
-              ⏳ 不足5题
-            </span>
-          </template>
-        </el-table-column>
-
-      </el-table>
-
-      <!-- 汇总行 -->
-      <div class="summary-bar" v-if="stats.length">
-        <span>
-          共 <strong class="num">{{ stats.length }}</strong> 个知识点
-          · <strong class="num" style="color:var(--green)">{{ validCount }}</strong> 个已统计
-          · <strong class="num" style="color:var(--text-3)">{{ invalidCount }}</strong> 个待积累（练习题不足5道）
-        </span>
+          </el-table-column>
+          <el-table-column label="统计状态" width="140">
+            <template #default="{ row }">
+              <span v-if="row.is_stat_valid" class="stat-badge stat-badge--valid">已统计</span>
+              <span v-else class="stat-badge stat-badge--pending">⏳ 不足5题</span>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="!loading && stats.length === 0" class="empty-state"><p>该学科暂无练习记录</p></div>
       </div>
 
-      <div class="empty-state" v-if="!loading && stats.length === 0">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.5">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0H3"/>
-        </svg>
-        <p>该学科暂无练习记录</p>
-      </div>
-    </div>
-
-    <!-- 图例 -->
-    <div class="legend-card surface">
-      <div class="legend-title">图例说明</div>
-      <div class="legend-items">
-        <div class="legend-item">
-          <span class="error-dot error-dot--high" />
-          <span>错误率 ≥ 60%：重点薄弱知识点，建议重点关注</span>
-        </div>
-        <div class="legend-item">
-          <span class="error-dot error-dot--mid" />
-          <span>错误率 30%~59%：中等掌握，有提升空间</span>
-        </div>
-        <div class="legend-item">
-          <span class="error-dot error-dot--low" />
-          <span>错误率 &lt; 30%：掌握良好</span>
-        </div>
-        <div class="legend-item">
-          <span style="font-size:14px;color:var(--text-3)">⏳</span>
-          <span>不足5题：练习量不足，错误率不做统计</span>
-        </div>
-      </div>
+      <!-- 图例：一行文字 -->
+      <footer class="qlegend">
+        <span><i class="error-dot error-dot--high" />错误率 ≥ 60%：重点薄弱，建议重点关注</span>
+        <span><i class="error-dot error-dot--mid" />30%～59%：中等掌握，有提升空间</span>
+        <span><i class="error-dot error-dot--low" />&lt; 30%：掌握良好</span>
+        <span>⏳ 不足 5 题：练习量不足，不做错误率统计</span>
+      </footer>
     </div>
   </div>
 </template>
@@ -117,6 +69,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { studentApi } from '@/api'
 import type { StudentDetail, StudentKpStat } from '@/types'
+import '@/styles/docPage.scss'
 
 const route  = useRoute()
 const router = useRouter()

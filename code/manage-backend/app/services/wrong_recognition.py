@@ -66,6 +66,9 @@ def _extract_json(raw: str) -> dict:
     return d
 
 
+extract_json = _extract_json     # 公开名：试卷批改（exam_recognition / exam_grading）复用同一套「从模型回复里抠 JSON」的容错逻辑
+
+
 def parse_result(raw: str, kps: list[tuple[int, str]], cause_codes: set[str]) -> dict:
     d = _extract_json(raw)
     stem = d.get("stem")

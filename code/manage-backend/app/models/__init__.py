@@ -14,6 +14,7 @@ from app.models.ai import (
 from app.models.audit import AdminAuditLog
 from app.models.base import Base
 from app.models.cognitive import CognitiveTestQuestion
+from app.models.exam import EgPage, EgPaper, EgQuestion, EgTask
 from app.models.profile import StudentWarning
 from app.models.knowledge import Chapter, Grade, KnowledgePoint, Semester, Subject
 from app.models.question import Question, QuestionAnalysis
@@ -67,6 +68,11 @@ __all__ = [
     "TestSession",
     "TestAnswerRecord",
     "WrongAnswerRecord",
+    # Exam grading
+    "EgPaper",
+    "EgPage",
+    "EgQuestion",
+    "EgTask",
     "StudentKpStat",
     # AI
     "AiHeuristicStrategy",

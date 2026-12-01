@@ -24,164 +24,80 @@
       </template>
     </div>
 
-    <!-- ── 已启用题目修改提醒 ── -->
-    <div v-if="currentStatus === 'published'" class="published-notice">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
-      </svg>
-      <span>此题目已启用，修改将<strong>立即影响新测试会话</strong>，历史成绩不受影响。</span>
-    </div>
+    <div v-loading="loading" class="qpage surface">
 
-    <!-- ── 新增 / 已停用状态提示 ── -->
-    <div v-else-if="(!isEdit || currentStatus === 'archived') && publishedCount < 10" class="publish-tip publish-tip--warn">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/>
-      </svg>
-      <span>
-        当前已启用 <strong class="num">{{ publishedCount }}</strong> 道，还需启用 <strong class="num">{{ 10 - publishedCount }}</strong> 道，测试功能方可对学生开放。
-      </span>
-    </div>
-
-    <div v-loading="loading">
-
-      <!-- ── 题目内容 ── -->
-      <div class="form-section surface">
-        <div class="section-hd">
-          <span class="section-title">
-            <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />
-            题目内容
-          </span>
-          <span class="section-badge">展示给学生，支持 Markdown / LaTeX</span>
-        </div>
-        <el-form ref="stemFormRef" :model="form" :rules="rules" label-width="0">
-          <el-form-item prop="stem" style="margin-bottom:0">
-            <el-input
-              v-model="form.stem"
-              type="textarea"
-              :rows="5"
-              placeholder="请输入题目，描述具体情境和问题..."
-              show-word-limit
-              maxlength="800"
-            />
-          </el-form-item>
-        </el-form>
-      </div>
-
-      <!-- ── 基础信息 ── -->
-      <div class="form-section surface surface--no-glow">
-        <div class="section-hd">
-          <span class="section-title">
-            <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />
-            基础信息
-          </span>
-        </div>
-        <el-form ref="formRef" :model="form" :rules="rules" label-width="80px" style="margin-bottom:0">
-          <el-form-item label="参考时间" prop="reference_time_sec" style="margin-bottom:10px">
-            <div style="display:flex;align-items:center;gap:8px">
-              <el-input-number
-                v-model="form.reference_time_sec"
-                :min="30" :max="600" :step="15"
-                style="width:130px"
-              />
-              <span style="color:var(--text-3);font-size:13px">秒</span>
-            </div>
-          </el-form-item>
-          <el-form-item label="题目描述" style="margin-bottom:0">
-            <el-input
-              v-model="form.description"
-              placeholder="管理员内部元数据，不展示给学生。如：测量学生在面对冲突证据时的洞察力倾向"
-              maxlength="200"
-              show-word-limit
-            />
-          </el-form-item>
-        </el-form>
-      </div>
-
-      <!-- ── 答案配置 ── -->
-      <div class="form-section surface">
-        <div class="section-hd">
-          <span class="section-title">
-            <SvgIcon name="doubble_triangle" :size="15" style="margin-right:5px;transform:rotate(180deg);flex-shrink:0" />
-            答案配置
-          </span>
-          <span class="section-badge">每行合计需为 10（整数）</span>
-        </div>
-
-        <p class="answers-intro">
-          每个答案对应学生的一种认知倾向选择，通过五力权重分布评估其认知特征。
-          <strong>选项编号（A/B/C/D…）由系统自动生成，最少 2 个，最多 8 个。</strong>
-        </p>
-
-        <!-- 答案列表 -->
-        <div class="answer-list">
-          <div
-            v-for="(answer, idx) in form.answers"
-            :key="idx"
-            class="answer-card"
-            :class="{ 'answer-card--invalid': !isWeightValid(idx) }"
-          >
-            <!-- 答案头部 -->
-            <div class="answer-card__header">
-              <div class="answer-key-badge">{{ String.fromCharCode(65 + idx) }}</div>
-              <div class="answer-text-wrap">
-                <el-input
-                  v-model="answer.text"
-                  placeholder="输入该选项的答案文本..."
-                  maxlength="200"
-                  show-word-limit
-                />
-              </div>
-              <el-button
-                text
-                size="small"
-                style="flex-shrink:0"
-                :disabled="form.answers.length >= 8"
-                @click="form.answers.splice(idx + 1, 0, makeAnswer())"
-              >
-                <SvgIcon name="add" :size="16" color="var(--color-primary)" />
-              </el-button>
-              <el-button
-                text
-                size="small"
-                style="color:var(--red);flex-shrink:0"
-                :disabled="form.answers.length <= 2"
-                @click="removeAnswer(idx)"
-              >
-                <SvgIcon name="delete" :size="16" color="var(--red)" />
-              </el-button>
-            </div>
-
-            <!-- 五力权重配置 -->
-            <div class="answer-card__weights">
-              <div class="weights-row">
-                <div v-for="p in powers" :key="p" class="weight-item">
-                  <div class="weight-item__label">
-                    <span class="power-dot" :class="`power-dot--${p}`" />
-                    {{ FivePowerLabels[p as FivePower] }}
-                  </div>
-                  <el-input-number
-                    v-model="answer.force_weights[p as FivePower]"
-                    :min="0" :max="10" :step="1"
-                    :precision="0"
-                    controls-position="right"
-                    size="small"
-                    style="width:90px"
-                  />
-                </div>
-              </div>
-            </div>
+      <!-- 页头：标题 + 状态；已启用 / 启用数量的提醒做成一行文字，不再是带边框的横幅 -->
+      <header class="qh">
+        <div class="qh__top">
+          <svg class="qh__ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle fill="currentColor" fill-opacity="0.22" stroke="none" cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle fill="currentColor" stroke="none" cx="12" cy="12" r="1.5"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3"/></svg>
+          <h3 class="qh__title">{{ pageTitle }}</h3>
+          <div v-if="isEdit" class="qh__right">
+            <span class="qstatus" :class="currentStatus === 'published' ? 'is-published' : ''">{{ currentStatus === 'published' ? '已启用' : '已停用' }}</span>
           </div>
         </div>
+        <p class="qh__sub">{{ pageSubtitle }}</p>
+        <p v-if="currentStatus === 'published'" class="qh__note qh__note--warn"><svg class="qh__nic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 3.8l9 15.6H3z"/><path d="M12 3.8l9 15.6H3zM12 10v4.4M12 16.9v.3"/></svg>此题目已启用，修改将<b>立即影响新测试会话</b>，历史成绩不受影响。</p>
+        <p v-else-if="(!isEdit || currentStatus === 'archived') && publishedCount < 10" class="qh__note"><svg class="qh__nic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M12 3.8l9 15.6H3z"/><path d="M12 3.8l9 15.6H3zM12 10v4.4M12 16.9v.3"/></svg>当前已启用 <b class="num">{{ publishedCount }}</b> 道，还需启用 <b class="num">{{ 10 - publishedCount }}</b> 道，测试功能方可对学生开放。</p>
+      </header>
 
-        <!-- 答案数量提示 -->
-        <div class="answers-footer">
-          <span class="answers-count">
-            当前 <strong class="num">{{ form.answers.length }}</strong> 个答案
-            <span style="color:var(--text-3)">（最少 2 个，最多 8 个）</span>
-          </span>
+      <div class="qform">
+        <div class="qgrid">
+
+          <!-- ── 题目内容 ── -->
+          <el-form ref="stemFormRef" :model="form" :rules="rules" label-width="0" class="qcard qcard--stem" style="--qc: var(--indigo)">
+            <header class="qcard__hd">
+              <svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M15 4l5 5L9.5 19.5 4 20l.5-5.5z"/><path d="M15 4l5 5L9.5 19.5 4 20l.5-5.5zM12.5 6.5l5 5M13 20.5h7.5"/></svg>
+              <div class="qcard__t"><h4>题目内容</h4><span class="qcard__sub">展示给学生，支持 Markdown / LaTeX</span></div>
+            </header>
+            <el-form-item prop="stem" class="qstem-item qfill">
+              <el-input v-model="form.stem" class="q-stem-input" type="textarea" rows="7" placeholder="请输入题目，描述具体情境和问题..." show-word-limit maxlength="800" />
+            </el-form-item>
+          </el-form>
+
+          <!-- ── 基础信息 ── -->
+          <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="qcard qcard--path" style="--qc: var(--teal)">
+            <header class="qcard__hd">
+              <svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle fill="currentColor" fill-opacity="0.22" stroke="none" cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.2"/></svg>
+              <div class="qcard__t"><h4>基础信息</h4></div>
+            </header>
+            <el-form-item label="参考时间" prop="reference_time_sec">
+              <div class="qunit"><el-input-number v-model="form.reference_time_sec" :min="30" :max="600" :step="15" /><span>秒</span></div>
+            </el-form-item>
+            <el-form-item label="题目描述" class="qstem-item qfill">
+              <el-input v-model="form.description" type="textarea" rows="3" placeholder="管理员内部元数据，不展示给学生。如：测量学生在面对冲突证据时的洞察力倾向" maxlength="200" show-word-limit />
+            </el-form-item>
+          </el-form>
+
+          <!-- ── 答案配置：每一行是一个选项，右边是五力权重和合计 ── -->
+          <section class="qcard qcard--full" style="--qc: var(--green)">
+            <header class="qcard__hd">
+              <svg class="qic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" fill-opacity="0.22" stroke="none" d="M6.5 3.5h11A1.5 1.5 0 0119 5v14a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V5a1.5 1.5 0 011.5-1.5z"/><path d="M6.5 3.5h11A1.5 1.5 0 0119 5v14a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V5a1.5 1.5 0 011.5-1.5z"/><circle fill="currentColor" stroke="none" cx="9" cy="8.5" r="1.6"/><circle cx="9" cy="12.5" r="1.6"/><circle cx="9" cy="16.5" r="1.6"/><path d="M12.5 8.5H16M12.5 12.5H16M12.5 16.5H15"/></svg>
+              <div class="qcard__t"><h4>答案配置</h4><span class="qcard__sub">每个答案对应学生的一种认知倾向，通过五力权重评估认知特征；选项编号自动生成，2～8 个</span></div>
+              <span class="qcard__hint">每行合计需为 10（整数）</span>
+            </header>
+
+            <div class="qans">
+              <div class="qans__row qans__row--head">
+                <span /><span>答案文本</span>
+                <span v-for="p in powers" :key="p" class="qans__pw"><i :style="{ background: `var(--power-${p.toLowerCase()})` }" />{{ FivePowerLabels[p as FivePower] }}</span>
+                <span class="qans__sum">合计</span><span />
+              </div>
+              <div v-for="(answer, idx) in form.answers" :key="idx" class="qans__row" :class="{ 'is-bad': !isWeightValid(idx) }">
+                <span class="qans__key">{{ String.fromCharCode(65 + idx) }}</span>
+                <el-input v-model="answer.text" placeholder="输入该选项的答案文本..." maxlength="200" />
+                <el-input-number v-for="p in powers" :key="p" v-model="answer.force_weights[p as FivePower]" :min="0" :max="10" :step="1" :precision="0" controls-position="right" size="small" class="qans__in" />
+                <span class="qans__sum" :class="isWeightValid(idx) ? 'is-ok' : 'is-bad'">{{ answerWeightSum(idx) }} / 10</span>
+                <span class="qans__act">
+                  <button type="button" title="在下方插入一个答案" :disabled="form.answers.length >= 8" @click="form.answers.splice(idx + 1, 0, makeAnswer())"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                  <button type="button" class="is-danger" title="删除这个答案" :disabled="form.answers.length <= 2" @click="removeAnswer(idx)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></svg></button>
+                </span>
+              </div>
+            </div>
+            <p class="qans__foot">当前 <b class="num">{{ form.answers.length }}</b> 个答案（最少 2 个，最多 8 个）</p>
+          </section>
+
         </div>
       </div>
-
     </div>
 
   </div>
@@ -195,6 +111,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { cognitiveApi } from '@/api'
 import type { FivePower } from '@/types'
 import { FivePowerLabels } from '@/types'
+import '@/styles/docPage.scss'
 
 const route  = useRoute()
 const router = useRouter()

@@ -186,3 +186,68 @@ html[data-theme] .qform .qcard--answer .el-checkbox-group { display: flex; flex-
 .qana__list span { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.7; color: var(--text-3); }
 .qana__tip { margin: 14px 0 0; font-size: 12.5px; color: var(--text-3); }
 @media (max-width: 1100px) { .qana__list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 0; } .qana__list li:nth-child(odd) { padding-left: 0; border-left: 0; } }
+
+// ── 测试题（认知题）编辑页：页头的说明 / 提醒行、答案配置表格 ──
+.qh__sub { margin: 6px 0 0; font-size: 12.5px; color: var(--text-3); }
+.qh__note { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12.5px; color: var(--text-2); }
+.qh__note .qh__nic { flex-shrink: 0; color: var(--indigo); }
+.qh__note b { color: var(--text-1); }
+.qh__note--warn .qh__nic { color: var(--amber); }
+.qunit { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-3); }
+.qunit .el-input-number { width: 130px; }
+.qans { margin-top: 4px; }
+.qans__row { display: grid; grid-template-columns: 30px minmax(180px, 1fr) repeat(5, 78px) 64px 58px; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid color-mix(in srgb, var(--text-3) 18%, transparent); }
+.qans__row--head { padding: 4px 0 8px; border-top: 0; font-size: 12px; color: var(--text-3); }
+.qans__pw { display: inline-flex; align-items: center; gap: 5px; }
+.qans__pw i { width: 7px; height: 7px; border-radius: 50%; }
+.qans__key { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 13px; font-weight: 700; color: #fff; background: linear-gradient(145deg, var(--green), color-mix(in srgb, var(--green) 62%, #000)); }
+.qans__row.is-bad .qans__key { background: linear-gradient(145deg, var(--red), color-mix(in srgb, var(--red) 62%, #000)); }
+.qans__in { width: 78px !important; }
+.qans__sum { font-size: 13px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.qans__sum.is-ok { color: var(--green); }
+.qans__sum.is-bad { color: var(--red); }
+.qans__act { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.qans__act button { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: var(--indigo); cursor: pointer; }
+.qans__act button:hover:not(:disabled) { background: color-mix(in srgb, var(--indigo) 12%, transparent); }
+.qans__act button.is-danger { color: var(--red); }
+.qans__act button.is-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 12%, transparent); }
+.qans__act button:disabled { opacity: 0.35; cursor: not-allowed; }
+.qans__foot { margin: 10px 0 0; font-size: 12.5px; color: var(--text-3); }
+@media (max-width: 1100px) { .qans { overflow-x: auto; } .qans__row { min-width: 860px; } }
+
+// ── 只读正文 / 空状态 / 等宽预览块（提示词、日志类内容）──
+.qread { flex: 1; padding-left: 16px; border-left: 3px solid color-mix(in srgb, var(--qc) 60%, transparent); font-size: 14.5px; line-height: 1.95; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+.qempty { padding: 18px 0; font-size: 13px; color: var(--text-3); }
+.qmono { max-height: 440px; margin: 0; padding: 14px 16px; overflow: auto; border-radius: 6px; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12.5px; line-height: 1.85; color: var(--text-2); white-space: pre-wrap; word-break: break-word; background: color-mix(in srgb, var(--text-3) 8%, transparent); }
+
+// ── 统计类详情页：学科切换胶囊、汇总数字、表格内错误率条、图例 ──
+.qh__meta--bar { justify-content: space-between; }
+.qh__meta--bar .qh__right { margin-left: auto; }
+.qpills { display: inline-flex; gap: 6px; }
+.qpills button { height: 28px; padding: 0 14px; border: 0; border-radius: 14px; font: inherit; font-size: 13px; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 12%, transparent); cursor: pointer; }
+.qpills button:hover { color: var(--text-1); }
+.qpills button.on { color: #fff; background: var(--indigo); }
+.qstats { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 0; padding: 14px 20px; border-top: 1px solid var(--border); }
+.qstats > div { display: flex; align-items: baseline; gap: 8px; padding: 0 32px 0 0; margin-right: 32px; border-right: 1px solid var(--border); }
+.qstats > div:last-child { border-right: 0; margin-right: 0; }
+.qstats b { font-size: 26px; font-weight: 700; color: var(--text-1); }
+.qstats span { font-size: 12.5px; color: var(--text-3); }
+.qstats .is-ok b { color: var(--green); }
+.qstats .is-wait b { color: var(--text-3); }
+.qtable { border-top: 1px solid var(--border); }
+.qtable .el-table { --el-table-bg-color: transparent; --el-table-tr-bg-color: transparent; background: transparent; }
+.qrate { display: flex; align-items: center; gap: 12px; }
+.qrate__bar { flex: 0 0 170px; width: 170px; height: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--text-3) 18%, transparent); }
+.qrate__bar i { display: block; height: 100%; border-radius: 3px; background: var(--text-3); }
+.qrate__bar i.qlv-high { background: var(--red); }
+.qrate__bar i.qlv-mid { background: var(--amber); }
+.qrate__bar i.qlv-low { background: var(--green); }
+.qrate__n { min-width: 52px; font-weight: 600; }
+.qlegend { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 12px 20px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-3); }
+.qlegend span { display: inline-flex; align-items: center; gap: 6px; }
+
+// 输入框撑满卡片剩余高度：同一行两张卡片里的输入框，底边自然对齐
+.qcard > .qfill { flex: 1; margin-bottom: 0 !important; }
+.qfill .el-form-item__content { flex: 1; flex-wrap: nowrap; align-items: stretch; }
+.qfill .el-textarea { flex: 1; height: auto; }
+.qfill .el-textarea__inner { height: 100% !important; min-height: 96px; resize: none; }

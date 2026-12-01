@@ -15,9 +15,10 @@ from urllib.parse import urlencode
 
 PRIVATE_ROOT = Path(__file__).resolve().parents[2] / "private_uploads"
 DIR = "wrong_book"
+EXAM_DIR = "exam_grading"          # 试卷批改的页图，同一套私有存储与签名机制
 DEFAULT_TTL = 30 * 60
 URL_PREFIX = "/api/v1/files/"
-_KEY_RE = re.compile(rf"^{DIR}/[0-9a-f]{{32}}\.(jpg|png|webp)$")
+_KEY_RE = re.compile(rf"^({DIR}|{EXAM_DIR})/[0-9a-f]{{32}}\.(jpg|png|webp)$")
 
 
 def normalize_key(path: str | None) -> str | None:
@@ -67,9 +68,9 @@ def url(path: str | None) -> str | None:
     return signed_url_for(path, datetime.now(UTC), get_settings().JWT_SECRET_KEY)
 
 
-def new_name(ext: str) -> str:
+def new_name(ext: str, directory: str = DIR) -> str:
     import uuid
-    return f"{DIR}/{uuid.uuid4().hex}.{ext}"
+    return f"{directory}/{uuid.uuid4().hex}.{ext}"
 
 
 def delete_file(path: str | None) -> bool:

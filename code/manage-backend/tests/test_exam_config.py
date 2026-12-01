@@ -1,0 +1,33 @@
+"""试卷批改配置：默认值、合并、校验（纯函数）"""
+import pytest
+
+from app.services import exam_grading_config as cfg
+
+
+def test_merge_uses_defaults_and_ignores_unknown_keys():
+    assert cfg.merge(None) == cfg.DEFAULTS
+    out = cfg.merge({"max_pages": 4, "bogus": 1})
+    assert out["max_pages"] == 4 and "bogus" not in out
+    assert out["daily_upload_limit"] == 5
+
+
+def test_defaults_are_valid():
+    cfg.validate(cfg.merge(None))
+
+
+@pytest.mark.parametrize("patch", [
+    {"enabled": "yes"},
+    {"max_pages": 0}, {"max_pages": 21}, {"max_pages": True},
+    {"max_image_mb": 0}, {"max_questions": 9}, {"max_questions": 201},
+    {"daily_upload_limit": 0}, {"daily_upload_limit": 51},
+    {"rejudge_limit": -1}, {"rejudge_limit": 11},
+    {"attention_threshold": 0.49}, {"attention_threshold": 0.96}, {"attention_threshold": True},
+])
+def test_validate_rejects_out_of_range(patch):
+    with pytest.raises(ValueError):
+        cfg.validate({**cfg.DEFAULTS, **patch})
+
+
+def test_validate_accepts_boundaries():
+    cfg.validate({**cfg.DEFAULTS, "max_pages": 1, "rejudge_limit": 0, "attention_threshold": 0.5})
+    cfg.validate({**cfg.DEFAULTS, "max_pages": 20, "rejudge_limit": 10, "attention_threshold": 0.95})
