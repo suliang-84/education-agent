@@ -2,6 +2,7 @@ import { EXPR_KEYS, paramEdges, paramRange, validateSpec } from './spec/validate
 import { compile } from './solver/expr'
 import { lessonNames } from './spec/validate'
 import { Simulation } from './solver/simulation'
+import { judgeQuest } from './quest'
 import type { LabSpec, LessonSpec, Num, ParamSpec, PartSpec, SpecIssue } from './spec/types'
 
 export interface SelfCheckResult { ok: boolean; issues: SpecIssue[] }
@@ -61,6 +62,14 @@ function checkQuests(l: LessonSpec, p: string, issues: SpecIssue[]) {
     if (!Number.isFinite(base.value(q.check))) issues.push({ path: `${p}.quests[${i}].check`, message: '判定条件为 NaN 或无穷' })
     if (q.measure && !Number.isFinite(base.value(q.measure.expr))) issues.push({ path: `${p}.quests[${i}].measure`, message: '反馈表达式为 NaN 或无穷' })
     if (q.measure?.target !== undefined && !Number.isFinite(base.value(q.measure.target))) issues.push({ path: `${p}.quests[${i}].measure.target`, message: '目标值为 NaN 或无穷' })
+  })
+  // 备料之后，这道题不能「一开始就已经做对了」，否则学生什么都不用做
+  qs.forEach((q, i) => {
+    if (!q.setup?.set) return
+    const sim = new Simulation(l)
+    for (const [k, v] of Object.entries(q.setup.set)) sim.setParam(k, v)
+    sim.reset()
+    if (judgeQuest(q, sim).ok) issues.push({ path: `${p}.quests[${i}].setup`, message: '备料后这道题已经满足了判定条件（学生不用动手就能通过），请把初始状态调得离答案远一些' })
   })
   // 静态题：判定条件只用到参数和「只由参数算出的派生量」，调参数就能满足，可以在参数网格上直接判定；
   // 动态题：用到状态 / 时间 / 测量值，学生要等运动到某个时刻，或先后调整参数，固定参数的模拟看不出能不能做到

@@ -121,8 +121,25 @@ def test_prompt_teaches_the_three_quests_and_the_judging_convention():
     assert "新实验不要写" in CORE                     # 旧版 task 不再推荐
 
 
+def test_prompt_teaches_the_learning_flow():
+    for must in ("intro", "demo", "say", "level", "setup", "开始做题", "备料", "basic / advanced / challenge", "hint", "原理提示"):
+        assert must in CORE, must
+
+
+def test_sanitize_text_covers_intro_demo_and_setup():
+    s = copy.deepcopy(SPEC)
+    l = s["lessons"][0]
+    l["intro"] = {"purpose": "验证 $v^2$", "principle": "$x\\le 3$", "materials": ["弹簧 $k$"]}
+    l["demo"] = [{"say": "周期 $T=2\\pi\\sqrt{m/k}$"}]
+    l["quests"] = [{"ask": "a", "check": "1", "setup": {"set": {"m": 1}, "note": "令 $x\\le 3$"}}]
+    out = ai.sanitize_text(s)["lessons"][0]
+    assert "$" not in out["intro"]["purpose"] + out["intro"]["principle"] + out["intro"]["materials"][0]
+    assert "$" not in out["demo"][0]["say"] and "π" in out["demo"][0]["say"]
+    assert "$" not in out["quests"][0]["setup"]["note"] and "≤" in out["quests"][0]["setup"]["note"]
+
+
 def test_sanitize_text_covers_the_quests():
     s = copy.deepcopy(SPEC)
-    s["lessons"][0]["quests"] = [{"ask": "令 $x\\le 3$", "check": "1 - x", "summary": "$v^2$", "measure": {"label": "角 $\\theta$", "expr": "x"}}] * 3
+    s["lessons"][0]["quests"] = [{"ask": "令 $x\\le 3$", "check": "1 - x", "summary": "$v^2$", "hint": "因为 $v^2$", "measure": {"label": "角 $\\theta$", "expr": "x"}}] * 3
     q = ai.sanitize_text(s)["lessons"][0]["quests"][0]
-    assert "$" not in q["ask"] and "≤" in q["ask"] and "v²" in q["summary"] and "θ" in q["measure"]["label"] and q["check"] == "1 - x"
+    assert "$" not in q["hint"] and "$" not in q["ask"] and "≤" in q["ask"] and "v²" in q["summary"] and "θ" in q["measure"]["label"] and q["check"] == "1 - x"

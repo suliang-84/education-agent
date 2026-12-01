@@ -23,8 +23,8 @@ from app.services.lab_ai_prompt import build_system_prompt
 from app.services.plain_math import to_plain
 
 DAILY_LIMIT = 30              # 每位管理员每天最多调用次数（含失败、自动重试）
-MAX_OUTPUT_TOKENS = 8000      # 单次输出上限（不思考时：一份规格约 2～4 千 token，8000 绰绰有余）
-DEEP_OUTPUT_TOKENS = 16000    # 开启「深度思考」时的输出上限：思考过程也占 token，实测 8000 会被截断（只剩思考没有 JSON）
+MAX_OUTPUT_TOKENS = 16000     # 单次输出上限（不思考时）：新实验含介绍、演示讲解词、每题原理提示和备料，实测 1 课时约 2.2 千、2 课时约 4.6 千、3 课时约 7.8 千 token，原来的 8000 会被截断；按实际用量计费，上限放宽不增加成本
+DEEP_OUTPUT_TOKENS = 24000    # 开启「深度思考」时的输出上限：思考过程也占 token，实测 8000 会被截断（只剩思考没有 JSON）
 NO_THINKING = {"thinking": {"type": "disabled"}}   # 默认关闭推理模型的长思考：规格是结构化输出，不需要长篇推理，关掉后快 3～5 倍、便宜得多
 HISTORY_TURNS = 6             # 只带最近几轮对话
 MESSAGE_MAX = 1000            # 管理员单条消息长度上限
@@ -137,11 +137,24 @@ def sanitize_text(spec: dict) -> dict:
             l["steps"] = [to_plain(s) if isinstance(s, str) else s for s in l["steps"]]
         for q in l.get("quests") or []:
             if isinstance(q, dict):
-                for k in ("ask", "summary"):
+                for k in ("ask", "summary", "hint"):
                     if isinstance(q.get(k), str):
                         q[k] = to_plain(q[k])
                 if isinstance(q.get("measure"), dict) and isinstance(q["measure"].get("label"), str):
                     q["measure"]["label"] = to_plain(q["measure"]["label"])
+        intro = l.get("intro")
+        if isinstance(intro, dict):
+            for k in ("purpose", "principle"):
+                if isinstance(intro.get(k), str):
+                    intro[k] = to_plain(intro[k])
+            if isinstance(intro.get("materials"), list):
+                intro["materials"] = [to_plain(m) if isinstance(m, str) else m for m in intro["materials"]]
+        for d in l.get("demo") or []:
+            if isinstance(d, dict) and isinstance(d.get("say"), str):
+                d["say"] = to_plain(d["say"])             # 讲解词会被朗读：不能带 $ / LaTeX
+        for q in l.get("quests") or []:
+            if isinstance(q, dict) and isinstance(q.get("setup"), dict) and isinstance(q["setup"].get("note"), str):
+                q["setup"]["note"] = to_plain(q["setup"]["note"])
         if isinstance(l.get("task"), dict):
             for k in ("goal", "summary"):
                 if isinstance(l["task"].get(k), str):
@@ -279,7 +292,7 @@ async def chat(db: AsyncSession, admin_id: int, exp_id: int, message: str, call:
         usage = res.get("usage") or {}
         in_tok += usage.get("prompt_tokens", 0); out_tok += usage.get("completion_tokens", 0); model = res.get("model")
         if res.get("truncated"):
-            error = "AI 的输出被截断了。" + ("请把需求拆小一点再试，比如先做一个课时。" if deep else "可以把需求拆小一点，或勾选「深度思考」再试一次。")
+            error = "AI 的输出被截断了。" + ("请把需求拆小一点再试，比如先做一个课时，其余课时之后再逐个追加。" if deep else "请把需求拆小一点再试（比如先做 1～2 个课时，其余之后再追加），复杂的场景也可以勾选「深度思考」。")
             break
         try:
             parsed = parse_reply(res["text"])

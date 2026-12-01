@@ -149,6 +149,37 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
   if (usesVar(l.scene ?? [], 'path') && allowed.has('s')) add(`${p}.scene`, '含 path 的课时不能声明名为 s 的参数 / 状态 / 派生量（s 是参数曲线的自变量）')
   l.scene?.forEach((s, i) => validatePart(s as unknown as Record<string, unknown> & { part: string }, `${p}.scene[${i}]`, allowed, add, 0, l.params))
 
+  /** 校验一组「参数 = 值」：参数必须存在，值在范围内（switch 0/1，select 取选项值） */
+  function checkSet(set: unknown, path: string) {
+    if (set === undefined) return
+    if (typeof set !== 'object' || set === null || Array.isArray(set)) return add(path, '须是 {参数名: 数值}')
+    for (const [k, v] of Object.entries(set)) {
+      const prm = l.params?.find(q => q.key === k)
+      if (!prm) { add(`${path}.${k}`, `「${k}」不是本课时的参数`); continue }
+      if (typeof v !== 'number' || !Number.isFinite(v)) { add(`${path}.${k}`, '值须是数字'); continue }
+      if (prm.type === 'switch') { if (v !== 0 && v !== 1) add(`${path}.${k}`, '开关只能是 0 或 1') }
+      else if (prm.type === 'select') { if (!(prm.options ?? []).some(o => o.value === v)) add(`${path}.${k}`, '不是该下拉的选项值') }
+      else { const [lo, hi] = paramRange(prm); if (v < lo - 1e-9 || v > hi + 1e-9) add(`${path}.${k}`, `超出范围 ${lo}～${hi}`) }
+    }
+  }
+  if (l.intro !== undefined) {
+    if (typeof l.intro?.purpose !== 'string' || !l.intro.purpose.trim()) add(`${p}.intro.purpose`, '实验目的必填')
+    for (const k of ['purpose', 'principle'] as const) if (typeof l.intro?.[k] === 'string' && (l.intro[k] as string).length > LIMITS.MAX_TEXT_LEN) add(`${p}.intro.${k}`, '文字过长')
+    if (l.intro?.materials !== undefined && !(Array.isArray(l.intro.materials) && l.intro.materials.length <= LIMITS.MAX_MATERIALS && l.intro.materials.every(m => typeof m === 'string' && m.length > 0 && m.length <= 40))) add(`${p}.intro.materials`, `器材最多 ${LIMITS.MAX_MATERIALS} 项，每项 1～40 字`)
+  }
+  if (l.demo !== undefined) {
+    if (!Array.isArray(l.demo) || l.demo.length < 1 || l.demo.length > LIMITS.MAX_DEMO) add(`${p}.demo`, `演示需要 1～${LIMITS.MAX_DEMO} 步`)
+    else l.demo.forEach((d, i) => {
+      const dp = `${p}.demo[${i}]`
+      if (typeof d?.say !== 'string' || !d.say.trim()) add(`${dp}.say`, '讲解词必填')
+      else if (d.say.length > LIMITS.MAX_SAY_LEN) add(`${dp}.say`, `讲解词过长（上限 ${LIMITS.MAX_SAY_LEN} 字，一步只讲一件事）`)
+      checkSet(d?.set, `${dp}.set`)
+      if (d?.wait !== undefined && !(Number.isFinite(d.wait) && d.wait >= 0 && d.wait <= 10)) add(`${dp}.wait`, 'wait 须在 0～10 秒')
+      const c = d?.camera
+      if (c !== undefined && !(Array.isArray(c.position) && c.position.length === 3 && c.position.every(Number.isFinite) && (c.target === undefined || (Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite))))) add(`${dp}.camera`, 'camera 需要 position: [x,y,z]（可选 target）')
+    })
+  }
+
   if (l.quests !== undefined) {
     if (l.task) add(`${p}.quests`, 'quests（三道探究题）和 task（记录满 N 次）只能二选一')
     if (!Array.isArray(l.quests) || l.quests.length !== LIMITS.QUESTS) add(`${p}.quests`, `必须正好 ${LIMITS.QUESTS} 道探究题`)
@@ -156,8 +187,12 @@ function validateLesson(l: LessonSpec, p: string, ids: Set<string>, add: (path: 
       const qp = `${p}.quests[${i}]`
       if (typeof q?.ask !== 'string' || !q.ask.trim()) add(`${qp}.ask`, '题目文字必填')
       else if (q.ask.length > LIMITS.MAX_TEXT_LEN) add(`${qp}.ask`, '题目过长')
+      if (typeof q?.hint === 'string' && q.hint.length > LIMITS.MAX_TEXT_LEN) add(`${qp}.hint`, '原理提示过长')
       if (typeof q?.summary === 'string' && q.summary.length > LIMITS.MAX_TEXT_LEN) add(`${qp}.summary`, '小结过长')
       check(q?.check, `${qp}.check`)
+      if (q?.level !== undefined && q.level !== (['basic', 'advanced', 'challenge'] as const)[i]) add(`${qp}.level`, `第 ${i + 1} 题的 level 必须是 ${(['basic', 'advanced', 'challenge'] as const)[i]}（基础 → 进阶 → 挑战）`)
+      if (q?.setup !== undefined) checkSet(q.setup?.set, `${qp}.setup.set`)
+      if (typeof q?.setup?.note === 'string' && q.setup.note.length > LIMITS.MAX_TEXT_LEN) add(`${qp}.setup.note`, '备料说明过长')
       if (q?.measure !== undefined) {
         if (typeof q.measure.label !== 'string' || !q.measure.label) add(`${qp}.measure.label`, 'measure 需要 label')
         check(q.measure.expr, `${qp}.measure.expr`)

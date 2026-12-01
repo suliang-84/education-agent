@@ -7,8 +7,8 @@ import { judgeQuest } from './quest'
 export interface ReadoutValue { label: string; text: string }
 export interface ChartData { spec: ChartSpec; points: [number, number][] }
 export interface RecordRow { t: number; values: Record<string, number>; /** 这条记录对应第几题、判定结果（只在有探究题的课时） */ quest?: { no: number; ok: boolean } }
-export interface QuestView { ask: string; state: 'done' | 'active' | 'locked'; summary?: string }
-export interface QuestFeedback { no: number; ok: boolean; text: string; summary?: string }
+export interface QuestView { ask: string; state: 'done' | 'active' | 'locked'; summary?: string; level: 'basic' | 'advanced' | 'challenge'; /** 备料说明 */ note?: string }
+export interface QuestFeedback { no: number; ok: boolean; text: string; summary?: string; /** 答错时的原理提示（没单独写时用实验介绍里的原理） */ hint?: string }
 
 export interface LabSnapshot {
   t: number
@@ -83,6 +83,48 @@ export class LabEngine {
     this.pushTick(true)
   }
 
+  /** 把所有参数恢复默认值（不重置模拟之外的状态），演示 / 备料前先回到起点 */
+  resetParams() {
+    for (const p of this.lesson.params) this.sim.setParam(p.key, p.default)
+    this.sim.reset(); this.clearCharts()
+  }
+
+  /** 把一组参数平滑调到目标值（滑块在 ms 内渐变，开关 / 下拉立即切换），场景里的器具随之移动；返回渐变结束的 Promise */
+  tweenParams(set: Record<string, number> | undefined, ms = 900): Promise<void> {
+    const gen = ++this.tweenGen
+    const items = Object.entries(set ?? {}).map(([k, to]) => ({ k, to, from: this.sim.params[k], prm: this.lesson.params.find(p => p.key === k) })).filter(x => x.prm)
+    for (const x of items) if (x.prm!.type === 'switch' || x.prm!.type === 'select') this.setParam(x.k, x.to)
+    const smooth = items.filter(x => x.prm!.type !== 'switch' && x.prm!.type !== 'select')
+    if (!smooth.length) return Promise.resolve()
+    return new Promise(res => {
+      const start = performance.now()
+      const step = (now: number) => {
+        if (gen !== this.tweenGen) return res()             // 被新的渐变打断
+        const k = Math.min(1, (now - start) / ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2
+        for (const x of smooth) this.setParam(x.k, x.from + (x.to - x.from) * e)
+        if (k < 1) requestAnimationFrame(step); else res()
+      }
+      requestAnimationFrame(step)
+    })
+  }
+  private tweenGen = 0
+
+  /** 演示的一步：镜头、模拟的播放状态、参数渐变（讲解由界面负责朗读） */
+  applyDemoStep(s: { set?: Record<string, number>; camera?: { position: [number, number, number]; target?: [number, number, number] }; play?: boolean }): Promise<void> {
+    if (s.camera) this.scene.flyTo(s.camera.position, s.camera.target)
+    if (s.play !== undefined) s.play ? this.play() : this.pause()
+    return this.tweenParams(s.set)
+  }
+
+  /** 开始做当前这一题：场景先复位，再按这题的备料把器材 / 初始状态摆好，学生接着动手 */
+  prepareQuest(): Promise<void> {
+    const q = this.lesson.quests?.[this.questNo]
+    this.feedback = null
+    this.resetParams()
+    this.pushTick(true)
+    return this.tweenParams(q?.setup?.set)
+  }
+
   setParam(k: string, v: number) { this.sim.setParam(k, v); if (this.lesson.params.find(p => p.key === k)?.resets) this.clearCharts() }
   play() { this.playing = true }
   pause() { this.playing = false }
@@ -103,7 +145,7 @@ export class LabEngine {
     if (qs && this.questNo < qs.length) {
       const r = judgeQuest(qs[this.questNo], this.sim), ok = r.ok
       row.quest = { no: this.questNo + 1, ok }
-      this.feedback = { no: this.questNo + 1, ok, text: r.text, summary: r.summary }
+      this.feedback = { no: this.questNo + 1, ok, text: r.text, summary: r.summary, hint: ok ? undefined : (r.hint ?? this.lesson.intro?.principle) }
       if (ok) {
         this.questNo++
         if (this.questNo === qs.length) { this.done.add(this.lesson.id); this.emit({ type: 'progress', event: 'lesson_done', lessonId: this.lesson.id }) }
@@ -177,7 +219,7 @@ export class LabEngine {
       params: { ...this.sim.params }, readouts: this.lesson.readouts.map(fmt),
       charts: this.charts.map(c => ({ spec: c.spec, points: c.points.slice() })),
       records: this.records.slice(), taskDone: this.done.has(this.lesson.id),
-      quests: (this.lesson.quests ?? []).map((q, i) => ({ ask: q.ask, state: i < this.questNo ? 'done' : i === this.questNo ? 'active' : 'locked', summary: i < this.questNo ? q.summary : undefined })),
+      quests: (this.lesson.quests ?? []).map((q, i) => ({ level: q.level ?? (['basic', 'advanced', 'challenge'] as const)[i], note: q.setup?.note, ask: q.ask, state: i < this.questNo ? 'done' : i === this.questNo ? 'active' : 'locked', summary: i < this.questNo ? q.summary : undefined })),
       feedback: this.feedback,
     } })
   }

@@ -3,6 +3,7 @@ import { compile } from '../solver/expr'
 import { Simulation } from '../solver/simulation'
 import { validateSpec } from './validate'
 import { selfCheck } from '../selfcheck'
+import { judgeQuest } from '../quest'
 import type { LabSpec, LessonSpec } from './types'
 import { springSpec as SPRING_SPEC } from './spring.fixture'
 import { leverSpec } from './lever.fixture'
@@ -336,5 +337,33 @@ describe('拖动 / 点击声明', () => {
     expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
     delete s.lessons[0].scene.find((p: any) => p.part === 'stream').flow; delete s.lessons[0].scene.find((p: any) => p.part === 'stream').of
     expect(validateSpec(s).some(i => i.message.includes('of（参数名）或 flow'))).toBe(true)
+  })
+  it('实验介绍 / 演示脚本 / 题目难度与备料的规格校验', () => {
+    const s = structuredClone(SPRING_SPEC) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(selfCheck(s).issues).toEqual([])
+    const l = s.lessons[0]
+    l.demo[1].set = { zz: 1 }
+    expect(validateSpec(s).some(i => i.message.includes('不是本课时的参数'))).toBe(true)
+    l.demo[1].set = { m: 99 }
+    expect(validateSpec(s).some(i => i.message.includes('超出范围'))).toBe(true)
+    l.demo[1].set = undefined; l.demo[0].say = '字'.repeat(200)
+    expect(validateSpec(s).some(i => i.message.includes('讲解词过长'))).toBe(true)
+    l.demo[0].say = '正常'; l.quests[1].level = 'basic'
+    expect(validateSpec(s).some(i => i.message.includes('level 必须是 advanced'))).toBe(true)
+    l.quests[1].level = 'advanced'; l.quests[0].setup = { set: { m: 0.5, k: 20 } }    // 备料后题目已经做对了
+    expect(selfCheck(s).issues.some(i => i.message.includes('备料后这道题已经满足'))).toBe(true)
+    l.intro = { purpose: '' }
+    expect(validateSpec(s).some(i => i.message.includes('实验目的必填'))).toBe(true)
+  })
+  it('答错时反馈里带原理提示，答对时不带', () => {
+    const l = SPRING_SPEC.lessons[0]
+    const sim = new Simulation(l)
+    sim.setParam('m', 1.2); sim.setParam('k', 35)
+    const bad = judgeQuest(l.quests![0], sim)
+    expect(bad.ok).toBe(false)
+    expect(bad.text).toContain('目标约')
+    expect(bad.hint).toContain('T = 2π√(m/k)')
+    sim.setParam('m', 0.5); sim.setParam('k', 20)
+    expect(judgeQuest(l.quests![0], sim).ok).toBe(true)
   })
 })

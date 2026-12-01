@@ -90,6 +90,26 @@ export interface QuestSpec {
   measure?: { label: string; expr: string; unit?: string; target?: Num; digits?: number }
   /** 答对后给学生的小结（说明这一题说明了什么） */
   summary?: string
+  /** 答错时给学生看的「原理提示」：解释这道题背后的道理（为什么这样做），而不只是告诉他怎么调；不要直接写出最终答案的数值 */
+  hint?: string
+  /** 难度：basic 基础 / advanced 进阶 / challenge 挑战（不写则按题号：第 1、2、3 题依次对应） */
+  level?: 'basic' | 'advanced' | 'challenge'
+  /** 备料：学生点「开始做题」时，场景先复位到默认状态，再把这些参数调到指定值（把本题要用的器材、初始状态摆好），然后由学生动手完成。note 是备料说明 */
+  setup?: { set?: Record<string, number>; note?: string }
+}
+
+/** 实验介绍：为什么做这个实验、原理、要用到哪些器材（步骤用 LessonSpec.steps） */
+export interface IntroSpec { purpose: string; principle?: string; materials?: string[] }
+
+/** 演示的一步：先把 set 里的参数平滑调到指定值（场景里的器具跟着动）、镜头移到 camera，同时朗读 say；读完（至少 wait 秒）进入下一步 */
+export interface DemoStep {
+  say: string
+  set?: Record<string, number>
+  camera?: { position: [number, number, number]; target?: [number, number, number] }
+  /** 这一步开始时让模拟运行 / 暂停（动态实验：弹簧、落体等）；不写则保持 */
+  play?: boolean
+  /** 朗读完后额外停留的秒数（默认 0.8） */
+  wait?: number
 }
 
 export interface TaskSpec {
@@ -173,6 +193,10 @@ export interface LessonSpec {
   task?: TaskSpec
   /** 三道探究题（新版任务，与 task 二选一）：按顺序一次一题，每道题记录一次并判定 */
   quests?: QuestSpec[]
+  /** 实验介绍（目的 / 原理 / 器材）：点「开始实验」后先展示 */
+  intro?: IntroSpec
+  /** 分步演示脚本（带讲解词）：学生点「观看演示」后，场景按步骤自动操作并朗读 */
+  demo?: DemoStep[]
   params: ParamSpec[]
   /** 状态变量初始值：数字，或引用参数的表达式 */
   state: Record<string, Num>
@@ -209,6 +233,9 @@ export const LIMITS = {
   MAX_STEPS: 12,
   MAX_EVENTS: 8,
   QUESTS: 3,
+  MAX_DEMO: 12,
+  MAX_SAY_LEN: 160,
+  MAX_MATERIALS: 10,
   MAX_GROUP_DEPTH: 3,
   MAX_TRAIL: 600,
   MAX_EXPR_LEN: 200,

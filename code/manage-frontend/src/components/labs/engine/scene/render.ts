@@ -81,6 +81,20 @@ export class LabScene {
     this.controls.update()
   }
 
+  /** 镜头平滑移动到新的位置（演示时切换视角）；ms 内完成 */
+  flyTo(pos: [number, number, number], target: [number, number, number] | undefined, ms = 900) {
+    const p0 = this.camera.position.clone(), t0 = this.controls.target.clone()
+    const p1 = new THREE.Vector3(...pos), t1 = target ? new THREE.Vector3(...target) : t0.clone()
+    const start = performance.now()
+    const step = (now: number) => {
+      if (this.disposed) return
+      const k = Math.min(1, (now - start) / ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2
+      this.camera.position.lerpVectors(p0, p1, e); this.controls.target.lerpVectors(t0, t1, e); this.controls.update()
+      if (k < 1) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+
   /** 载入一个课时的场景（先清空旧的） */
   load(lesson: LessonSpec, sim: Simulation) {
     this.clear()
