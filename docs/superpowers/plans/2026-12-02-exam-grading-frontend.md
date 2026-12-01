@@ -132,21 +132,23 @@
 
 **实现备注：** ①新增纯函数 `clampZoom`（50%~300%，非法值回 100%）、`stepPage`（按现有页号翻页，页号可不连续；到头尾不动）及单测；②`ExamImageViewer` 的 `v-model` 是**页号 `page_no`**（不是下标），因为补传、重试后页号可能不连续；换页或图片链接刷新时自动复位缩放并清掉「加载失败」；③两个组件目前还没被页面引用（Task 6、7 才用），所以 `npm run build` 不会编译到它们，类型由 `vue-tsc` 检查；④拖动平移用 Pointer Events + `setPointerCapture`，滚轮缩放用 `@wheel.prevent`。
 
-## Task 6: 校对页
+## Task 6: 校对页 ✅（vue-tsc、build 通过；全量 126 个测试通过）
 
 **Files:** Replace `src/views/exam-grading/ExamCheckView.vue`
 
-- [ ] **状态分支**（用 `useExamPolling` 拉 `detail`，间隔 3 秒，`isProcessing(status)` 时继续）：
+- [x] **状态分支**（用 `useExamPolling` 拉 `detail`，间隔 3 秒，`isProcessing(status)` 时继续）：
   - `recognizing`：居中进度卡「正在识别第 x 页…」（后端不返回逐页进度，只显示「正在识别，通常需要 1 分钟左右」+ `wb-spin`），按钮「返回列表」；`queued` 为真时显示「排队中，前面还有试卷在处理」
   - `failed`：失败卡，显示 `FAIL_TEXT[fail_reason]` 与 `fail_detail`，按钮「重试」（`failed` 且 `fail_stage === 'recognize'` → 调 `retry` 后回到轮询）、「返回列表」；`fail_stage === 'grade'` 时提示并跳转到结果页（那里有重试）
   - `graded` / `grading`：`router.replace` 到结果页（校对只能在 `to_check`）
   - `to_check`：显示校对界面
-- [ ] **校对界面**（设计书 §3.4，左右两栏）：左 `ExamImageViewer`（`v-model` 当前页号）；右侧顶部「识别出 N 题，请核对后确认」+「只看建议核对」`el-switch`；题目列表每题一个卡片：题号 / 大题标题、题型 `el-select`（`QUESTION_TYPES`）、`needs_check` 显示 `WbTag` 琥珀「建议核对」、题干 `el-input type="textarea" autosize`、「我的作答」`el-input`（占位「没写就留空」）、「未作答」`el-checkbox`（勾上清空作答）、「删除」；点击卡片时 `viewer` 跳到该题 `page_no`
-- [ ] **自动保存**：每题字段改动 800ms 防抖后调 `updateQuestion`（只发改动字段）；保存中底部显示「保存中…」，成功「已自动保存」，失败「保存失败，点这里重试」并保留本地输入；切换题目 / 离开页面前 flush 未发出的保存（`onBeforeRouteLeave` + `beforeunload` 提示）
-- [ ] **增删题 / 补传**：「＋ 新增一题」（在当前选中题之后插入，调 `addQuestion` 的 `after_seq_no`，弹最简表单：题干必填）、「补传页」（`el-upload` 选图 → 压缩 → `addPages`，成功后状态回 `recognizing`，页面自动进入识别进度）；删除题 `ElMessageBox.confirm`
-- [ ] **确认**：底部固定栏「返回列表」「确认并批改 →」；题数为 0 禁用并提示；点击 `ElMessageBox.confirm('确认后将开始判分，约需 1 分钟，之后不能再修改题干和作答')` → `confirm` → `router.replace` 到结果页
-- [ ] 验证：`npx vue-tsc --noEmit`、`npm run build`
+- [x] **校对界面**（设计书 §3.4，左右两栏）：左 `ExamImageViewer`（`v-model` 当前页号）；右侧顶部「识别出 N 题，请核对后确认」+「只看建议核对」`el-switch`；题目列表每题一个卡片：题号 / 大题标题、题型 `el-select`（`QUESTION_TYPES`）、`needs_check` 显示 `WbTag` 琥珀「建议核对」、题干 `el-input type="textarea" autosize`、「我的作答」`el-input`（占位「没写就留空」）、「未作答」`el-checkbox`（勾上清空作答）、「删除」；点击卡片时 `viewer` 跳到该题 `page_no`
+- [x] **自动保存**：每题字段改动 800ms 防抖后调 `updateQuestion`（只发改动字段）；保存中底部显示「保存中…」，成功「已自动保存」，失败「保存失败，点这里重试」并保留本地输入；切换题目 / 离开页面前 flush 未发出的保存（`onBeforeRouteLeave` + `beforeunload` 提示）
+- [x] **增删题 / 补传**：「＋ 新增一题」（在当前选中题之后插入，调 `addQuestion` 的 `after_seq_no`，弹最简表单：题干必填）、「补传页」（`el-upload` 选图 → 压缩 → `addPages`，成功后状态回 `recognizing`，页面自动进入识别进度）；删除题 `ElMessageBox.confirm`
+- [x] **确认**：底部固定栏「返回列表」「确认并批改 →」；题数为 0 禁用并提示；点击 `ElMessageBox.confirm('确认后将开始判分，约需 1 分钟，之后不能再修改题干和作答')` → `confirm` → `router.replace` 到结果页
+- [x] 验证：`npx vue-tsc --noEmit`、`npm run build`
 - [ ] 提交：`git commit -m "feat(exam-ui): 试卷校对页（识别进度、自动保存、增删题、补传页、确认）"`
+
+**实现备注：** ①自动保存抽成纯逻辑 `autosave.ts`（`createAutoSaver`：同一题的修改合并、800ms 防抖、保存串行、保存中再改则本轮结束后接着存、失败保留补丁并优先新值、`flush` / `retry` / `pending`），8 个 vitest 用例（假定时器）；②题目行只在首次进入待校对（或增删题 / 补传页 / 重试之后）用服务端数据初始化，之后以本地编辑为准，不会被轮询或刷新图片覆盖；增删题 / 补传页前先 `flush` 未保存的修改；③`ExamImageViewer` 的 `v-model` 是页号，点击题目时跳到 `page_no`；④离开页面前 `onBeforeRouteLeave` 先 flush，失败则确认是否丢弃；`beforeunload` 提示；⑤`graded` / `grading` / 判分失败的试卷进入本页会自动 `router.replace` 到结果页；⑥新增一题按当前选中题之后插入（无选中则追加）；⑦确认时再次 flush，失败则阻止确认。
 
 ## Task 7: 结果页与组件
 
