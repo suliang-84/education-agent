@@ -289,6 +289,9 @@ async def delete_papers(db: AsyncSession, student_id: int, ids: list[str]) -> in
         return 0
     res = await db.execute(text("""UPDATE eg_papers SET deleted_at = now(), updated_at = now()
                                    WHERE student_id = :s AND deleted_at IS NULL AND id = ANY(CAST(:ids AS uuid[]))"""), {"s": student_id, "ids": valid})
+    # 排队中的任务一并作废（不会再被放行）；已经在跑的任务无法中途打断，跑完后结果留在已删除的试卷上
+    await db.execute(text("""UPDATE eg_tasks SET status = 'failed', fail_reason = 'other', fail_detail = '试卷已删除', finished_at = now()
+                          WHERE status = 'queued' AND paper_id = ANY(CAST(:ids AS uuid[]))"""), {"ids": valid})
     return res.rowcount or 0
 
 

@@ -143,7 +143,9 @@ def _add_usage(usage: dict, res: dict) -> None:
 
 async def _kick(db: AsyncSession, student_id: int, call, sf) -> None:
     """一份试卷处理完（成功或失败）后，放行该学生排队中的任务并依次执行"""
-    for pid, stage in await release_queue(db, student_id):
+    started = await release_queue(db, student_id)
+    await db.commit()          # 必须先提交「置为 running」：start 用新会话更新同一行任务，不提交会互相等锁，任务永远卡住
+    for pid, stage in started:
         await start(pid, stage, call, sf)
 
 
