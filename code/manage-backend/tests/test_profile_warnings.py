@@ -386,9 +386,12 @@ def test_study_time_build():
 
 
 def test_study_time_types_and_tips():
-    from datetime import timedelta
+    from datetime import date, timedelta
     from app.services.profile_service import _study_time_build, Range
-    rng = Range.last(7)
+    # 固定日期窗口（周三到下周二），不能用相对「今天」的 Range.last(7)：建议按优先级最多取 5 条，「深夜」排第 6，
+    # 只有周末类建议不触发时才进得了前 5；是否触发取决于窗口里周末 / 工作日的分布，随「今天星期几」变化，测试会隔天就挂。
+    # 这个窗口里学习集中在周二 / 周一 / 周日，周末日均 < 工作日的 1.8 倍且不为 0，所以不会出现周末类建议。
+    rng = Range(date(2026, 11, 25), date(2026, 12, 1))
     subs = {1: ("MATH", "数学"), 2: ("PHYSICS", "物理"), 3: ("CHEMISTRY", "化学")}
     d = lambda i: rng.end - timedelta(days=i)
     rows = [{"d": d(0), "sid": 1, "t": 1500, "n": 6, "c": 5}, {"d": d(1), "sid": 1, "t": 300, "n": 5, "c": 2}, {"d": d(2), "sid": 1, "t": 240, "n": 4, "c": 2}]

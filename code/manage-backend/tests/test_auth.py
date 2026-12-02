@@ -8,9 +8,10 @@ async def test_login_success(client):
     )
     assert resp.status_code == 200
     data = resp.json()
-    assert data["status"] == "success"
+    assert data["code"] == 200
     assert "access_token" in data["data"]
-    assert data["data"]["admin"]["username"] == "admin"
+    assert data["data"]["role"] == "SUPER_ADMIN"
+    assert data["data"]["user"]["username"] == "admin"
 
 
 @pytest.mark.asyncio
@@ -20,8 +21,8 @@ async def test_login_wrong_password(client):
     )
     assert resp.status_code == 401
     data = resp.json()
-    assert data["status"] == "fail"
-    assert data["code"] == "LOGIN-001"
+    assert data["code"] == 401 and data["data"] is None
+    assert "账号或密码错误" in data["msg"]
 
 
 @pytest.mark.asyncio
@@ -45,7 +46,7 @@ async def test_logout(client):
         "/api/v1/web-auth/logout", headers={"Authorization": f"Bearer {token}"}
     )
     assert resp.status_code == 200
-    assert resp.json()["status"] == "success"
+    assert resp.json()["code"] == 200
 
     # 验证 token 已加入黑名单 — 再次使用同一 token 应被拒绝
     resp2 = await client.post(

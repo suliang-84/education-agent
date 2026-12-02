@@ -17,14 +17,11 @@ def test_jwt_create_and_decode():
 
 
 def test_response_ok():
+    """统一响应格式：{code: HTTP 状态码, msg, data}（06 接口设计 §1.2，v1.9.0 起 code 为 HTTP 状态码）"""
     r = ok({"id": 1})
-    assert r["status"] == "success"
-    assert r["code"] == 0
-    assert r["data"]["id"] == 1
+    assert r == {"code": 200, "msg": "操作成功", "data": {"id": 1}}
 
 
 def test_response_fail():
-    r = fail("AUTH-001", "Token 无效")
-    assert r["status"] == "fail"
-    assert r["code"] == "AUTH-001"
-    assert r["data"] is None
+    r = fail(401, "Token 无效")
+    assert r == {"code": 401, "msg": "Token 无效", "data": None}
