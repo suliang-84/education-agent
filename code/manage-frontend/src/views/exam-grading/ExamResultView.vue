@@ -32,21 +32,33 @@
         <div class="wb-muted" style="margin-top: 8px; font-size: 12.5px">判分约需 1 分钟，全部判完后才会显示结果，可以先离开。</div>
       </div>
 
-      <!-- 汇总 -->
-      <div v-else class="surface wb-pad sum">
+      <!-- 汇总：一行展示 —— 正确率圆环 | 共 N 题 + 判定占比条 | 各判定计数 | 错题入本情况 -->
+      <div v-else class="surface sum">
         <div class="sum__acc">
           <b class="wb-mono">{{ formatAccuracy(detail.summary.accuracy) }}</b>
-          <span class="wb-muted">正确率</span>
+          <span class="sum__acct">正确率
+            <el-tooltip v-if="detail.summary.unjudged_count" placement="bottom" :content="`有 ${detail.summary.unjudged_count} 题 AI 没把握，请对照参考答案自评；正确率不含这些题`">
+              <span class="sum__tip"><SvgIcon name="help" :size="13" /></span>
+            </el-tooltip>
+          </span>
         </div>
-        <div class="sum__body">
-          <div class="wb-row wb-wrap sum__counts">
-            <span class="wb-muted">共 <b class="wb-mono" style="color: var(--text-1)">{{ detail.summary.question_count }}</b> 题</span>
-            <template v-for="c in COUNTS" :key="c.key">
-              <ExamResultTag v-if="detail.summary[c.field]" :result="c.key" />
-              <b v-if="detail.summary[c.field]" class="wb-mono sum__n">{{ detail.summary[c.field] }}</b>
-            </template>
+
+        <div class="sum__mid">
+          <div class="sum__bar" role="img" :aria-label="`共 ${detail.summary.question_count} 题的判定分布`">
+            <i v-for="c in segments" :key="c.key" :style="{ flex: c.n, '--c': RESULT_META[c.key].color }" :title="`${RESULT_META[c.key].text} ${c.n} 题`" />
           </div>
-          <div v-if="detail.summary.unjudged_count" class="wb-muted sum__hint">有 {{ detail.summary.unjudged_count }} 题 AI 没把握，请对照参考答案自评；正确率不含这些题。</div>
+        </div>
+
+        <div class="sum__tiles">
+          <span class="sum__total">共 <b class="wb-mono">{{ detail.summary.question_count }}</b> 题</span>
+          <span v-for="c in COUNTS" :key="c.key" class="sum__tile" :class="{ 'is-zero': !detail.summary[c.field] }" :style="{ '--c': RESULT_META[c.key].color }">
+            <SvgIcon :name="RESULT_META[c.key].icon" :size="13" />{{ RESULT_META[c.key].text }}<b class="wb-mono">{{ detail.summary[c.field] ?? 0 }}</b>
+          </span>
+        </div>
+
+        <div class="sum__book" :title="`已加入错题本 ${detail.summary.in_book_count ?? 0} 道，共 ${detail.summary.wrong_total ?? 0} 道错题`">
+          <span>错题本</span><b class="wb-mono">{{ detail.summary.in_book_count ?? 0 }}<em> / {{ detail.summary.wrong_total ?? 0 }}</em></b>
+          <div class="sum__bookbar"><i :style="{ width: bookPct + '%' }" /></div>
         </div>
       </div>
 
@@ -119,14 +131,13 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import WbTabs from '@/components/wrong-book/WbTabs.vue'
-import ExamResultTag from '@/components/exam-grading/ExamResultTag.vue'
 import ExamAnswerSheet from '@/components/exam-grading/ExamAnswerSheet.vue'
 import ExamQuestionCard from '@/components/exam-grading/ExamQuestionCard.vue'
 import ExamImageViewer from '@/components/exam-grading/ExamImageViewer.vue'
 import ExamImportDialog from '@/components/exam-grading/ExamImportDialog.vue'
 import { examGradingApi } from '@/api/examGrading'
 import type { ExamQuestion, FailReason, OverrideResult, PaperDetail, PaperSummary, QuestionResult } from '@/types/examGrading'
-import { FAIL_TEXT } from './constants'
+import { FAIL_TEXT, RESULT_META } from './constants'
 import { QUESTION_TYPES } from '@/views/wrong-book/constants'
 import { applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
 import { useExamPolling } from './useExamPolling'
@@ -172,6 +183,9 @@ const groups = computed(() => groupBySection(shown.value))                 // �
 const labels = computed(() => displayLabels(questions.value))                // 试卷原题号可靠就显示原题号
 const failedNos = computed(() => failedPageNos(detail.value?.pages ?? []))
 const candidates = computed(() => wrongBookCandidates(questions.value))
+/** 判定分布条：只画有题的判定，按题数占比分宽度 */
+const segments = computed(() => COUNTS.map((c) => ({ key: c.key, n: Number(detail.value?.summary[c.field] ?? 0) })).filter((c) => c.n > 0))
+const bookPct = computed(() => { const t = detail.value?.summary.wrong_total ?? 0; return t ? Math.round(((detail.value?.summary.in_book_count ?? 0) / t) * 100) : 0 })
 const progressPct = computed(() => (detail.value?.progress.total ? Math.round((detail.value.progress.done / detail.value.progress.total) * 100) : 0))
 const filterOptions = computed(() => {
   const n = (f: QuestionFilter) => filterQuestions(questions.value, f).length
@@ -318,13 +332,30 @@ async function retry() {
 .state__bad { color: var(--red); }
 .grading { flex-shrink: 0; }
 
-.sum { flex-shrink: 0; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
-.sum__acc { display: flex; flex-direction: column; align-items: center; min-width: 96px; }
-.sum__acc b { font-size: 34px; line-height: 1.1; color: var(--text-1); }
-.sum__body { flex: 1; min-width: 240px; }
-.sum__counts { gap: 8px 10px; }
-.sum__n { margin-left: -4px; margin-right: 6px; color: var(--text-1); }
-.sum__hint { margin-top: 8px; font-size: 12.5px; }
+.sum { flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px 20px; }
+.sum__acc { flex: none; display: flex; align-items: baseline; gap: 8px; padding-right: 16px; border-right: 1px solid var(--border); }
+.sum__acc > b { font-size: 28px; line-height: 1.1; color: var(--text-1); }
+.sum__acct { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; color: var(--text-3); }
+.sum__tip { display: inline-flex; cursor: help; }
+
+.sum__mid { flex: 1 1 120px; min-width: 100px; }
+.sum__bar { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--text-3) 14%, transparent); }
+.sum__bar i { background: var(--c); min-width: 4px; }
+
+.sum__tiles { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sum__total { margin-right: 4px; font-size: 13px; color: var(--text-2); }
+.sum__total b { margin: 0 2px; font-size: 16px; color: var(--text-1); }
+.sum__tile { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; color: var(--c);
+  background: color-mix(in srgb, var(--c) 10%, transparent); border: 1px solid color-mix(in srgb, var(--c) 22%, transparent); }
+.sum__tile b { font-size: 14px; color: var(--text-1); }
+.sum__tile.is-zero { opacity: 0.45; }
+
+.sum__book { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 112px; padding-left: 16px; border-left: 1px solid var(--border); font-size: 12.5px; color: var(--text-3); }
+.sum__book b { font-size: 16px; color: var(--text-1); }
+.sum__book em { font-style: normal; font-size: 12.5px; color: var(--text-3); }
+.sum__bookbar { flex-basis: 100%; height: 3px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--text-3) 18%, transparent); }
+.sum__bookbar i { display: block; height: 100%; background: var(--indigo); border-radius: inherit; }
+@media (max-width: 900px) { .sum__mid { flex-basis: 100%; order: 5; } .sum__book { border-left: 0; padding-left: 0; } }
 
 .tools { flex-shrink: 0; }
 .notice { flex-shrink: 0; align-items: center; flex-wrap: wrap; }
