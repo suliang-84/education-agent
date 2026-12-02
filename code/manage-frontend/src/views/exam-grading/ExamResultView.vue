@@ -73,7 +73,7 @@
         <aside class="surface wb-pad res__sheet">
           <ExamAnswerSheet :questions="detail.questions" :active-id="activeId" :graded="detail.status === 'graded'" :labels="labels" @select="jumpTo" />
         </aside>
-        <div class="res__list">
+        <div ref="listEl" class="res__list">
           <el-empty v-if="!shown.length" description="没有符合条件的题" :image-size="48" />
           <template v-for="g in groups" :key="g.title ?? '_none'">
             <div v-if="g.title" class="sec"><b>{{ g.title }}</b><span class="wb-muted">共 {{ g.items.length }} 题</span></div>
@@ -147,6 +147,7 @@ const paperId = route.params.id as string
 const detail = ref<PaperDetail | null>(null)
 const filter = ref<QuestionFilter>('all')
 const activeId = ref<string | null>(null)
+const listEl = ref<HTMLElement | null>(null)
 const busy = reactive<Record<string, 'override' | 'rejudge' | 'correct' | 'book' | null>>({})
 const retrying = ref(false)
 const drawer = ref(false)
@@ -219,7 +220,7 @@ function observe() {
     }
     const first = shown.value.find((q) => visible.has(q.id))
     if (first) activeId.value = first.id
-  }, { threshold: 0.3 })
+  }, { root: listEl.value, threshold: 0.3 })     // 题目列表是自己滚动的容器，要以它为视口
   shown.value.forEach((q) => { const el = document.getElementById(`q-${q.id}`); if (el) observer!.observe(el) })
 }
 watch(shown, async () => { await nextTick(); observe() }, { flush: 'post' })
@@ -339,8 +340,9 @@ async function retry() {
 .notice > span { flex: 1; min-width: 200px; }
 .sec { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 -2px; padding-left: 2px; font-size: 14px; color: var(--text-1); }
 .sec > span { font-size: 12px; }
-.res { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; align-items: start; }
-.res__sheet { position: sticky; top: 0; }
-.res__list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-@media (max-width: 1100px) { .res { grid-template-columns: 1fr; } .res__sheet { position: static; } }
+.res { flex: 1 1 0; min-height: 360px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 10px; }
+/* 答题卡和题目列表各自在区域内滚动，页面本身不再被长列表撑出滚动条 */
+.res__sheet { min-height: 0; overflow-y: auto; }
+.res__list { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 4px; }
+@media (max-width: 1100px) { .res { grid-template-columns: 1fr; flex: none; min-height: 0; } .res__sheet { max-height: 260px; } .res__list { max-height: 70vh; } }
 </style>
