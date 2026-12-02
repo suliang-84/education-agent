@@ -217,6 +217,13 @@ async def rejudge(paper_id: str, question_id: str, body: RejudgeReq, student: St
     return ok_response(out)
 
 
+@router.post("/papers/{paper_id}/questions/{question_id}/correct", summary="修正识别内容并让 AI 重判这一题（仅已批改，计入重判次数）")
+async def correct_question(paper_id: str, question_id: str, body: dict, student: Student = Depends(get_current_web_student), db: AsyncSession = Depends(get_db)):
+    out = await exam_review.correct(db, paper_id, student.id, question_id, body)
+    await db.commit()
+    return ok_response(out)
+
+
 # ── 入错题本 ──
 @router.post("/papers/{paper_id}/questions/{question_id}/to-wrong-book", summary="单题加入错题本")
 async def to_wrong_book(paper_id: str, question_id: str, student: Student = Depends(get_current_web_student), db: AsyncSession = Depends(get_db)):

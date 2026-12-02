@@ -44,6 +44,10 @@ export const examGradingApi = {
   rejudge: (id: string, qid: string, note: string): Promise<QuestionUpdateResp> =>
     http.post(`/exam-grading/papers/${id}/questions/${qid}/rejudge`, { student_note: note }, { timeout: REJUDGE_TIMEOUT }),
 
+  // 修正识别内容：改题干 / 作答 / 题型后 AI 重判这一题（计入重判次数）
+  correct: (id: string, qid: string, body: { stem_text?: string; student_answer?: string | null; question_type?: string | null; is_blank?: boolean }): Promise<QuestionUpdateResp> =>
+    http.post(`/exam-grading/papers/${id}/questions/${qid}/correct`, body, { timeout: REJUDGE_TIMEOUT }),
+
   // 加入错题本
   toWrongBook: (id: string, qid: string): Promise<{ wrong_record_id: string }> => http.post(`/exam-grading/papers/${id}/questions/${qid}/to-wrong-book`),
   /** questionIds 缺省 = 全部可入本且未入本的题 */

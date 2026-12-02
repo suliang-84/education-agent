@@ -371,3 +371,57 @@ async def test_rejudge_figure_question_without_page_image_is_refused_without_usi
 async def exam_paper_owned(db, pid, student):
     from app.services import exam_paper
     return await exam_paper.owned_paper(db, pid, student.id)
+
+
+# ── 修正识别内容并重判 ──
+async def test_correct_updates_content_and_rejudges(rollback_db, student):
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    await add_questions(rollback_db, p, [graded(1, "wrong", result_source="student", ai_result="wrong")])
+    q = (await questions(rollback_db, p))[0]
+    fake = Fake(rule=lambda s: "correct")
+    out = await exam_review.correct(rollback_db, p.id, student.id, q.id, {"student_answer": "B"}, call=fake)
+    await rollback_db.refresh(q)
+    assert (q.student_answer, q.result, q.result_source, q.ai_result, q.rejudge_count) == ("B", "correct", "ai", "correct", 1)
+    assert out["summary"]["correct_count"] == 1
+
+
+async def test_correct_blank_skips_ai(rollback_db, student):
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    await add_questions(rollback_db, p, [graded(1, "wrong")])
+    q = (await questions(rollback_db, p))[0]
+    await exam_review.correct(rollback_db, p.id, student.id, q.id, {"is_blank": True}, call=Fake(rule=lambda s: "correct"))
+    await rollback_db.refresh(q)
+    assert (q.is_blank, q.student_answer, q.result) == (True, None, "blank")
+
+
+async def test_correct_failure_changes_nothing(rollback_db, student):
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    await add_questions(rollback_db, p, [graded(1, "wrong")])
+    q = (await questions(rollback_db, p))[0]
+    old = q.student_answer
+
+    async def boom(*a, **k):
+        raise RuntimeError("x")
+    with pytest.raises(AppException) as e:
+        await exam_review.correct(rollback_db, p.id, student.id, q.id, {"student_answer": "Z"}, call=boom)
+    await rollback_db.refresh(q)
+    assert e.value.code == "EXAM-011" and q.student_answer == old and (q.rejudge_count or 0) == 0
+
+
+async def test_correct_guards(rollback_db, student):
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    await add_questions(rollback_db, p, [graded(1, "wrong", rejudge_count=3), graded(2, "wrong")])
+    q1, q2 = await questions(rollback_db, p)
+    with pytest.raises(AppException) as e:
+        await exam_review.correct(rollback_db, p.id, student.id, q1.id, {"student_answer": "A"}, call=Fake())
+    assert e.value.code == "EXAM-005"
+    with pytest.raises(AppException):
+        await exam_review.correct(rollback_db, p.id, student.id, q2.id, {}, call=Fake())
+    with pytest.raises(AppException):
+        await exam_review.correct(rollback_db, p.id, student.id, q2.id, {"stem_text": ""}, call=Fake())
+    p2 = await make_paper(rollback_db, student, 1, status="to_check")
+    await add_questions(rollback_db, p2, [graded(1, "wrong")])
+    q3 = (await questions(rollback_db, p2))[0]
+    with pytest.raises(AppException) as e:
+        await exam_review.correct(rollback_db, p2.id, student.id, q3.id, {"student_answer": "A"}, call=Fake())
+    assert e.value.code == "EXAM-004"

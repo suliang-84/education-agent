@@ -78,7 +78,7 @@
           <template v-for="g in groups" :key="g.title ?? '_none'">
             <div v-if="g.title" class="sec"><b>{{ g.title }}</b><span class="wb-muted">共 {{ g.items.length }} 题</span></div>
             <ExamQuestionCard v-for="q in g.items" :key="q.id" :q="q" :label="labels[q.id]" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
-                              @override="onOverride" @rejudge="onRejudge" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
+                              @override="onOverride" @rejudge="onRejudge" @correct="openCorrect" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
           </template>
         </div>
       </div>
@@ -98,6 +98,26 @@
         <el-button type="primary" :loading="regrade.loading" @click="doRegrade">开始重新批改</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="fix.visible" title="修正识别内容" width="560px" align-center>
+      <p class="wb-sub" style="margin: 0 0 12px">照着试卷改正 AI 识别错的地方，保存后 AI 会按改后的内容重判这一题（占用 1 次重判），之前的手动改判会被覆盖。</p>
+      <el-form label-position="top">
+        <el-form-item label="题干"><el-input v-model="fix.stem" type="textarea" :rows="4" maxlength="2000" show-word-limit /></el-form-item>
+        <el-form-item label="题型">
+          <el-select v-model="fix.type" clearable placeholder="不确定可不选" style="width: 100%">
+            <el-option v-for="(label, key) in QUESTION_TYPES" :key="key" :label="label" :value="key" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="我的作答">
+          <el-checkbox v-model="fix.blank">这题我没作答</el-checkbox>
+          <el-input v-if="!fix.blank" v-model="fix.answer" type="textarea" :rows="3" maxlength="2000" show-word-limit style="margin-top: 6px" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="fix.visible = false">取消</el-button>
+        <el-button type="primary" @click="submitCorrect">保存并重判</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -115,6 +135,7 @@ import ExamImportDialog from '@/components/exam-grading/ExamImportDialog.vue'
 import { examGradingApi } from '@/api/examGrading'
 import type { ExamQuestion, FailReason, OverrideResult, PaperDetail, PaperSummary, QuestionResult } from '@/types/examGrading'
 import { FAIL_TEXT } from './constants'
+import { QUESTION_TYPES } from '@/views/wrong-book/constants'
 import { anyPageMoved, applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
 import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
@@ -126,13 +147,14 @@ const paperId = route.params.id as string
 const detail = ref<PaperDetail | null>(null)
 const filter = ref<QuestionFilter>('all')
 const activeId = ref<string | null>(null)
-const busy = reactive<Record<string, 'override' | 'rejudge' | 'book' | null>>({})
+const busy = reactive<Record<string, 'override' | 'rejudge' | 'correct' | 'book' | null>>({})
 const retrying = ref(false)
 const drawer = ref(false)
 const pageNo = ref(1)
 const importVisible = ref(false)
 const importing = ref(false)
 const importFailed = ref<{ question_id: string; reason: string }[]>([])
+const fix = reactive({ visible: false, q: null as ExamQuestion | null, stem: '', answer: '', type: '' as string, blank: false })
 const regrade = reactive({ visible: false, keep: true, loading: false })
 
 const COUNTS: { key: QuestionResult; field: keyof PaperSummary }[] = [
@@ -229,6 +251,24 @@ async function onRejudge(q: ExamQuestion) {
   try {
     applyResp(await examGradingApi.rejudge(paperId, q.id, note))
     ElMessage.success('AI 已重新判定')
+  } catch { /* 拦截器已提示 */ } finally { busy[q.id] = null }
+}
+
+function openCorrect(q: ExamQuestion) {
+  Object.assign(fix, { visible: true, q, stem: q.stem_text || '', answer: q.student_answer || '', type: q.question_type || '', blank: !!q.is_blank })
+}
+async function submitCorrect() {
+  const q = fix.q
+  if (!q) return
+  if (!fix.stem.trim()) { ElMessage.warning('题干不能为空'); return }
+  const body: Record<string, unknown> = { stem_text: fix.stem.trim(), question_type: fix.type || null }
+  if (fix.blank) body.is_blank = true
+  else body.student_answer = fix.answer.trim() || null
+  fix.visible = false
+  busy[q.id] = 'correct'
+  try {
+    applyResp(await examGradingApi.correct(paperId, q.id, body))
+    ElMessage.success('已按修正后的内容重新判定')
   } catch { /* 拦截器已提示 */ } finally { busy[q.id] = null }
 }
 

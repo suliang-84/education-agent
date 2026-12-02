@@ -283,6 +283,39 @@ async def override(db: AsyncSession, paper_id: str, student_id: int, qid: str, r
     return await _payload(db, paper, q.id, warning)
 
 
+async def _ai_judge(db: AsyncSession, paper: EgPaper, q: EgQuestion, cfg: dict, view: dict, call=None) -> dict:
+    """单题同步判分（rejudge / correct 共用）：含图题连同页图交视觉模型；失败不改任何数据，抛 EXAM-011"""
+    figure_url = None
+    if q.has_figure:                  # 含图题：后台开着「带图判题」才能判，并且要读得到这一页的图
+        if not cfg.get("figure_grading", True):
+            raise AppException("含图形的题需要后台开启「带图判题」才能 AI 重判，请手动改判")
+        page = (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id, EgPage.page_no == (q.page_no or 1)))).scalar_one_or_none()
+        figure_url = exam_runner.page_data_url(page.image_path if page else None)
+        if not figure_url:
+            raise AppException("这一页的图片找不到了，无法 AI 重判，请手动改判")
+    subject, grade = (await db.execute(text("SELECT s.name, COALESCE(g.name, '') FROM subjects s LEFT JOIN grades g ON g.subject_id = s.id AND g.code = :g WHERE s.id = :sid"),
+                                       {"g": paper.grade_code, "sid": paper.subject_id})).one()
+    kps = await kp_candidates(db, paper.subject_id, paper.grade_code)
+    figure = figure_url is not None
+    do_call = exam_runner.make_call("grade_figure" if figure else "grade", cfg, call)
+    msgs = exam_grading.build_figure_messages(subject, grade, [view], kps, figure_url) if figure else exam_grading.build_messages(subject, grade, [view], kps)
+    min_conf = max(cfg["attention_threshold"], exam_runner.FIGURE_MIN_CONFIDENCE) if figure else cfg["attention_threshold"]
+    for attempt in range(2):          # 格式异常 / 被截断时关掉长思考再试一次（推理模型思考吃光预算）；超时、网络错误不重试
+        try:
+            res = await asyncio.wait_for(do_call(msgs, attempt), timeout=REJUDGE_FIGURE_TIMEOUT if figure else REJUDGE_TIMEOUT)
+            return exam_grading.parse_batch(res["text"], [view], kps, min_conf)[q.seq_no]
+        except ValueError:
+            continue
+        except Exception:      # noqa: BLE001
+            break
+    raise AppException("AI 暂时没判出来，稍后再试", 502, "EXAM-011")
+
+
+def _apply_judge(q: EgQuestion, s: dict) -> None:
+    q.ai_result, q.reference_answer, q.analysis, q.wrong_reason = s["ai_result"], s["reference_answer"], s["analysis"], s["wrong_reason"]
+    q.judge_confidence, q.knowledge_point_ids, q.unmapped_kps = s["judge_confidence"], s["knowledge_point_ids"], s["unmapped_kps"]
+
+
 async def rejudge(db: AsyncSession, paper_id: str, student_id: int, qid: str, student_note: str, call=None) -> dict:
     """带学生的补充说明请 AI 重判一次（同步，单题）。学生已手动改判的题只更新 AI 的判定，学生的选择保持不变"""
     paper = await exam_paper.owned_paper(db, paper_id, student_id, for_update=True)
@@ -299,40 +332,51 @@ async def rejudge(db: AsyncSession, paper_id: str, student_id: int, qid: str, st
         raise AppException("这道题的 AI 重判次数已用完，可以手动改判", 429, "EXAM-005")
     if q.is_blank:
         raise AppException("未作答的题无法 AI 重判，请手动改判")
-    figure_url = None
-    if q.has_figure:                  # 含图题：后台开着「带图判题」才能重判，并且要读得到这一页的图
-        if not cfg.get("figure_grading", True):
-            raise AppException("含图形的题需要后台开启「带图判题」才能 AI 重判，请手动改判")
-        page = (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id, EgPage.page_no == (q.page_no or 1)))).scalar_one_or_none()
-        figure_url = exam_runner.page_data_url(page.image_path if page else None)
-        if not figure_url:
-            raise AppException("这一页的图片找不到了，无法 AI 重判，请手动改判")
-    subject, grade = (await db.execute(text("SELECT s.name, COALESCE(g.name, '') FROM subjects s LEFT JOIN grades g ON g.subject_id = s.id AND g.code = :g WHERE s.id = :sid"),
-                                       {"g": paper.grade_code, "sid": paper.subject_id})).one()
-    kps = await kp_candidates(db, paper.subject_id, paper.grade_code)
     view = {"seq_no": q.seq_no, "question_type": q.question_type, "stem_text": q.stem_text,
             "student_answer": f"{q.student_answer or ''}\n（学生补充说明：{note}）"}
-    figure = figure_url is not None
-    do_call = exam_runner.make_call("grade_figure" if figure else "grade", cfg, call)
-    msgs = exam_grading.build_figure_messages(subject, grade, [view], kps, figure_url) if figure else exam_grading.build_messages(subject, grade, [view], kps)
-    min_conf = max(cfg["attention_threshold"], exam_runner.FIGURE_MIN_CONFIDENCE) if figure else cfg["attention_threshold"]
-    s = None
-    for attempt in range(2):          # 格式异常 / 被截断时关掉长思考再试一次（推理模型思考吃光预算）；超时、网络错误不重试
-        try:
-            res = await asyncio.wait_for(do_call(msgs, attempt), timeout=REJUDGE_FIGURE_TIMEOUT if figure else REJUDGE_TIMEOUT)
-            s = exam_grading.parse_batch(res["text"], [view], kps, min_conf)[q.seq_no]
-            break
-        except ValueError:
-            continue
-        except Exception:      # noqa: BLE001
-            break
-    if s is None:                 # 失败不扣次数、不改任何数据
-        raise AppException("AI 暂时没判出来，稍后再试", 502, "EXAM-011")
+    s = await _ai_judge(db, paper, q, cfg, view, call)
     q.rejudge_count, q.student_note = (q.rejudge_count or 0) + 1, note
-    q.ai_result, q.reference_answer, q.analysis, q.wrong_reason = s["ai_result"], s["reference_answer"], s["analysis"], s["wrong_reason"]
-    q.judge_confidence, q.knowledge_point_ids, q.unmapped_kps = s["judge_confidence"], s["knowledge_point_ids"], s["unmapped_kps"]
+    _apply_judge(q, s)
     if q.result_source != "student":
         q.result, q.result_source = s["result"], "ai"
     await db.flush()
     await exam_paper.recompute_summary(db, paper)
     return await _payload(db, paper, q.id)
+
+
+async def correct(db: AsyncSession, paper_id: str, student_id: int, qid: str, body: dict, call=None) -> dict:
+    """修正识别内容（仅已批改）：学生改题干 / 作答 / 题型后，AI 按改后的内容重判这一题。
+    学生之前的改判作废（内容变了，旧判断不再适用）；AI 没判出来则什么都不改；计入重判次数"""
+    paper = await exam_paper.owned_paper(db, paper_id, student_id, for_update=True)
+    _require(paper, "graded")
+    q = await _question(db, paper, qid)
+    try:
+        patch = clean_question_patch(body or {})
+    except ValueError as e:
+        raise _bad(e)
+    if not patch:
+        raise AppException("没有要修改的内容")
+    cfg = await exam_grading_config.load(db)
+    if (q.rejudge_count or 0) >= cfg["rejudge_limit"]:
+        raise AppException("这道题的 AI 重判次数已用完，可以手动改判", 429, "EXAM-005")
+    new = {k: patch.get(k, getattr(q, k)) for k in ("stem_text", "student_answer", "question_type", "is_blank")}
+    s = None
+    if not new["is_blank"]:
+        view = {"seq_no": q.seq_no, "question_type": new["question_type"], "stem_text": new["stem_text"], "student_answer": new["student_answer"] or ""}
+        s = await _ai_judge(db, paper, q, cfg, view, call)
+    for k, v in patch.items():
+        setattr(q, k, v)
+    q.needs_check = False
+    q.rejudge_count = (q.rejudge_count or 0) + 1
+    if s is None:                     # 改成「未作答」：不调 AI，直接判未作答
+        q.ai_result = q.result = "blank"
+        q.result_source = "ai"
+    else:
+        _apply_judge(q, s)
+        q.result, q.result_source = s["result"], "ai"
+    await db.flush()
+    await exam_paper.recompute_summary(db, paper)
+    warning = None
+    if q.id in await exam_paper.in_book_map(db, [q.id]):
+        warning = "这道题已在错题本里，错题本中的内容不会随之更新，如有需要请移出后重新加入"
+    return await _payload(db, paper, q.id, warning)

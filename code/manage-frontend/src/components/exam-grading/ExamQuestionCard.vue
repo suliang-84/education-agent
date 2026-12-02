@@ -55,6 +55,12 @@
           </span>
         </el-tooltip>
 
+        <el-tooltip :disabled="q.rejudge_left !== 0" content="重判次数用完了，可以手动改判" placement="top">
+          <span>
+            <el-button size="small" :loading="busy === 'correct'" :disabled="q.rejudge_left === 0" @click="emit('correct', q)">识别有误？修正后重判</el-button>
+          </span>
+        </el-tooltip>
+
         <span class="wb-sp" />
         <button v-if="q.in_wrong_book" type="button" class="wb-link" @click="emit('open-book', q)">已入本 · 查看</button>
         <el-button v-else-if="q.can_add_to_wrong_book" size="small" type="primary" plain :loading="busy === 'book'" @click="emit('add-book', q)">加入错题本</el-button>
@@ -77,10 +83,11 @@ import '@/views/wrong-book/wrongBook.css'
  * 结果页单题卡片。判分前（result 为 null）只显示题干和作答；判分后显示判定、判错说明、折叠的参考答案与解析、知识点和操作。
  * 参考答案默认折叠；「无法判定」的题默认展开（要对照答案自评）。所有操作都只 emit，接口调用和状态更新由父页面做。
  */
-const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'book' | null; figureGrading?: boolean; label?: string }>()
+const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'correct' | 'book' | null; figureGrading?: boolean; label?: string }>()
 const emit = defineEmits<{
   (e: 'override', q: ExamQuestion, result: OverrideResult): void
   (e: 'rejudge', q: ExamQuestion): void
+  (e: 'correct', q: ExamQuestion): void
   (e: 'add-book', q: ExamQuestion): void
   (e: 'open-book', q: ExamQuestion): void
   (e: 'view-page', q: ExamQuestion): void
