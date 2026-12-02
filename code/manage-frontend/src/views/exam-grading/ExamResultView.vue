@@ -121,7 +121,6 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import WbTitle from '@/components/wrong-book/WbTitle.vue'
 import WbTabs from '@/components/wrong-book/WbTabs.vue'
 import ExamResultTag from '@/components/exam-grading/ExamResultTag.vue'
 import ExamAnswerSheet from '@/components/exam-grading/ExamAnswerSheet.vue'
