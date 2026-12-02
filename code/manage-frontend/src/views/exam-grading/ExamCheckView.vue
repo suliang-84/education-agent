@@ -1,11 +1,19 @@
 <template>
   <div class="page-root wb-stack">
-    <div class="wb-row wb-wrap" style="flex-shrink: 0">
-      <div>
-        <WbTitle icon="wb_check_list" page>校对试卷</WbTitle>
-        <div v-if="detail" class="wb-page-sub">{{ detail.title }}<span v-if="detail.subject"> · {{ detail.subject.name }}</span></div>
-      </div>
-      <el-button class="wb-sp" @click="router.push('/exam-grading/papers')">返回列表</el-button>
+    <!-- 顶部操作栏（同「新增测试题」页）：返回在左，保存状态和主操作靠右 -->
+    <div class="chk-topbar">
+      <el-button @click="router.push('/exam-grading/papers')">← 返回</el-button>
+      <div style="flex: 1" />
+      <template v-if="detail?.status === 'to_check'">
+        <span class="chk__save" :class="`is-${saveState}`">
+          <template v-if="saveState === 'saving'"><span class="wb-spin" /> 保存中…</template>
+          <template v-else-if="saveState === 'error'">
+            <SvgIcon name="wb_alert" :size="14" /> 保存失败，<button type="button" class="wb-link" @click="retrySave">点这里重试</button>
+          </template>
+          <template v-else><SvgIcon name="check_circle" :size="14" /> 已自动保存</template>
+        </span>
+        <el-button type="primary" :disabled="!rows.length" :loading="confirming" @click="confirmGrade">确认并批改 →</el-button>
+      </template>
     </div>
 
     <!-- 识别中 -->
@@ -22,7 +30,6 @@
       <p v-if="detail.fail_detail" class="wb-muted">{{ detail.fail_detail }}</p>
       <div class="wb-row" style="justify-content: center">
         <el-button type="primary" :loading="retrying" @click="retry">重试</el-button>
-        <el-button @click="router.push('/exam-grading/papers')">返回列表</el-button>
       </div>
     </div>
 
@@ -67,19 +74,6 @@
             <input ref="pickPages" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" class="chk__file" @change="onPickPages" />
           </div>
         </div>
-      </div>
-
-      <div class="surface wb-pad chk__foot">
-        <span class="chk__save" :class="`is-${saveState}`">
-          <template v-if="saveState === 'saving'"><span class="wb-spin" /> 保存中…</template>
-          <template v-else-if="saveState === 'error'">
-            <SvgIcon name="wb_alert" :size="14" /> 保存失败，<button type="button" class="wb-link" @click="retrySave">点这里重试</button>
-          </template>
-          <template v-else><SvgIcon name="check_circle" :size="14" /> 已自动保存</template>
-        </span>
-        <span class="wb-sp" />
-        <el-button @click="router.push('/exam-grading/papers')">返回列表</el-button>
-        <el-button type="primary" :disabled="!rows.length" :loading="confirming" @click="confirmGrade">确认并批改 →</el-button>
       </div>
     </template>
 
@@ -331,7 +325,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 .chk__rows { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
 .chk__acts { flex-shrink: 0; margin-top: 12px; }
 .chk__file { display: none; }
-.chk__foot { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
+.chk-topbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
 .chk__save { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-3); }
 .chk__save.is-error { color: var(--red); }
 
