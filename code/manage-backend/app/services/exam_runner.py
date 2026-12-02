@@ -12,7 +12,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import delete, select, text
+from sqlalchemy import case, delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm
@@ -153,7 +153,7 @@ async def start(paper_id: str, stage: str, call=None, session_factory=None) -> N
 
 
 # ── 识别 ──
-_Q_FIELDS = ("section_title", "question_type", "stem_text", "student_answer", "is_blank", "has_figure", "recog_confidence", "needs_check")
+_Q_FIELDS = ("section_title", "paper_no", "question_type", "stem_text", "student_answer", "is_blank", "has_figure", "recog_confidence", "needs_check")
 
 
 def _q_row(paper_id: str, q: dict, page_no: int, seq_no: int) -> EgQuestion:
@@ -172,6 +172,23 @@ async def _merge_continuations(db: AsyncSession, paper_id: str, parsed: dict[int
         for i, q in enumerate(exam_recognition.merge_pages([parsed[n] for n in run]), start=1):
             db.add(_q_row(paper_id, q, run[q["page_no"] - 1], run[0] * PAGE_SEQ + i))        # merge_pages 按传入顺序编页码，换回真实页码
     await db.flush()
+
+
+async def _reorder_pages(db: AsyncSession, paper_id: str) -> dict[int, int]:
+    """上传的图片顺序可能是乱的：按页上印的页码（缺失时按首题题号）调整页序，页和题的页号一起改。
+    返回 {旧页号: 新页号}（顺序没变返回 {}）。识别失败的页没有信息，留在原位；upload_no 记着原来是上传的第几张"""
+    pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id).order_by(EgPage.page_no).execution_options(populate_existing=True))).scalars().all()
+    order = exam_recognition.order_pages([{"id": pg.page_no, "printed_no": pg.printed_no, "first_q_no": pg.first_q_no} for pg in pages])
+    mapping = {old: new for new, old in enumerate(order, start=1)}
+    if all(old == new for old, new in mapping.items()):
+        return {}
+    # eg_pages 有 (paper_id, page_no) 唯一约束：先整体平移，再逐个落到新位置
+    await db.execute(text("UPDATE eg_pages SET page_no = page_no + 1000 WHERE paper_id = CAST(:p AS uuid)"), {"p": paper_id})
+    for old, new in mapping.items():
+        await db.execute(text("UPDATE eg_pages SET page_no = :new WHERE paper_id = CAST(:p AS uuid) AND page_no = :old"), {"p": paper_id, "old": old + 1000, "new": new})
+    await db.execute(update(EgQuestion).where(EgQuestion.paper_id == paper_id).values(page_no=case(mapping, value=EgQuestion.page_no, else_=EgQuestion.page_no)))
+    await db.flush()
+    return mapping
 
 
 async def run_recognition(paper_id: str, call=None, session_factory=None) -> None:
@@ -237,6 +254,9 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
                             for i, q in enumerate(page["questions"], start=1):          # 本页的题立刻落库，页状态和题目在同一次提交里变成「已识别」
                                 db.add(_q_row(paper_id, q, pg.page_no, pg.page_no * PAGE_SEQ + i))
                             pg.recognize_status, pg.fail_reason, pg.fail_detail = "done", None, None
+                            pg.printed_no, pg.printed_total = page["page_number"], page["page_total"]        # 页上印的页码：识别完后判别页序用
+                            nums = [int(q["paper_no"]) for q in page["questions"] if q["paper_no"]]
+                            pg.first_q_no = min(nums) if nums else None                                      # 没印页码时用本页首题题号判别
                             parsed[pg.page_no] = page
                             _add_usage(usage, res)
                             meta["model"] = res.get("model") or meta["model"]
@@ -247,24 +267,35 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
                         await db.commit()
 
             await asyncio.gather(*(one(pg) for pg in pages))
+            mapping = await _reorder_pages(db, paper_id)           # 先判别页序：跨页题的合并、题目的顺序都以调整后的页序为准
+            if mapping:
+                parsed = {mapping[n]: page for n, page in parsed.items()}
+                logger.info("试卷 {} 按页码调整了页序：{}", paper_id, mapping)
             await _merge_continuations(db, paper_id, parsed)
-            allq = sorted((await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id))).scalars().all(), key=lambda x: (x.page_no or 0, x.seq_no))
-            for q in allq[cfg["max_questions"]:]:                  # 超过单份上限的截断
+            rows = sorted((await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id).execution_options(populate_existing=True))).scalars().all(),
+                          key=lambda x: (x.page_no or 0, x.seq_no))
+            arranged = exam_recognition.arrange_questions([{"section_title": q.section_title, "paper_no": q.paper_no, "row": q} for q in rows])
+            ordered = [a["row"] for a in arranged]                 # 归类（补全大题标题）+ 按大题序号 / 题号排序（信息可靠时）
+            for a in arranged:
+                a["row"].section_title = a["section_title"]
+            for q in ordered[cfg["max_questions"]:]:               # 超过单份上限的截断
                 await db.delete(q)
-            kept = allq[: cfg["max_questions"]]
+            kept = ordered[: cfg["max_questions"]]
             for i, q in enumerate(kept, start=1):
                 q.seq_no = i
             paper.question_count = len(kept)
-            failed_pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id, EgPage.recognize_status == "failed"))).scalars().all()
+            failed_pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id, EgPage.recognize_status == "failed").execution_options(populate_existing=True))).scalars().all()
             if not kept:                                           # 一道题都没有：所有页都失败 / 都没识别出题目 → 整份失败
                 if errors:
                     _fail(paper, task, "recognize", *fail_reason_of(errors[0]))
                 else:
                     _fail(paper, task, "recognize", "no_question", "未识别到题目，请确认拍的是已作答的试卷并重新拍摄")
-            else:                                                  # 有题目就可以校对，失败的页学生可以单独重试
-                paper.status, paper.fail_stage, paper.fail_reason, paper.fail_detail = "to_check", None, None, None
-                paper.recognized_at = datetime.now(UTC)
+            else:                                                  # 有题目就自动进入 AI 批改（不需要手动确认）；失败的页学生可以单独重试，重试成功后只判新增的题
+                now = datetime.now(UTC)
+                paper.status, paper.fail_stage, paper.fail_reason, paper.fail_detail = "grading", None, None, None
+                paper.recognized_at = paper.confirmed_at = now
                 task.status = "done"
+                db.add(EgTask(paper_id=paper_id, stage="grade", status="queued"))
                 if failed_pages:
                     task.fail_detail = f"{len(failed_pages)} 页识别失败：{'、'.join(str(x.page_no) for x in failed_pages)}"[:200]
         except Exception as e:      # noqa: BLE001
@@ -302,7 +333,7 @@ async def run_grading(paper_id: str, call=None, session_factory=None) -> None:
             subject, grade = await _names(db, paper)
             kps = await kp_candidates(db, paper.subject_id, paper.grade_code)
             questions = (await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id).order_by(EgQuestion.seq_no))).scalars().all()
-            todo = [q for q in questions if q.result_source != "student"]          # 学生改判过的题（保留改判）不动
+            todo = [q for q in questions if q.result is None]                      # 只判还没有判定的题：学生改判过的保留；重试失败页后识别出的新题才需要判；重新批改会先清空旧判定
             by_seq = {q.seq_no: q for q in todo}
             page_files = {pg.page_no: pg.image_path for pg in (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id))).scalars().all()}
             figure_on = bool(cfg.get("figure_grading", True))

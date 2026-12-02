@@ -2,7 +2,7 @@
   <div :id="`q-${q.id}`" class="qcard" :class="{ 'is-active': active }" :style="q.result ? { '--c': RESULT_META[q.result].color } : undefined">
     <span v-if="q.result" class="wb-stripe" />
     <div class="wb-row wb-wrap qcard__head">
-      <b class="wb-mono">第 {{ q.seq_no }} 题</b>
+      <b class="wb-mono">第 {{ label ?? q.seq_no }} 题</b>
       <span v-if="q.question_type" class="wb-muted qcard__type">{{ QUESTION_TYPES[q.question_type] }}</span>
       <ExamResultTag :result="q.result" :student="q.result_source === 'student'" :ai-result="q.ai_result" />
       <button v-if="q.page_no" type="button" class="wb-link wb-sp" @click="emit('view-page', q)">第 {{ q.page_no }} 页原图</button>
@@ -77,7 +77,7 @@ import '@/views/wrong-book/wrongBook.css'
  * 结果页单题卡片。判分前（result 为 null）只显示题干和作答；判分后显示判定、判错说明、折叠的参考答案与解析、知识点和操作。
  * 参考答案默认折叠；「无法判定」的题默认展开（要对照答案自评）。所有操作都只 emit，接口调用和状态更新由父页面做。
  */
-const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'book' | null; figureGrading?: boolean }>()
+const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'book' | null; figureGrading?: boolean; label?: string }>()
 const emit = defineEmits<{
   (e: 'override', q: ExamQuestion, result: OverrideResult): void
   (e: 'rejudge', q: ExamQuestion): void

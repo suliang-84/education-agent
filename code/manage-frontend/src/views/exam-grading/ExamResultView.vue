@@ -50,6 +50,16 @@
         </div>
       </div>
 
+      <!-- 有页识别失败：其余题目已经批改，失败页的题目没有被批改，可以重试这一页 -->
+      <div v-if="failedNos.length" class="wb-callout notice" style="--c: var(--amber)">
+        <b>{{ failedNos.length }} 页识别失败</b>
+        <span>第 {{ failedNos.join('、') }} 页没有识别出来，这些页的题目还没有批改。重试成功后会自动批改新增的题目。</span>
+        <el-button size="small" :loading="retryingPages" @click="onRetryPages">重试失败的页</el-button>
+      </div>
+      <div v-else-if="pagesMoved" class="wb-callout notice" style="--c: var(--indigo)">
+        <b>已调整页序</b><span>上传的图片顺序和试卷上印的页码不一致，已按页码重新排列；题目也按试卷上的大题和题号整理好了。</span>
+      </div>
+
       <!-- 筛选与操作 -->
       <div class="wb-row wb-wrap tools">
         <WbTabs v-model="filter" :options="filterOptions" />
@@ -61,12 +71,15 @@
 
       <div class="res">
         <aside class="surface wb-pad res__sheet">
-          <ExamAnswerSheet :questions="detail.questions" :active-id="activeId" :graded="detail.status === 'graded'" @select="jumpTo" />
+          <ExamAnswerSheet :questions="detail.questions" :active-id="activeId" :graded="detail.status === 'graded'" :labels="labels" @select="jumpTo" />
         </aside>
         <div class="res__list">
           <el-empty v-if="!shown.length" description="没有符合条件的题" :image-size="48" />
-          <ExamQuestionCard v-for="q in shown" :key="q.id" :q="q" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
-                            @override="onOverride" @rejudge="onRejudge" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
+          <template v-for="g in groups" :key="g.title ?? '_none'">
+            <div v-if="g.title" class="sec"><b>{{ g.title }}</b><span class="wb-muted">共 {{ g.items.length }} 题</span></div>
+            <ExamQuestionCard v-for="q in g.items" :key="q.id" :q="q" :label="labels[q.id]" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
+                              @override="onOverride" @rejudge="onRejudge" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
+          </template>
         </div>
       </div>
     </template>
@@ -75,7 +88,7 @@
       <ExamImageViewer v-if="detail" v-model="pageNo" :pages="detail.pages" @refresh="refresh" />
     </el-drawer>
 
-    <ExamImportDialog v-model="importVisible" :candidates="candidates" :loading="importing" :failed="importFailed" @confirm="doImport" />
+    <ExamImportDialog v-model="importVisible" :candidates="candidates" :loading="importing" :failed="importFailed" :labels="labels" @confirm="doImport" />
 
     <el-dialog v-model="regrade.visible" title="重新批改" width="420px" align-center>
       <p class="wb-sub" style="margin: 0 0 12px">让 AI 重新判一遍分，大约需要 1 分钟。已加入错题本的题不受影响。</p>
@@ -102,7 +115,7 @@ import ExamImportDialog from '@/components/exam-grading/ExamImportDialog.vue'
 import { examGradingApi } from '@/api/examGrading'
 import type { ExamQuestion, FailReason, OverrideResult, PaperDetail, PaperSummary, QuestionResult } from '@/types/examGrading'
 import { FAIL_TEXT } from './constants'
-import { applyUpdate, filterQuestions, formatAccuracy, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
+import { anyPageMoved, applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
 import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
 
@@ -140,6 +153,10 @@ const { refresh } = useExamPolling(load, () => !!detail.value && isProcessing(de
 
 const questions = computed(() => detail.value?.questions ?? [])
 const shown = computed(() => filterQuestions(questions.value, filter.value))
+const groups = computed(() => groupBySection(shown.value))                 // 按试卷上的大题分组显示
+const labels = computed(() => displayLabels(questions.value))                // 试卷原题号可靠就显示原题号
+const failedNos = computed(() => failedPageNos(detail.value?.pages ?? []))
+const pagesMoved = computed(() => anyPageMoved(detail.value?.pages ?? []))
 const candidates = computed(() => wrongBookCandidates(questions.value))
 const progressPct = computed(() => (detail.value?.progress.total ? Math.round((detail.value.progress.done / detail.value.progress.total) * 100) : 0))
 const filterOptions = computed(() => {
@@ -236,6 +253,16 @@ async function doImport(ids: string[]) {
   } catch { /* 拦截器已提示 */ } finally { importing.value = false }
 }
 
+// ── 重试识别失败的页：识别完会自动批改新增的题，页面随状态自动跳回识别进度再回到结果 ──
+const retryingPages = ref(false)
+async function onRetryPages() {
+  retryingPages.value = true
+  try {
+    await examGradingApi.retryPages(paperId)
+    await refresh()
+  } catch { /* 拦截器已提示 */ } finally { retryingPages.value = false }
+}
+
 // ── 重新批改 / 重试 ──
 async function doRegrade() {
   regrade.loading = true
@@ -268,6 +295,10 @@ async function retry() {
 .sum__hint { margin-top: 8px; font-size: 12.5px; }
 
 .tools { flex-shrink: 0; }
+.notice { flex-shrink: 0; align-items: center; flex-wrap: wrap; }
+.notice > span { flex: 1; min-width: 200px; }
+.sec { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 -2px; padding-left: 2px; font-size: 14px; color: var(--text-1); }
+.sec > span { font-size: 12px; }
 .res { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; align-items: start; }
 .res__sheet { position: sticky; top: 0; }
 .res__list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

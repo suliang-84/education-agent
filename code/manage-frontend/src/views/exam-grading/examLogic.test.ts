@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExamQuestion, PaperDetail, PaperPage, PaperSummary, QuestionUpdateResp } from '@/types/examGrading'
 import {
-  applyUpdate, canPartial, canRejudgeQuestion, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, failedPageNos, importResultText, isImageFile, isProcessing, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
+  anyPageMoved, applyUpdate, canPartial, canRejudgeQuestion, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, displayLabels, failedPageNos, groupBySection, importResultText, isImageFile, isProcessing, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -246,5 +246,44 @@ describe('canRejudgeQuestion 是否显示「AI 重判」', () => {
     expect(canRejudgeQuestion(q(false, true), true)).toBe(true)
     expect(canRejudgeQuestion(q(false, true), false)).toBe(false)
     expect(canRejudgeQuestion(q(true, true), true)).toBe(false)
+  })
+})
+
+describe('displayLabels 题目编号：试卷原题号可靠就用原题号，否则用顺序号', () => {
+  const q = (id: string, seq: number, no: string | null) => ({ id, seq_no: seq, paper_no: no }) as ExamQuestion
+  it('每道题都有原题号且全卷不重复：显示试卷上的题号', () => {
+    expect(displayLabels([q('a', 1, '1'), q('b', 2, '2'), q('c', 3, '5')])).toEqual({ a: '1', b: '2', c: '5' })
+  })
+  it('题号在不同大题里重新编号（出现重复）：用顺序号，避免两个「第 1 题」', () => {
+    expect(displayLabels([q('a', 1, '1'), q('b', 2, '2'), q('c', 3, '1')])).toEqual({ a: '1', b: '2', c: '3' })
+  })
+  it('有题没读出题号：用顺序号', () => {
+    expect(displayLabels([q('a', 1, '1'), q('b', 2, null)])).toEqual({ a: '1', b: '2' })
+    expect(displayLabels([])).toEqual({})
+  })
+})
+
+describe('groupBySection 按大题分组（保持顺序）', () => {
+  const q = (id: string, sec: string | null) => ({ id, section_title: sec }) as ExamQuestion
+  it('相邻同一大题的题放在一组', () => {
+    const g = groupBySection([q('a', '一、选择题'), q('b', '一、选择题'), q('c', '二、填空题'), q('d', '二、填空题')])
+    expect(g.map((x) => [x.title, x.items.map((i) => i.id)])).toEqual([['一、选择题', ['a', 'b']], ['二、填空题', ['c', 'd']]])
+  })
+  it('没有大题标题的题：标题为 null；全卷都没有时只有一组', () => {
+    expect(groupBySection([q('a', null), q('b', null)]).map((x) => x.title)).toEqual([null])
+    expect(groupBySection([q('a', null), q('b', '一、选择题')]).map((x) => x.title)).toEqual([null, '一、选择题'])
+    expect(groupBySection([])).toEqual([])
+  })
+  it('不相邻的同名大题不合并（顺序以试卷为准）', () => {
+    expect(groupBySection([q('a', '一、选择题'), q('b', '二、填空题'), q('c', '一、选择题')]).map((x) => x.title)).toEqual(['一、选择题', '二、填空题', '一、选择题'])
+  })
+})
+
+describe('页序是否被调整过', () => {
+  const pg = (no: number, up: number) => ({ page_no: no, upload_no: up }) as PaperPage
+  it('upload_no 和 page_no 不同就是调整过', () => {
+    expect(anyPageMoved([pg(1, 2), pg(2, 1)])).toBe(true)
+    expect(anyPageMoved([pg(1, 1), pg(2, 2)])).toBe(false)
+    expect(anyPageMoved([])).toBe(false)
   })
 })

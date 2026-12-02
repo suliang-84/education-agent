@@ -294,10 +294,22 @@ async def test_retry_pages_guards(rollback_db, student):
     with pytest.raises(AppException) as e:
         await exam_review.retry_pages(rollback_db, ok.id, student.id, None)
     assert e.value.http_status == 400
-    graded_p = await make_paper(rollback_db, student, 1, status="graded")
+    busy = await make_paper(rollback_db, student, 1, status="recognizing")           # 正在识别：不能同时再重试
     with pytest.raises(AppException) as e:
-        await exam_review.retry_pages(rollback_db, graded_p.id, student.id, None)
+        await exam_review.retry_pages(rollback_db, busy.id, student.id, None)
     assert e.value.code == "EXAM-004"
+
+
+async def test_retry_pages_works_after_the_paper_was_graded(rollback_db, student):
+    """识别完自动批改，所以失败页多半是批改完成之后才重试：已批改的试卷也能重试失败页，其它页和已判分的题不动"""
+    p = await make_paper(rollback_db, student, 2, status="graded")
+    pid = p.id
+    await rollback_db.execute(text("UPDATE eg_pages SET recognize_status = CASE WHEN page_no = 1 THEN 'done' ELSE 'failed' END WHERE paper_id = CAST(:p AS uuid)"), {"p": pid})
+    rollback_db.expire_all()
+    await rollback_db.refresh(student)
+    out = await exam_review.retry_pages(rollback_db, pid, student.id, None)
+    assert out.status == "recognizing"
+    assert await page_states(rollback_db, pid) == {1: ("done", None), 2: ("pending", None)}
 
 
 async def test_regrade_clears_results_that_will_be_rejudged_so_progress_starts_at_zero(rollback_db, student):

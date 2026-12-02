@@ -69,7 +69,10 @@ class Fake:
                 raise spec
             if isinstance(spec, Trunc):
                 return {"text": spec.text, "truncated": True, "usage": {"prompt_tokens": 10, "completion_tokens": 5}, "model": "fake-model"}
-            body = spec if isinstance(spec, str) else json.dumps({"questions": spec, "page_note": ""}, ensure_ascii=False)
+            if isinstance(spec, dict):                                           # {"questions": [...], "page_number": 3, ...}
+                body = json.dumps({"page_note": "", **spec}, ensure_ascii=False)
+            else:
+                body = spec if isinstance(spec, str) else json.dumps({"questions": spec, "page_note": ""}, ensure_ascii=False)
         else:
             content = messages[1]["content"]
             with_image = isinstance(content, list)                                  # 带页图的请求：[image_url, text]
@@ -92,7 +95,7 @@ async def make_paper(db, student, n_pages=0, status="recognizing", **kw):
         key = wrong_files.new_name("png", wrong_files.EXAM_DIR)
         (wrong_files.PRIVATE_ROOT / key).parent.mkdir(parents=True, exist_ok=True)
         (wrong_files.PRIVATE_ROOT / key).write_bytes(PNG)
-        db.add(EgPage(paper_id=p.id, page_no=i, image_path=key))
+        db.add(EgPage(paper_id=p.id, page_no=i, upload_no=i, image_path=key))
     if status in ("recognizing", "grading"):
         db.add(EgTask(paper_id=p.id, stage="recognize" if status == "recognizing" else "grade", status="queued"))
     await db.flush()

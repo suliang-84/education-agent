@@ -247,3 +247,15 @@ async def test_detail_tells_the_page_whether_figure_questions_can_be_rejudged(ro
     assert (await exam_paper.paper_detail(rollback_db, p))["figure_grading"] is True
     monkeypatch.setattr(exam_grading_config, "load", cfg(figure_grading=False))
     assert (await exam_paper.paper_detail(rollback_db, p))["figure_grading"] is False
+
+
+async def test_detail_exposes_original_upload_position_and_papers_own_question_number(rollback_db, student):
+    """页序按页码调整后，界面要能标出「原第 N 张」；题目要能显示试卷上印的原题号（不是整卷重新编的序号）"""
+    p = await make_paper(rollback_db, student, status="graded", question_count=1)
+    rollback_db.add(EgPage(paper_id=p.id, page_no=1, upload_no=3, image_path=wrong_files.new_name("jpg", wrong_files.EXAM_DIR), recognize_status="done"))
+    q = await make_question(rollback_db, p, 7, "correct")
+    q.paper_no, q.section_title = "2", "二、填空题"
+    await rollback_db.flush()
+    d = await exam_paper.paper_detail(rollback_db, p)
+    assert d["pages"][0]["upload_no"] == 3
+    assert (d["questions"][0]["seq_no"], d["questions"][0]["paper_no"], d["questions"][0]["section_title"]) == (7, "2", "二、填空题")

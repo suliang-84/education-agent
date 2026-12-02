@@ -23,7 +23,7 @@
         <span class="wb-muted wb-sp wb-mono">已处理 {{ progress.finished }} / {{ progress.total }} 页<template v-if="progress.failed">（{{ progress.failed }} 页失败）</template></span>
       </div>
       <el-progress :percentage="progress.percent" :stroke-width="6" :show-text="false" class="rec__bar" />
-      <div class="wb-muted rec__tip">每一页单独识别，某一页失败不影响其它页。可以先离开，识别好后在「我的试卷」里点「去校对」。</div>
+      <div class="wb-muted rec__tip">每一页单独识别，某一页失败不影响其它页。识别完会按试卷上的页码整理页序和题目，并自动开始 AI 批改，不需要手动确认；可以先离开，稍后在「我的试卷」里查看结果。</div>
       <ExamPageGrid :pages="detail.pages" :can-retry="false" />
     </div>
 

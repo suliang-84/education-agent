@@ -95,3 +95,104 @@ def test_system_prompt_explains_cross_page_options():
     system = er.build_messages("数学", "八年级", 2, 7, "data:image/jpeg;base64,xx")[0]["content"]
     assert "最顶部" in system and "continues_from_prev" in system and "continues_to_next" in system
     assert "不要编造" in system and "题干未显示" in system
+
+
+# ── 页码 / 题号：识别后据此判别页序、整理题目顺序 ──
+def raw_page(questions, **top):
+    return json.dumps({"questions": questions, "page_note": "", **top}, ensure_ascii=False)
+
+
+def test_parse_page_reads_printed_page_number_and_total():
+    page = er.parse_page(raw_page([q()], page_number=2, page_total=8))
+    assert (page["page_number"], page["page_total"]) == (2, 8)
+    assert er.parse_page(raw_page([q()], page_number="第 3 页", page_total="共 8 页"))["page_number"] == 3      # 模型写成文字也认
+    page = er.parse_page(raw_page([q()]))
+    assert (page["page_number"], page["page_total"]) == (None, None)                                       # 没印页码
+    for bad in (0, -1, 1000, True, "无", None, 2.5):
+        assert er.parse_page(raw_page([q()], page_number=bad))["page_number"] is None
+
+
+def test_parse_page_keeps_the_papers_own_question_number():
+    items = [q(no="3"), q(no="第5题", stem="b"), q(no="", stem="c"), q(no="三", stem="d"), q(no=12, stem="e")]
+    assert [x["paper_no"] for x in er.parse_page(raw_page(items))["questions"]] == ["3", "5", None, None, "12"]
+
+
+def test_merge_pages_keeps_paper_no_of_the_first_part():
+    p1 = er.parse_page(raw_page([q(no="7", stem="如图，", student_answer="", continues_to_next=True)]))
+    p2 = er.parse_page(raw_page([q(no="", stem="求证", continues_from_prev=True)]))
+    assert er.merge_pages([p1, p2])[0]["paper_no"] == "7"
+
+
+def test_system_prompt_asks_for_printed_page_number_and_question_number():
+    system = er.build_messages("数学", "八年级", 1, 7, "data:image/jpeg;base64,xx")[0]["content"]
+    assert "page_number" in system and "page_total" in system and "印着的页码" in system
+
+
+def pg(i, printed=None, first=None):
+    return {"id": i, "printed_no": printed, "first_q_no": first}
+
+
+def test_order_pages_by_printed_page_number():
+    scrambled = [pg("a", 3), pg("b", 1), pg("c", 2)]                         # 上传顺序：印着第 3、1、2 页
+    assert er.order_pages(scrambled) == ["b", "c", "a"]
+    assert er.order_pages([pg("a", 1), pg("b", 2)]) == ["a", "b"]            # 本来就对的不动
+
+
+def test_order_pages_falls_back_to_first_question_number():
+    pages = [pg("a", first=13), pg("b", first=1), pg("c", first=7)]          # 没印页码，用各页第一道题的题号
+    assert er.order_pages(pages) == ["b", "c", "a"]
+
+
+def test_order_pages_pages_without_info_keep_their_slot():
+    # 第 2 张识别失败（没有任何信息）：它留在原位，其余页在剩下的位置上按页码排
+    assert er.order_pages([pg("a", 3), pg("x"), pg("c", 1)]) == ["c", "x", "a"]
+
+
+def test_order_pages_untrustworthy_info_means_no_change():
+    assert er.order_pages([pg("a", 2), pg("b", 2), pg("c", 1)]) == ["a", "b", "c"]         # 页码重复：不可信
+    assert er.order_pages([pg("a", 5), pg("b")]) == ["a", "b"]                               # 只有一页有信息：没法比
+    assert er.order_pages([]) == []
+    # 页码重复时退而求其次用题号
+    assert er.order_pages([pg("a", 2, first=9), pg("b", 2, first=1)]) == ["b", "a"]
+
+
+def sq(sec, no, stem=None):
+    return {"section_title": sec, "paper_no": no, "stem_text": stem or f"{sec}-{no}"}
+
+
+def test_arrange_carries_section_titles_forward():
+    qs = [sq("一、选择题", "1"), sq(None, "2"), sq(None, "3"), sq("二、填空题", "4"), sq(None, "5")]
+    out = er.arrange_questions(qs)
+    assert [q["section_title"] for q in out] == ["一、选择题"] * 3 + ["二、填空题"] * 2
+
+
+def test_arrange_sorts_by_section_then_question_number_when_numbering_is_complete():
+    scrambled = [sq("二、填空题", "9"), sq("一、选择题", "2"), sq("一、选择题", "1"), sq("二、填空题", "8"), sq("三、解答题", "10")]
+    assert [(q["section_title"][:1], q["paper_no"]) for q in er.arrange_questions(scrambled)] == [("一", "1"), ("一", "2"), ("二", "8"), ("二", "9"), ("三", "10")]
+
+
+def test_arrange_handles_numbering_that_restarts_in_each_section():
+    qs = [sq("二、填空题", "2"), sq("二、填空题", "1"), sq("一、选择题", "2"), sq("一、选择题", "1")]
+    assert [(q["section_title"][:1], q["paper_no"]) for q in er.arrange_questions(qs)] == [("一", "1"), ("一", "2"), ("二", "1"), ("二", "2")]
+
+
+def test_arrange_keeps_reading_order_when_numbers_are_unreliable():
+    dup = [sq("一、选择题", "2"), sq("一、选择题", "2"), sq("一、选择题", "1")]               # 题号重复
+    assert [q["paper_no"] for q in er.arrange_questions(dup)] == ["2", "2", "1"]
+    missing = [sq("一、选择题", "3"), sq("一、选择题", None), sq("一、选择题", "1")]            # 有题没题号
+    assert [q["paper_no"] for q in er.arrange_questions(missing)] == ["3", None, "1"]
+    no_sec = [sq(None, "3"), sq(None, "1")]                                                   # 整卷没有大题标题
+    assert [q["paper_no"] for q in er.arrange_questions(no_sec)] == ["3", "1"]
+    assert er.arrange_questions([]) == []
+
+
+def test_arrange_does_not_mutate_the_input():
+    qs = [sq("一、选择题", "1"), sq(None, "2")]
+    er.arrange_questions(qs)
+    assert qs[1]["section_title"] is None
+
+
+@pytest.mark.parametrize("title,rank", [("一、选择题", 1), ("二、填空题（每题 2 分）", 2), ("十、综合", 10), ("十二、附加题", 12), ("二十、x", 20),
+                                         ("3．解答题", 3), ("三、解答题", 3), ("选择题", None), ("", None), (None, None)])
+def test_section_rank(title, rank):
+    assert er.section_rank(title) == rank

@@ -1,9 +1,13 @@
-"""试卷批改：整卷识别——构造提示词、解析并约束大模型输出、跨页合并（纯函数，可单测）。
+"""试卷批改：整卷识别——构造提示词、解析并约束大模型输出、跨页合并、页序判别、题目整理（纯函数，可单测）。
 
 大模型只负责「读图 + 拆题」，结果落库前必须经过 parse_page 约束：
 题型只认已知取值、题干去题号并转成普通符号、置信度夹到 0~1、不是题目的内容（页眉 / 总分栏）由模型不输出。
 一页一次调用；跨页的题靠 continues_from_prev / continues_to_next 成对合并（merge_pages）。
+上传的图片顺序可能是乱的：每页同时读出印着的页码和每道题的题号，识别完后据此判别页序（order_pages）、整理题目的大题归属和顺序（arrange_questions），
+保证展示出来的内容和试卷一致。
 """
+import re
+
 from app.services.plain_math import to_plain
 from app.services.question_no import strip_question_no
 from app.services.wrong_recognition import extract_json
@@ -11,10 +15,12 @@ from app.services.wrong_recognition import extract_json
 QUESTION_TYPES = ("SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "FILL_BLANK", "APPLICATION")
 
 SYSTEM = """你是一名{grade}{subject}老师，正在整理学生的一页已作答试卷（第 {page_no} 页，共 {page_count} 页）。请把这一页上的每道题拆出来，只输出一个 JSON 对象，不要任何多余文字。
-格式：{{"questions": [ … ], "page_note": "…"}}
+格式：{{"page_number": 2, "page_total": 8, "questions": [ … ], "page_note": "…"}}
+- page_number：这一页上**印着的页码**（如页脚的「第 2 页」「2 / 8」「- 2 -」），整数；页面上没有印页码写 null。注意是试卷上印的，不是我告诉你的第几张图
+- page_total：页码里的总页数（如「2 / 8」里的 8，「共 8 页」），没有写 null
 questions 里每道题的字段：
-- no：试卷上的题号（如 "3"），看不出写 ""
-- section：所属大题标题（如「一、选择题」），没有写 ""
+- no：试卷上印的题号数字（如 "3"；「第 3 题」「3.」都写 "3"），看不出写 ""
+- section：所属大题标题（如「一、选择题」「二、填空题」），原样抄录；这道题所在的大题标题没出现在本页（承接上一页）也写 ""
 - type：只能是 {types} 之一（看不出就留空）
 - stem：完整题干（去掉开头的题号；小问序号「（1）（2）」要保留；数学符号一律用普通文字，不要用 LaTeX、不要出现 $ 符号，写成 x²、≤、≥、≠、×、÷、√、π、∠A、35°，分数写成 1/2；选择题把选项也写进题干）
 - student_answer：学生写在这道题上的作答（手写或填涂、打勾、圈选都算），原样抄录；没有作答写 ""
@@ -42,8 +48,22 @@ def _text(v) -> str | None:
     return to_plain(v.strip()) if isinstance(v, str) and v.strip() else None
 
 
+def _int(v, lo: int = 1, hi: int = 999) -> int | None:
+    """页码 / 题号：整数，或文字里的第一个数字（「第 3 页」「第5题」）；不是数字、越界返回 None"""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        n = int(v) if float(v).is_integer() else None
+    elif isinstance(v, str):
+        m = re.search(r"\d+", v)
+        n = int(m.group()) if m else None
+    else:
+        n = None
+    return n if n is not None and lo <= n <= hi else None
+
+
 def parse_page(raw: str, attention_threshold: float = 0.7) -> dict:
-    """解析并约束单页识别结果 → {"questions": [...], "page_note": str | None}。
+    """解析并约束单页识别结果 → {"questions": [...], "page_note", "page_number", "page_total"}（后两项没印为 None）。
     没有题干的条目直接丢弃；返回的题保持页内顺序，带 continues_* 供 merge_pages 用。"""
     d = extract_json(raw)
     items = d.get("questions")
@@ -61,7 +81,9 @@ def parse_page(raw: str, attention_threshold: float = 0.7) -> dict:
         conf = it.get("confidence")
         conf = 0.5 if isinstance(conf, bool) or not isinstance(conf, (int, float)) else min(1.0, max(0.0, float(conf)))
         section = it.get("section")
+        no = _int(it.get("no"), 1, 9999)
         out.append({
+            "paper_no": str(no) if no is not None else None,       # 试卷上印的题号，用来排序和展示
             "section_title": section.strip()[:60] if isinstance(section, str) and section.strip() else None,
             "question_type": it.get("type") if it.get("type") in QUESTION_TYPES else None,
             "stem_text": stem,
@@ -74,7 +96,8 @@ def parse_page(raw: str, attention_threshold: float = 0.7) -> dict:
             "continues_to_next": bool(it.get("continues_to_next")),
         })
     note = d.get("page_note")
-    return {"questions": out, "page_note": note.strip() if isinstance(note, str) and note.strip() else None}
+    return {"questions": out, "page_note": note.strip() if isinstance(note, str) and note.strip() else None,
+            "page_number": _int(d.get("page_number")), "page_total": _int(d.get("page_total"))}
 
 
 def _join(a: str | None, b: str | None) -> str | None:
@@ -102,7 +125,7 @@ def merge_pages(pages: list[dict]) -> list[dict]:
                 flat.append(q)
     result = []
     for i, q in enumerate(flat, start=1):
-        result.append({"seq_no": i, "page_no": q["page_no"], "section_title": q["section_title"],
+        result.append({"seq_no": i, "page_no": q["page_no"], "paper_no": q.get("paper_no"), "section_title": q["section_title"],
                        "question_type": q["question_type"], "stem_text": q["stem_text"],
                        "student_answer": q["student_answer"], "is_blank": q["is_blank"],
                        "has_figure": q["has_figure"], "recog_confidence": q["recog_confidence"],
@@ -113,3 +136,67 @@ def merge_pages(pages: list[dict]) -> list[dict]:
 def cap_questions(questions: list[dict], max_questions: int) -> tuple[list[dict], bool]:
     """超过单份上限的题目截断，返回 (截断后的题目, 是否发生了截断)"""
     return questions[:max_questions], len(questions) > max_questions
+
+
+def order_pages(pages: list[dict]) -> list:
+    """判别页序：pages 是当前顺序的 [{"id", "printed_no", "first_q_no"}]（printed_no = 页上印的页码，first_q_no = 本页第一道题的题号，缺失为 None），
+    返回调整后的 id 顺序。依据优先用印的页码，页码缺失 / 重复就退而用首题题号；两者都不可信就不动。
+    只有一部分页有信息（如识别失败的页没有）时，没信息的页留在原位，其余页在剩下的位置上按依据排序。"""
+    ids = [p["id"] for p in pages]
+    for key in ("printed_no", "first_q_no"):
+        keyed = [p for p in pages if p.get(key) is not None]
+        values = [p[key] for p in keyed]
+        if len(keyed) < 2 or len(set(values)) != len(values):          # 只有一页有信息没法比；重复说明读错了，不可信
+            continue
+        slots = [i for i, p in enumerate(pages) if p.get(key) is not None]
+        out = list(ids)
+        for slot, p in zip(slots, sorted(keyed, key=lambda p: p[key])):
+            out[slot] = p["id"]
+        return out
+    return ids
+
+
+_NUMERALS = {c: i for i, c in enumerate("一二三四五六七八九十", start=1)}
+_SECTION_RANK = re.compile(r"^\s*(?:([一二三四五六七八九十]+)|(\d+))\s*[、.．,，]")
+
+
+def section_rank(title: str | None) -> int | None:
+    """大题标题里的序号：「一、选择题」→ 1，「十二、…」→ 12，「3．解答题」→ 3；认不出返回 None"""
+    m = _SECTION_RANK.match(title or "")
+    if not m:
+        return None
+    if m.group(2):
+        return int(m.group(2))
+    zh = m.group(1)
+    if zh == "十":
+        return 10
+    if zh.startswith("十"):
+        return 10 + _NUMERALS.get(zh[1:], 0)
+    if zh.endswith("十"):
+        return _NUMERALS.get(zh[:-1], 0) * 10
+    return _NUMERALS.get(zh[0]) if len(zh) == 1 else None
+
+
+def arrange_questions(qs: list[dict]) -> list[dict]:
+    """整理题目（qs 是页序排好后的阅读顺序，每项含 section_title / paper_no）：
+    1. 归类：没读出大题标题的题沿用上一题的大题标题；
+    2. 排序：所有大题都能认出序号、且每个大题里的题号齐全不重复时，按「大题序号 → 题号」稳定排序（纠正页序没判别出来时的错乱）；
+       只要有一处不可信（题号缺失 / 重复、认不出大题序号），就保持阅读顺序，不冒险重排。
+    返回新列表，不改传入的字典。"""
+    out, cur = [], None
+    for q in qs:
+        title = q.get("section_title") or cur
+        cur = title
+        out.append({**q, "section_title": title})
+    titles = [q["section_title"] for q in out]
+    if not out or any(t is None for t in titles):
+        return out
+    distinct = list(dict.fromkeys(titles))
+    ranks = {t: section_rank(t) for t in distinct}
+    if any(r is None for r in ranks.values()) or len(set(ranks.values())) != len(distinct):
+        return out                                                      # 认不出大题序号，或两个不同的大题标题序号相同
+    for t in distinct:
+        nums = [q["paper_no"] for q in out if q["section_title"] == t]
+        if any(n is None or not str(n).isdigit() for n in nums) or len(set(nums)) != len(nums):
+            return out
+    return sorted(out, key=lambda q: (ranks[q["section_title"]], int(q["paper_no"])))

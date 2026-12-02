@@ -61,6 +61,10 @@ class EgPage(Base):
     recognize_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")    # pending / running / done / failed（每页独立）
     fail_reason: Mapped[str | None] = mapped_column(String(30), nullable=True)
     fail_detail: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    upload_no: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)         # 上传时的第几张（识别后按页码调整页序，page_no 会变，它不变）
+    printed_no: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)        # 页上印的页码
+    printed_total: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    first_q_no: Mapped[int | None] = mapped_column(Integer, nullable=True)             # 本页第一道题的题号
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -74,6 +78,7 @@ class EgQuestion(Base, TimestampMixin):
     seq_no: Mapped[int] = mapped_column(Integer, nullable=False)
     page_no: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     section_title: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    paper_no: Mapped[str | None] = mapped_column(String(10), nullable=True)            # 试卷上印的题号
     question_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     stem_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     student_answer: Mapped[str | None] = mapped_column(Text, nullable=True)

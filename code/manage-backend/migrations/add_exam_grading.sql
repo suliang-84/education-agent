@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS eg_pages (
     recognize_status  VARCHAR(20)  NOT NULL DEFAULT 'pending',       -- pending 等待中 / running 识别中 / done 已识别 / failed 失败（每页独立）
     fail_reason       VARCHAR(30),                                   -- 本页失败原因：image_unclear / no_question / timeout / ai_error / other
     fail_detail       VARCHAR(200),
+    upload_no         SMALLINT,                                      -- 上传时的第几张；识别后按页码调整顺序，page_no 会变，upload_no 不变（界面标「原第 N 张」）
+    printed_no        SMALLINT,                                      -- 页上印的页码（识别出来的，没印为空）
+    printed_total     SMALLINT,                                      -- 页码里的总页数
+    first_q_no        INTEGER,                                       -- 本页第一道题的题号（页码缺失时判别页序的依据）
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_eg_pages_paper_no UNIQUE (paper_id, page_no),
     CONSTRAINT eg_pages_recognize_status_check CHECK (recognize_status IN ('pending', 'running', 'done', 'failed'))
@@ -52,6 +56,7 @@ CREATE TABLE IF NOT EXISTS eg_questions (
     seq_no               INTEGER       NOT NULL,                     -- 校对增删后整体重新编号，不建唯一约束
     page_no              SMALLINT,
     section_title        VARCHAR(60),
+    paper_no             VARCHAR(10),                                -- 试卷上印的题号（识别出来的），用来排序和展示
     question_type        VARCHAR(20),
     stem_text            TEXT          NOT NULL DEFAULT '',
     student_answer       TEXT,

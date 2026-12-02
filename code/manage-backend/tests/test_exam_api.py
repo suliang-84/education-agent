@@ -36,7 +36,12 @@ def fake_runner(monkeypatch, session_factory):
     fake = Fake(pages={1: [{"no": "1", "type": "SINGLE_CHOICE", "stem": "1+1=（ ）A.1 B.2", "student_answer": "B", "confidence": 0.9},
                            {"no": "2", "type": "APPLICATION", "stem": "解方程 x+1=3", "student_answer": "", "confidence": 0.9}]},
                 rule=lambda s: "wrong")
-    monkeypatch.setattr(exam_runner, "start", partial(exam_runner.start, call=fake, session_factory=session_factory))
+    real_start = exam_runner.start
+
+    async def start(paper_id, stage, call=None, session_factory=None):        # 无论谁来启动（路由 / 自动交接 / 排队放行），都用假模型 + 回滚会话
+        await real_start(paper_id, stage, call=fake, session_factory=session_factory_)
+    session_factory_ = session_factory
+    monkeypatch.setattr(exam_runner, "start", start)
     return fake
 
 
@@ -76,28 +81,18 @@ async def test_cannot_touch_other_students_paper(client, use_rollback_db, rollba
 
 
 # ── 完整链路 ──
-async def test_full_flow_upload_check_grade_override_and_add_to_wrong_book(client, use_rollback_db, rollback_db, student, fake_runner):
+async def test_full_flow_upload_auto_grade_override_and_add_to_wrong_book(client, use_rollback_db, rollback_db, student, fake_runner):
     h = auth(student)
     created = data(await upload(client, student))
     pid = created["paper_id"]
     assert created["status"] == "recognizing"
 
-    detail = data(await client.get(f"{API}/papers/{pid}", headers=h))          # 后台识别已跑完（ASGI 传输会等后台任务）
-    assert detail["status"] == "to_check" and len(detail["questions"]) == 2
-    q1, q2 = detail["questions"]
-    assert q1["result"] is None and q2["is_blank"] is True
-
-    # 校对：改题干、新增一题、删除一题
-    r = data(await client.patch(f"{API}/papers/{pid}/questions/{q1['id']}", headers=h, json={"stem_text": "1+1=（ ）A.1 B.2 C.3"}))
-    assert r["question"]["stem_text"].endswith("C.3")
-    added = data(await client.post(f"{API}/papers/{pid}/questions", headers=h, json={"stem_text": "多出来的题", "student_answer": "A"}))
-    assert added["question"]["seq_no"] == 3
-    data(await client.delete(f"{API}/papers/{pid}/questions/{added['question']['id']}", headers=h))
-
-    # 确认 → 判分
-    assert data(await client.post(f"{API}/papers/{pid}/confirm", headers=h))["status"] == "grading"
+    # 不需要手动确认：后台识别完自动进入 AI 批改，并一路跑到已批改（ASGI 传输会等后台任务）
     detail = data(await client.get(f"{API}/papers/{pid}", headers=h))
-    assert detail["status"] == "graded"
+    assert detail["status"] == "graded" and len(detail["questions"]) == 2
+    q1, q2 = detail["questions"]
+    assert q2["is_blank"] is True and q2["result"] == "blank" and q1["result"] == "wrong"
+    assert all(pg["recognize_status"] == "done" and pg["upload_no"] == pg["page_no"] for pg in detail["pages"])
     s = detail["summary"]
     assert (s["question_count"], s["wrong_count"], s["blank_count"], s["wrong_total"], s["in_book_count"]) == (2, 1, 1, 2, 0)
 
@@ -106,6 +101,9 @@ async def test_full_flow_upload_check_grade_override_and_add_to_wrong_book(clien
     assert out["summary"]["correct_count"] == 1 and out["question"]["result_source"] == "student"
     bad = await client.post(f"{API}/papers/{pid}/questions/{q1['id']}/override", headers=h, json={"result": "partial"})
     assert bad.status_code == 400
+
+    # 已批改后不能再改题干 / 作答（校对只对旧的待校对试卷开放）
+    assert (await client.patch(f"{API}/papers/{pid}/questions/{q1['id']}", headers=h, json={"stem_text": "x"})).status_code == 409
 
     # 入错题本：单题 + 批量
     one = data(await client.post(f"{API}/papers/{pid}/questions/{q2['id']}/to-wrong-book", headers=h))

@@ -3,9 +3,9 @@
     <div class="eas__t">答题卡</div>
     <div class="eas__grid">
       <button v-for="q in questions" :key="q.id" type="button" class="eas__cell" :class="{ 'is-active': q.id === activeId }"
-              :style="{ '--c': q.result ? RESULT_META[q.result].color : 'var(--text-3)' }" :title="q.result ? `第 ${q.seq_no} 题：${RESULT_META[q.result].text}` : `第 ${q.seq_no} 题`"
+              :style="{ '--c': q.result ? RESULT_META[q.result].color : 'var(--text-3)' }" :title="q.result ? `第 ${labels?.[q.id] ?? q.seq_no} 题：${RESULT_META[q.result].text}` : `第 ${labels?.[q.id] ?? q.seq_no} 题`"
               @click="emit('select', q)">
-        <span class="wb-mono">{{ q.seq_no }}</span>
+        <span class="wb-mono">{{ labels?.[q.id] ?? q.seq_no }}</span>
         <SvgIcon v-if="q.result" :name="RESULT_META[q.result].icon" :size="10" class="eas__mark" />
       </button>
     </div>
@@ -21,7 +21,7 @@ import { RESULT_META } from '@/views/exam-grading/constants'
 import '@/views/wrong-book/wrongBook.css'
 
 /** 答题卡：按题号排的格子，颜色 + 角标图标区分判定（不只靠颜色），点击跳到对应题；activeId 是当前可视的题 */
-defineProps<{ questions: ExamQuestion[]; activeId: string | null; graded?: boolean }>()
+defineProps<{ questions: ExamQuestion[]; activeId: string | null; graded?: boolean; labels?: Record<string, string> }>()
 const emit = defineEmits<{ (e: 'select', q: ExamQuestion): void }>()
 </script>
 

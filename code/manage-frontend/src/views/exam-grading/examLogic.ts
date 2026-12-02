@@ -154,3 +154,27 @@ export function canRejudgeQuestion(q: Pick<ExamQuestion, 'is_blank' | 'has_figur
   if (q.is_blank) return false
   return q.has_figure ? figureGrading : true
 }
+
+/** 题目编号：每道题都读出了试卷原题号、且全卷不重复时，显示试卷上的题号（和试卷一致）；
+ *  题号在不同大题里重新编号（会出现两个「第 1 题」）或有题没读到题号时，用整卷顺序号，避免混淆 */
+export function displayLabels(qs: Pick<ExamQuestion, 'id' | 'seq_no' | 'paper_no'>[]): Record<string, string> {
+  const nos = qs.map((q) => q.paper_no)
+  const usable = qs.length > 0 && nos.every((n) => !!n) && new Set(nos).size === nos.length
+  return Object.fromEntries(qs.map((q) => [q.id, usable ? (q.paper_no as string) : String(q.seq_no)]))
+}
+
+/** 按大题分组：相邻的、大题标题相同的题放一组（保持试卷顺序，不相邻的同名大题不合并）；没有标题的题标题为 null */
+export function groupBySection(qs: ExamQuestion[]): { title: string | null; items: ExamQuestion[] }[] {
+  const groups: { title: string | null; items: ExamQuestion[] }[] = []
+  for (const q of qs) {
+    const last = groups[groups.length - 1]
+    if (last && last.title === q.section_title) last.items.push(q)
+    else groups.push({ title: q.section_title, items: [q] })
+  }
+  return groups
+}
+
+/** 识别后是否按页码调整过页序（有页的 page_no 和上传时的第几张不同） */
+export function anyPageMoved(pages: Pick<PaperPage, 'page_no' | 'upload_no'>[]): boolean {
+  return pages.some((p) => p.upload_no !== p.page_no)
+}

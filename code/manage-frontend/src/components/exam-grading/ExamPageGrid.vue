@@ -5,7 +5,7 @@
         <img v-if="p.image_url" :src="p.image_url" :alt="`第 ${p.page_no} 页`" draggable="false" />
         <span v-else class="epg__noimg">无图</span>
 
-        <span class="epg__no wb-mono">{{ p.page_no }}</span>
+        <span class="epg__no wb-mono" :title="p.upload_no !== p.page_no ? `按试卷页码调整：上传时是第 ${p.upload_no} 张` : undefined">{{ p.page_no }}</span>
         <!-- 状态标识：识别中是转圈，已识别 / 失败是图标，等待中是灰点；紧凑模式只留图标 -->
         <span class="epg__badge" :style="{ '--c': PAGE_STATUS[p.recognize_status].color }" :title="pageLabel(p)">
           <span v-if="p.recognize_status === 'running'" class="wb-spin epg__spin" />
@@ -21,6 +21,7 @@
       <div class="epg__meta">
         <span v-if="p.recognize_status === 'failed'" class="epg__fail" :title="p.fail_detail ?? ''">{{ p.fail_detail || FAIL_TEXT[(p.fail_reason ?? 'other') as FailReason] }}</span>
         <span v-else-if="variant === 'grid'" class="epg__lbl" :style="{ color: PAGE_STATUS[p.recognize_status].color }">{{ pageLabel(p) }}</span>
+        <span v-if="p.upload_no !== p.page_no" class="epg__moved" :title="`按试卷上印的页码调整了顺序：上传时是第 ${p.upload_no} 张`">原第 {{ p.upload_no }} 张</span>
         <button v-if="p.recognize_status === 'failed' && canRetry" type="button" class="wb-link epg__retry" @click="emit('retry', p.page_no)">重试这一页</button>
       </div>
     </div>
@@ -75,5 +76,6 @@ const emit = defineEmits<{ (e: 'select', no: number): void; (e: 'retry', no: num
 .epg__meta { min-height: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.4; }
 .epg__lbl { font-weight: 600; }
 .epg__fail { color: var(--red); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.epg__moved { align-self: flex-start; padding: 0 6px; border-radius: 9px; font-size: 11.5px; color: var(--indigo); background: var(--indigo-dim); border: 1px solid var(--indigo-border); white-space: nowrap; }
 .epg__retry { align-self: flex-start; padding: 0; height: auto; font-size: 12px; }
 </style>

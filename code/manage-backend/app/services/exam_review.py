@@ -178,7 +178,7 @@ async def add_pages(db: AsyncSession, student: Student, paper_id: str, images: l
     written = exam_paper.write_images(images, exts)
     try:
         for i, (key, _) in enumerate(written, start=1):
-            db.add(EgPage(paper_id=paper.id, page_no=paper.page_count + i, image_path=key))
+            db.add(EgPage(paper_id=paper.id, page_no=paper.page_count + i, upload_no=paper.page_count + i, image_path=key))
         paper.page_count += len(written)
         paper.status = "recognizing"
         _clear_fail(paper)
@@ -240,7 +240,7 @@ async def retry(db: AsyncSession, paper_id: str, student_id: int) -> EgPaper:
 async def retry_pages(db: AsyncSession, paper_id: str, student_id: int, page_nos: list[int] | None = None) -> EgPaper:
     """待校对时，把识别失败的页重新识别（page_nos 缺省 = 全部失败的页）；其它页和已有题目不动"""
     paper = await exam_paper.owned_paper(db, paper_id, student_id, for_update=True)
-    _require(paper, "to_check")
+    _require(paper, "to_check", "graded")          # 识别完会自动批改，所以失败页多半是在已批改（或批改中）之后才重试
     q = select(EgPage).where(EgPage.paper_id == paper.id, EgPage.recognize_status == "failed")
     if page_nos:
         q = q.where(EgPage.page_no.in_(page_nos))

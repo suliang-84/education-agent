@@ -10,7 +10,7 @@
       <el-checkbox :model-value="allChecked" :indeterminate="indeterminate" @change="toggleAll">全选（{{ checked.length }}/{{ candidates.length }}）</el-checkbox>
       <el-checkbox-group v-model="checked" class="eid__group">
         <el-checkbox v-for="q in candidates" :key="q.id" :value="q.id" class="eid__row">
-          <span class="wb-mono eid__no">第 {{ q.seq_no }} 题</span>
+          <span class="wb-mono eid__no">第 {{ labels?.[q.id] ?? q.seq_no }} 题</span>
           <ExamResultTag :result="q.result" />
           <span class="eid__stem">{{ q.stem_text.slice(0, 30) }}{{ q.stem_text.length > 30 ? '…' : '' }}</span>
         </el-checkbox>
@@ -30,7 +30,7 @@ import type { ExamQuestion } from '@/types/examGrading'
 import '@/views/wrong-book/wrongBook.css'
 
 /** 「全部错题入本」确认框：列出可入本的题（默认全选，可取消勾选）；失败的题列在上方，候选列表刷新后仍在，可直接再点确认重试 */
-const props = defineProps<{ modelValue: boolean; candidates: ExamQuestion[]; loading?: boolean; failed: { question_id: string; reason: string }[] }>()
+const props = defineProps<{ modelValue: boolean; candidates: ExamQuestion[]; loading?: boolean; failed: { question_id: string; reason: string }[]; labels?: Record<string, string> }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'confirm', ids: string[]): void }>()
 
 const checked = ref<string[]>([])
@@ -41,7 +41,7 @@ watch(() => [props.modelValue, props.candidates], () => {          // 每次打�
 const allChecked = computed(() => !!props.candidates.length && checked.value.length === props.candidates.length)
 const indeterminate = computed(() => checked.value.length > 0 && !allChecked.value)
 function toggleAll(v: unknown) { checked.value = v ? props.candidates.map((q) => q.id) : [] }
-const seqOf = (id: string) => props.candidates.find((q) => q.id === id)?.seq_no ?? '?'
+const seqOf = (id: string) => { const q = props.candidates.find((x) => x.id === id); return q ? (props.labels?.[q.id] ?? q.seq_no) : '?' }
 </script>
 
 <style scoped>

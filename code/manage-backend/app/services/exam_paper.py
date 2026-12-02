@@ -69,7 +69,7 @@ def question_view(q: EgQuestion, *, graded: bool, kp_names: dict[int, str], reco
     """一道题给前端的样子；没批改完（校对中 / 判分中）不返回判定相关字段"""
     eligible = graded and exam_grading.is_wrong_book_eligible(q.result)
     return {
-        "id": q.id, "seq_no": q.seq_no, "page_no": q.page_no, "section_title": q.section_title, "question_type": q.question_type,
+        "id": q.id, "seq_no": q.seq_no, "paper_no": q.paper_no, "page_no": q.page_no, "section_title": q.section_title, "question_type": q.question_type,
         "stem_text": q.stem_text, "student_answer": q.student_answer, "is_blank": q.is_blank, "has_figure": q.has_figure,
         "needs_check": q.needs_check,
         "knowledge_points": [{"id": k, "name": kp_names[k]} for k in (q.knowledge_point_ids or []) if k in kp_names] if graded else [],
@@ -133,7 +133,7 @@ async def create_paper(db: AsyncSession, student: Student, subject_code: str, ti
         db.add(paper)
         await db.flush()
         for no, (key, _) in enumerate(written, start=1):
-            db.add(EgPage(paper_id=paper.id, page_no=no, image_path=key))
+            db.add(EgPage(paper_id=paper.id, page_no=no, upload_no=no, image_path=key))
         db.add(EgTask(paper_id=paper.id, stage="recognize", status="queued"))
         await db.flush()
     except Exception:
@@ -246,7 +246,7 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
         "fail_stage": paper.fail_stage, "fail_reason": paper.fail_reason, "fail_detail": paper.fail_detail, "queued": queued,
         "progress": {"done": sum(1 for q in questions if q.result is not None), "total": len(questions)},
         "summary": summary,
-        "pages": [{"page_no": g.page_no, "image_url": wrong_files.signed_url_for(g.image_path, now, secret), "recognize_status": g.recognize_status,
+        "pages": [{"page_no": g.page_no, "image_url": wrong_files.signed_url_for(g.image_path, now, secret), "upload_no": g.upload_no or g.page_no, "recognize_status": g.recognize_status,
                    "fail_reason": g.fail_reason, "fail_detail": g.fail_detail, "question_count": per_page.get(g.page_no, 0)} for g in pages],
         "questions": views,
         "created_at": paper.created_at, "recognized_at": paper.recognized_at, "confirmed_at": paper.confirmed_at, "graded_at": paper.graded_at,

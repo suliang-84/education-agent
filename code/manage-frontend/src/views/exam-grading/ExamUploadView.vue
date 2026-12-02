@@ -52,11 +52,11 @@
         <!-- 小提示在左，提交按钮在它右侧，同一行 -->
         <div class="entry__foot">
           <div class="wb-callout" style="--c: var(--indigo)">
-            <b>小提示</b><span>按页序拍，平整、光线均匀识别更准；识别不准也没关系，下一步可以直接改。</span>
+            <b>小提示</b><span>平整、光线均匀识别更准；图片顺序乱了也没关系，识别后会按试卷上印的页码自动整理，并自动开始 AI 批改。</span>
           </div>
           <span v-if="progress" class="wb-muted entry__progress"><span class="wb-spin" /> {{ progress }}</span>
           <el-button type="primary" :loading="submitting" :disabled="!items.length" @click="submit">
-            <SvgIcon name="wb_send" :size="14" style="margin-right: 6px" />开始识别
+            <SvgIcon name="wb_send" :size="14" style="margin-right: 6px" />上传并批改
           </el-button>
         </div>
       </div>

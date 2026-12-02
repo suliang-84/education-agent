@@ -39,7 +39,9 @@ export interface PaperListParams {
 export interface KnowledgePointRef { id: number; name: string }
 
 export interface ExamQuestion {
-  id: string; seq_no: number; page_no: number | null; section_title: string | null; question_type: QuestionType | null
+  id: string; seq_no: number
+  /** 试卷上印的原题号（识别出来的，没读到为 null） */
+  paper_no: string | null; page_no: number | null; section_title: string | null; question_type: QuestionType | null
   stem_text: string; student_answer: string | null; is_blank: boolean; has_figure: boolean
   /** 识别把握低，校对页标「建议核对」 */
   needs_check: boolean
@@ -65,6 +67,8 @@ export interface PaperPage {
   recognize_status: PageStatus
   /** 本页失败原因（识别失败时有值），与整份试卷的失败原因同一套分类 */
   fail_reason: FailReason | null; fail_detail: string | null
+  /** 上传时的第几张：识别后按试卷上印的页码调整页序，page_no 会变，upload_no 不变（不同就标「原第 N 张」） */
+  upload_no: number
   /** 本页识别出的题数 */
   question_count: number
 }
