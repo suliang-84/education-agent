@@ -26,10 +26,7 @@
     <div class="surface surface--table" style="padding:0" v-loading="loading">
       <el-table :data="list" row-key="id" style="width:100%" @selection-change="(rows: PaperListItem[]) => (selected = rows)">
         <template #empty>
-          <el-empty v-if="!hasFilter" description="还没有试卷，上传第一份试卷开始批改" :image-size="64">
-            <el-button type="primary" @click="router.push('/exam-grading/upload')">上传试卷</el-button>
-          </el-empty>
-          <el-empty v-else description="没有符合条件的试卷" :image-size="48" />
+          <el-empty :description="hasFilter ? '没有符合条件的试卷' : '还没有试卷，点右上角「上传试卷」开始批改'" :image-size="48" />
         </template>
 
         <el-table-column type="selection" width="46" />
