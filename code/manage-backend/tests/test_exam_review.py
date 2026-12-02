@@ -254,3 +254,46 @@ async def test_rejudge_model_failure_does_not_consume_a_try(rollback_db, student
     assert e.value.http_status == 502 and e.value.code == "EXAM-011"
     await rollback_db.refresh(q)
     assert q.rejudge_count == 0 and q.result == "wrong"
+
+
+# ── 单页重试（待校对时，只重新识别失败的页） ──
+async def failed_pages_paper(db, student) -> str:
+    """3 页的待校对试卷：第 1 页已识别，第 2、3 页识别失败；返回试卷 ID（顺便清掉会话缓存，后面读库拿最新状态）"""
+    p = await make_paper(db, student, 3, status="to_check")
+    pid = p.id
+    await db.execute(text("""UPDATE eg_pages SET recognize_status = CASE WHEN page_no = 1 THEN 'done' ELSE 'failed' END,
+                             fail_reason = CASE WHEN page_no = 1 THEN NULL ELSE 'ai_error' END,
+                             fail_detail = CASE WHEN page_no = 1 THEN NULL ELSE 'AI 返回的内容格式异常，请重试' END WHERE paper_id = CAST(:p AS uuid)"""), {"p": pid})
+    db.expire_all()
+    await db.refresh(student)
+    return pid
+
+
+async def page_states(db, pid):
+    rows = (await db.execute(select(EgPage).where(EgPage.paper_id == pid).execution_options(populate_existing=True))).scalars().all()
+    return {x.page_no: (x.recognize_status, x.fail_reason) for x in rows}
+
+
+async def test_retry_pages_resets_only_selected_failed_pages(rollback_db, student):
+    pid = await failed_pages_paper(rollback_db, student)
+    out = await exam_review.retry_pages(rollback_db, pid, student.id, [2])
+    assert out.status == "recognizing"
+    assert await page_states(rollback_db, pid) == {1: ("done", None), 2: ("pending", None), 3: ("failed", "ai_error")}
+    assert (await tasks_of(rollback_db, out, "recognize"))[-1].status == "queued"
+
+
+async def test_retry_pages_defaults_to_all_failed_pages(rollback_db, student):
+    pid = await failed_pages_paper(rollback_db, student)
+    await exam_review.retry_pages(rollback_db, pid, student.id, None)
+    assert await page_states(rollback_db, pid) == {1: ("done", None), 2: ("pending", None), 3: ("pending", None)}
+
+
+async def test_retry_pages_guards(rollback_db, student):
+    ok = await make_paper(rollback_db, student, 2, status="to_check")                 # 没有失败的页
+    with pytest.raises(AppException) as e:
+        await exam_review.retry_pages(rollback_db, ok.id, student.id, None)
+    assert e.value.http_status == 400
+    graded_p = await make_paper(rollback_db, student, 1, status="graded")
+    with pytest.raises(AppException) as e:
+        await exam_review.retry_pages(rollback_db, graded_p.id, student.id, None)
+    assert e.value.code == "EXAM-004"

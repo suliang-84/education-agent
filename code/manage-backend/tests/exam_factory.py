@@ -28,8 +28,27 @@ def cfg(**kw):
     return load
 
 
+class Seq:
+    """同一页每次被调用时依次返回的内容（用完后一直返回最后一项）：用来模拟「第一次格式错、重试成功」"""
+
+    def __init__(self, *items):
+        self.items, self.i = list(items), 0
+
+    def next(self):
+        item = self.items[min(self.i, len(self.items) - 1)]
+        self.i += 1
+        return item
+
+
+class Trunc:
+    """模型输出被截断（finish_reason = length）：文本是半截 JSON，truncated 标记为 True"""
+
+    def __init__(self, text: str):
+        self.text = text
+
+
 class Fake:
-    """假模型：识别按页返回预设（题目列表 / 原始字符串 / 异常），判分按 rule(seq_no) 给判定"""
+    """假模型：识别按页返回预设（题目列表 / 原始字符串 / 异常 / Seq / Trunc），判分按 rule(seq_no) 给判定"""
 
     def __init__(self, pages=None, rule=lambda s: "wrong", fail_grade_calls=0):
         self.pages, self.rule, self.fail_grade_calls = pages or {}, rule, fail_grade_calls
@@ -43,8 +62,12 @@ class Fake:
             n = int(re.search(r"第 (\d+) 页", system).group(1))
             self.recog_calls.append(n)
             spec = self.pages[n]
+            if isinstance(spec, Seq):
+                spec = spec.next()
             if isinstance(spec, BaseException):
                 raise spec
+            if isinstance(spec, Trunc):
+                return {"text": spec.text, "truncated": True, "usage": {"prompt_tokens": 10, "completion_tokens": 5}, "model": "fake-model"}
             body = spec if isinstance(spec, str) else json.dumps({"questions": spec, "page_note": ""}, ensure_ascii=False)
         else:
             seqs = [x["seq_no"] for x in json.loads(messages[1]["content"])]

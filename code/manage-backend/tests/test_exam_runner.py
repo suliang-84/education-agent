@@ -1,13 +1,14 @@
 """试卷批改：异步识别与判分的编排（rollback_db + 假模型，不调用真实大模型）"""
-import json
-import re
+import json  # noqa: F401
+import re  # noqa: F401
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select, text
 
 from app.models.exam import EgPage, EgPaper, EgQuestion, EgTask
-from app.services import exam_grading_config, exam_runner, wrong_files
+from app.services import exam_grading_config, exam_review, exam_runner, wrong_files
+from tests.exam_factory import Fake, Seq, Trunc
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
@@ -30,34 +31,6 @@ def cfg(**kw):
 
 def rq(stem, answer="B", **kw):
     return {"no": "1", "type": "SINGLE_CHOICE", "stem": stem, "student_answer": answer, "confidence": 0.9, **kw}
-
-
-class Fake:
-    """假模型：识别按页返回预设（可以是题目列表、原始字符串或异常），判分按 rule(seq_no) 给判定"""
-
-    def __init__(self, pages=None, rule=lambda s: "wrong", fail_grade_calls=0):
-        self.pages, self.rule, self.fail_grade_calls = pages or {}, rule, fail_grade_calls
-        self.recog_calls: list[int] = []
-        self.grade_calls: list[list[int]] = []
-
-    async def __call__(self, messages):
-        system = messages[0]["content"]
-        if "一页已作答试卷" in system:
-            n = int(re.search(r"第 (\d+) 页", system).group(1))
-            self.recog_calls.append(n)
-            spec = self.pages[n]
-            if isinstance(spec, BaseException):
-                raise spec
-            text_ = spec if isinstance(spec, str) else json.dumps({"questions": spec, "page_note": ""}, ensure_ascii=False)
-        else:
-            seqs = [x["seq_no"] for x in json.loads(messages[1]["content"])]
-            self.grade_calls.append(seqs)
-            if self.fail_grade_calls > 0:
-                self.fail_grade_calls -= 1
-                raise RuntimeError("boom")
-            text_ = json.dumps({"results": [{"seq_no": s, "reference_answer": "C", "analysis": "解析", "result": self.rule(s),
-                                             "wrong_reason": "错了", "knowledge_points": [], "confidence": 0.9} for s in seqs]}, ensure_ascii=False)
-        return {"text": text_, "usage": {"prompt_tokens": 10, "completion_tokens": 5}, "model": "fake-model"}
 
 
 async def make_paper(db, student, n_pages=0, status="recognizing", **kw):
@@ -108,7 +81,8 @@ def test_fail_reason_of():
 
     assert exam_runner.fail_reason_of(TimeoutError())[0] == "timeout"
     assert exam_runner.fail_reason_of(HttpErr())[0] == "ai_error"
-    assert exam_runner.fail_reason_of(ValueError("大模型没有返回 JSON"))[0] == "image_unclear"
+    assert exam_runner.fail_reason_of(ValueError("大模型没有返回 JSON")) == ("ai_error", "AI 返回的内容格式异常，请重试")      # 格式错不是「图片不清楚」
+    assert exam_runner.fail_reason_of(exam_runner.RecognizeError("other", "页图文件找不到了")) == ("other", "页图文件找不到了")
     assert exam_runner.fail_reason_of(RuntimeError("LLM_API_KEY 未配置")) == ("ai_error", "AI 服务未配置")
     assert exam_runner.fail_reason_of(RuntimeError("x"))[0] == "ai_error"
 
@@ -143,15 +117,62 @@ async def test_recognition_failures_are_classified(rollback_db, student, session
     assert (p.status, p.fail_stage, p.fail_reason) == ("failed", "recognize", "no_question")
 
     p2 = await make_paper(rollback_db, student, 1)
-    await exam_runner.run_recognition(p2.id, call=Fake(pages={1: "不是 JSON"}), session_factory=session_factory)
+    bad = Fake(pages={1: "不是 JSON"})
+    await exam_runner.run_recognition(p2.id, call=bad, session_factory=session_factory)
     await rollback_db.refresh(p2)
-    assert (p2.status, p2.fail_reason) == ("failed", "image_unclear")
+    assert (p2.status, p2.fail_reason) == ("failed", "ai_error")             # 格式异常归为 AI 问题，不再误报「图片不清楚」
+    assert bad.recog_calls == [1, 1]                                        # 自动重试了一次
 
     p3 = await make_paper(rollback_db, student, 1)
-    await exam_runner.run_recognition(p3.id, call=Fake(pages={1: TimeoutError()}), session_factory=session_factory)
+    slow = Fake(pages={1: TimeoutError()})
+    await exam_runner.run_recognition(p3.id, call=slow, session_factory=session_factory)
     await rollback_db.refresh(p3)
     assert (p3.status, p3.fail_reason) == ("failed", "timeout")
+    assert slow.recog_calls == [1]                                          # 超时不重试（避免等太久）
     assert (await task_of(rollback_db, p3, "recognize")).status == "failed"
+
+
+async def pages_of(db, paper):
+    return {x.page_no: x for x in (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id).execution_options(populate_existing=True))).scalars().all()}
+
+
+async def test_one_failed_page_does_not_stop_the_others(rollback_db, student, session_factory):
+    """真实场景：7 页里第 2 页模型一直返回坏格式，其它 6 页照常识别，整份试卷仍可校对"""
+    p = await make_paper(rollback_db, student, 7)
+    pages = {n: [rq(f"第{n}页的题")] for n in range(1, 8)}
+    pages[2] = "{坏格式"
+    fake = Fake(pages=pages)
+    await exam_runner.run_recognition(p.id, call=fake, session_factory=session_factory)
+    await rollback_db.refresh(p)
+    assert (p.status, p.fail_reason, p.question_count) == ("to_check", None, 6)
+    pg = await pages_of(rollback_db, p)
+    assert {n: x.recognize_status for n, x in pg.items()} == {1: "done", 2: "failed", 3: "done", 4: "done", 5: "done", 6: "done", 7: "done"}
+    assert (pg[2].fail_reason, pg[2].fail_detail) == ("ai_error", "AI 返回的内容格式异常，请重试") and pg[1].fail_reason is None
+    assert [(q.seq_no, q.page_no) for q in await questions(rollback_db, p)] == [(1, 1), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7)]
+    t = await task_of(rollback_db, p, "recognize")
+    assert t.status == "done" and t.model == "fake-model"
+
+
+async def test_bad_output_is_retried_once_per_page(rollback_db, student, session_factory):
+    p = await make_paper(rollback_db, student, 1)
+    fake = Fake(pages={1: Seq("{坏格式", [rq("好了")])})
+    await exam_runner.run_recognition(p.id, call=fake, session_factory=session_factory)
+    await rollback_db.refresh(p)
+    assert fake.recog_calls == [1, 1] and p.status == "to_check" and p.question_count == 1
+
+
+async def test_truncated_output_counts_as_failure_and_is_retried(rollback_db, student, session_factory):
+    p = await make_paper(rollback_db, student, 1)
+    half = '{"questions": [{"stem": "没写完'                                    # 被截断的半截 JSON
+    fake = Fake(pages={1: Seq(Trunc(half), [rq("重试成功")])})
+    await exam_runner.run_recognition(p.id, call=fake, session_factory=session_factory)
+    await rollback_db.refresh(p)
+    assert fake.recog_calls == [1, 1] and p.status == "to_check"
+    stuck = await make_paper(rollback_db, student, 1)
+    await exam_runner.run_recognition(stuck.id, call=Fake(pages={1: Trunc(half)}), session_factory=session_factory)
+    await rollback_db.refresh(stuck)
+    pg = await pages_of(rollback_db, stuck)
+    assert stuck.status == "failed" and pg[1].recognize_status == "failed" and "太多" in pg[1].fail_detail
 
 
 async def test_retry_only_recognizes_failed_pages_and_keeps_page_order(rollback_db, student, session_factory):
@@ -159,19 +180,20 @@ async def test_retry_only_recognizes_failed_pages_and_keeps_page_order(rollback_
     first = Fake(pages={1: [rq("p1")], 2: "坏输出", 3: [rq("p3")]})
     await exam_runner.run_recognition(p.id, call=first, session_factory=session_factory)
     await rollback_db.refresh(p)
-    assert p.status == "failed" and p.question_count == 2          # 成功的页已保留
-    pages = {x.page_no: x.recognize_status for x in (await rollback_db.execute(select(EgPage).where(EgPage.paper_id == p.id))).scalars().all()}
-    assert pages == {1: "done", 2: "failed", 3: "done"}
+    assert p.status == "to_check" and p.question_count == 2          # 成功的页已保留，整份可校对
+    assert {n: x.recognize_status for n, x in (await pages_of(rollback_db, p)).items()} == {1: "done", 2: "failed", 3: "done"}
 
-    p.status = "recognizing"
-    rollback_db.add(EgTask(paper_id=p.id, stage="recognize", status="queued"))
-    await rollback_db.flush()
+    await exam_review.retry_pages(rollback_db, p.id, student.id, None)
+    await rollback_db.refresh(p)
+    assert p.status == "recognizing"
+    assert (await pages_of(rollback_db, p))[2].recognize_status == "pending"
     second = Fake(pages={2: [rq("p2")]})
     await exam_runner.run_recognition(p.id, call=second, session_factory=session_factory)
     await rollback_db.refresh(p)
     assert second.recog_calls == [2]                               # 只重跑失败的页
-    assert p.status == "to_check"
+    assert p.status == "to_check" and p.question_count == 3
     assert [(q.seq_no, q.stem_text) for q in await questions(rollback_db, p)] == [(1, "p1"), (2, "p2"), (3, "p3")]     # 按页序重新编号
+    assert (await pages_of(rollback_db, p))[2].fail_reason is None
 
 
 async def test_recognition_truncates_to_max_questions(rollback_db, student, session_factory, monkeypatch):

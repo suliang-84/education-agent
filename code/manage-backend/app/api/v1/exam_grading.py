@@ -44,6 +44,10 @@ class RejudgeReq(BaseModel):
     student_note: str = ""
 
 
+class RetryPagesReq(BaseModel):
+    page_nos: list[int] | None = None
+
+
 class ToWrongBookReq(BaseModel):
     question_ids: list[str] | None = None
 
@@ -158,6 +162,15 @@ async def add_pages(paper_id: str, bg: BackgroundTasks, images: list[UploadFile]
     out = {"status": paper.status, "page_count": paper.page_count}
     await _commit_and_start(db, bg, student.id)
     return ok_response(out)
+
+
+@router.post("/papers/{paper_id}/pages/retry", summary="待校对时重试识别失败的页（缺省 = 全部失败的页）")
+async def retry_pages(paper_id: str, bg: BackgroundTasks, body: RetryPagesReq | None = None, student: Student = Depends(get_current_web_student),
+                      db: AsyncSession = Depends(get_db)):
+    paper = await exam_review.retry_pages(db, paper_id, student.id, (body or RetryPagesReq()).page_nos)
+    status = paper.status
+    await _commit_and_start(db, bg, student.id)
+    return ok_response({"status": status})
 
 
 # ── 题目：校对 ──

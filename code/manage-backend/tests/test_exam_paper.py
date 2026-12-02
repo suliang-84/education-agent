@@ -55,7 +55,7 @@ async def make_paper(db, student, *, status="graded", title="期中卷", subject
 
 
 async def make_question(db, paper, seq_no, result="wrong", **kw):
-    q = EgQuestion(paper_id=paper.id, seq_no=seq_no, page_no=1, stem_text=f"第{seq_no}题", question_type=kw.pop("question_type", "SINGLE_CHOICE"),
+    q = EgQuestion(paper_id=paper.id, seq_no=seq_no, page_no=kw.pop("page_no", 1), stem_text=f"第{seq_no}题", question_type=kw.pop("question_type", "SINGLE_CHOICE"),
                    student_answer="B", result=result, ai_result=result, result_source="ai", reference_answer="C", analysis="解析", wrong_reason="错了", **kw)
     db.add(q)
     await db.flush()
@@ -225,3 +225,17 @@ async def test_recompute_summary(rollback_db, student):
     await exam_paper.recompute_summary(rollback_db, p)
     assert (p.question_count, p.correct_count, p.partial_count, p.wrong_count, p.blank_count, p.unjudged_count) == (10, 6, 1, 1, 1, 1)
     assert float(p.accuracy) == round(6.5 / 9, 3)
+
+
+async def test_detail_pages_carry_recognition_status_and_question_counts(rollback_db, student):
+    p = await make_paper(rollback_db, student, status="recognizing", question_count=2)
+    for no, st, reason in ((1, "done", None), (2, "running", None), (3, "failed", "ai_error"), (4, "pending", None)):
+        rollback_db.add(EgPage(paper_id=p.id, page_no=no, image_path=wrong_files.new_name("jpg", wrong_files.EXAM_DIR), recognize_status=st, fail_reason=reason,
+                               fail_detail="AI 返回的内容格式异常，请重试" if reason else None))
+    await make_question(rollback_db, p, 1, None, page_no=1)
+    await make_question(rollback_db, p, 2, None, page_no=1)
+    await rollback_db.flush()
+    d = await exam_paper.paper_detail(rollback_db, p)
+    got = {x["page_no"]: (x["recognize_status"], x["fail_reason"], x["question_count"]) for x in d["pages"]}
+    assert got == {1: ("done", None, 2), 2: ("running", None, 0), 3: ("failed", "ai_error", 0), 4: ("pending", None, 0)}
+    assert d["pages"][2]["fail_detail"] == "AI 返回的内容格式异常，请重试" and d["pages"][0]["image_url"]

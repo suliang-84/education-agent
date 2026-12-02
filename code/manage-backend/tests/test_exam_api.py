@@ -2,12 +2,11 @@
 from functools import partial
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core.database import get_db
 from app.core.security import create_access_token, create_student_parent_token
 from app.main import app
-from app.models.exam import EgQuestion
 from app.services import exam_runner
 from tests.exam_factory import (  # noqa: F401
     PNG,
@@ -172,7 +171,23 @@ async def test_admin_config_get_put_and_audit(client, use_rollback_db, rollback_
 async def test_upload_blocked_when_disabled(client, use_rollback_db, rollback_db, student, fake_runner):
     from app.services import exam_grading_config
     await exam_grading_config.save(rollback_db, {**exam_grading_config.DEFAULTS, "enabled": False}, admin_id=1)
+    before = (await rollback_db.execute(text("SELECT count(*) FROM eg_papers"))).scalar_one()
     r = await upload(client, student)
     assert r.status_code == 403
     assert (await client.get(f"{API}/papers", headers=auth(student))).status_code == 200                   # 查询不受开关影响
-    assert (await rollback_db.execute(select(EgQuestion))).first() is None
+    assert (await rollback_db.execute(text("SELECT count(*) FROM eg_papers"))).scalar_one() == before          # 没有新建试卷
+
+
+async def test_retry_failed_pages_route(client, use_rollback_db, rollback_db, student, fake_runner):
+    h = auth(student)
+    fake_runner.pages[2] = [{"no": "2", "type": "SINGLE_CHOICE", "stem": "第二页的题", "student_answer": "A", "confidence": 0.9}]       # 重试时第 2 页识别成功
+    p = await make_paper(rollback_db, student, 3, status="to_check")
+    await add_questions(rollback_db, p, [(1, {})])
+    await rollback_db.execute(text("UPDATE eg_pages SET recognize_status = CASE WHEN page_no = 2 THEN 'failed' ELSE 'done' END, fail_reason = CASE WHEN page_no = 2 THEN 'ai_error' END WHERE paper_id = CAST(:p AS uuid)"), {"p": p.id})
+    pid = p.id
+    rollback_db.expire_all()
+    detail = data(await client.get(f"{API}/papers/{pid}", headers=h))
+    assert {x["page_no"]: x["recognize_status"] for x in detail["pages"]} == {1: "done", 2: "failed", 3: "done"}
+    r = data(await client.post(f"{API}/papers/{pid}/pages/retry", headers=h, json={"page_nos": [2]}))
+    assert r["status"] in ("recognizing", "to_check")                               # 假模型在后台任务里已把它识别完
+    assert (await client.post(f"{API}/papers/{pid}/pages/retry", headers=h, json={})).status_code == 400   # 已经没有失败的页了

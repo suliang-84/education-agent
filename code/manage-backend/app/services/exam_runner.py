@@ -2,7 +2,9 @@
 
 run_recognition / run_grading 在请求结束后由 BackgroundTasks 启动，自己开数据库会话（session_factory 可注入，测试用回滚会话）。
 大模型调用（通过 call 注入，测试用假模型）并发执行，但数据库读写一律顺序进行——同一个 AsyncSession 不能被并发使用。
-失败不抛出：试卷记下阶段和原因转 failed，学生可重试。同一学生同时处理的试卷最多 2 份，多出的任务保持 queued（release_queue 放行）。
+**识别按页独立**：每页单独调用、单独记状态（pending → running → done / failed）和失败原因，识别完立刻落库；某一页失败不影响其它页，
+整份试卷只要有题目就进入待校对（失败的页学生可单独重试），只有「所有页都失败」或「一道题都没识别出来」才算整份失败。
+失败不抛出：试卷记下阶段和原因，学生可重试。同一学生同时处理的试卷最多 2 份，多出的任务保持 queued（release_queue 放行）。
 """
 import asyncio
 import base64
@@ -10,7 +12,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm
@@ -32,20 +34,31 @@ GRADE_CONCURRENCY = 2
 CALL_TIMEOUT = 120
 STUCK_MINUTES = 10
 GRADE_ATTEMPTS = 2           # 一批判分最多试 2 次（失败重试 1 次）
+PAGE_ATTEMPTS = 2            # 一页识别最多试 2 次：模型偶尔返回坏格式 / 被截断，重试一次通常就好；超时不重试（避免等太久）
 GRADE_MAX_TOKENS = 6000
-TEMP_SEQ = 100000            # 重试 / 补传时新题先用大序号，随后整体重新编号
+PAGE_SEQ = 1000              # 每页新题先用「页号 × 1000 + 页内序号」占位，识别结束后整体重新编号
 
 
 # ── 纯函数 ──
+class RecognizeError(Exception):
+    """识别一页失败：带失败原因分类（见 05 §11.y）和给学生看的说明"""
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(detail)
+        self.reason, self.detail = reason, detail
+
+
 def fail_reason_of(e: BaseException) -> tuple[str, str]:
-    """异常 → (失败原因分类, 说明)。分类取值见 05 §11.y：image_unclear / no_question / timeout / ai_error / other"""
+    """异常 → (失败原因分类, 说明)。分类取值：image_unclear / no_question / timeout / ai_error / other"""
+    if isinstance(e, RecognizeError):
+        return e.reason, e.detail
     status = getattr(getattr(e, "response", None), "status_code", None)
     if isinstance(e, asyncio.TimeoutError):
         return "timeout", "处理超时"
     if status in (400, 415, 422):
         return "ai_error", "当前 AI 模型可能不支持识别图片：请联系管理员配置支持视觉的模型"
     if isinstance(e, ValueError):
-        return "image_unclear", f"没有识别出有效内容：{e}"[:200]
+        return "ai_error", "AI 返回的内容格式异常，请重试"      # 格式错是模型输出问题，不是图片不清楚
     if "LLM_API_KEY" in str(e):
         return "ai_error", "AI 服务未配置"
     return "ai_error", f"AI 服务异常：{type(e).__name__}"[:200]
@@ -117,6 +130,27 @@ async def start(paper_id: str, stage: str, call=None, session_factory=None) -> N
 
 
 # ── 识别 ──
+_Q_FIELDS = ("section_title", "question_type", "stem_text", "student_answer", "is_blank", "has_figure", "recog_confidence", "needs_check")
+
+
+def _q_row(paper_id: str, q: dict, page_no: int, seq_no: int) -> EgQuestion:
+    return EgQuestion(paper_id=paper_id, page_no=page_no, seq_no=seq_no, **{k: q[k] for k in _Q_FIELDS})
+
+
+async def _merge_continuations(db: AsyncSession, paper_id: str, parsed: dict[int, dict]) -> None:
+    """跨页的题：上一页末题 continues_to_next 且下一页首题 continues_from_prev 成对时，把这几页的题按合并结果重建。
+    只处理本次识别成功的连续页（merge 在内存里做，页的题刚落库、没有被学生改过）；没有成对的续标记就什么都不做"""
+    for run in contiguous_runs(list(parsed)):
+        pairs = [(a, b) for a, b in zip(run, run[1:]) if parsed[a]["questions"] and parsed[b]["questions"]
+                 and parsed[a]["questions"][-1]["continues_to_next"] and parsed[b]["questions"][0]["continues_from_prev"]]
+        if not pairs:
+            continue
+        await db.execute(delete(EgQuestion).where(EgQuestion.paper_id == paper_id, EgQuestion.page_no.in_(run)))
+        for i, q in enumerate(exam_recognition.merge_pages([parsed[n] for n in run]), start=1):
+            db.add(_q_row(paper_id, q, run[q["page_no"] - 1], run[0] * PAGE_SEQ + i))        # merge_pages 按传入顺序编页码，换回真实页码
+    await db.flush()
+
+
 async def run_recognition(paper_id: str, call=None, session_factory=None) -> None:
     sf = session_factory or AsyncSessionLocal
     async with sf() as db:
@@ -129,67 +163,92 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
             db.add(task)
         task.status = "running"
         await db.commit()
-        started, usage, model = time.monotonic(), {"prompt": 0, "completion": 0}, None
+        started, usage, meta = time.monotonic(), {"prompt": 0, "completion": 0}, {"model": None}
         student_id = paper.student_id
         try:
             cfg = await exam_grading_config.load(db)
             subject, grade = await _names(db, paper)
             pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id, EgPage.recognize_status != "done").order_by(EgPage.page_no))).scalars().all()
-            extra = exam_grading_config.recognize_extra(cfg)            # 后台可关闭识别时的长思考（更快更省，是否影响准确率要用真实试卷对比）
+            for pg in pages:                                       # 本次要处理的页：先全部标为「等待中」，前端据此显示每页状态
+                pg.recognize_status, pg.fail_reason, pg.fail_detail = "pending", None, None
+            await db.commit()
+            extra = exam_grading_config.recognize_extra(cfg)       # 后台可关闭识别时的长思考（真实照片实测会读错手写符号，建议保持开启）
             do_call = call or (lambda m: llm.chat_messages(m, vision=True, temperature=0, extra=extra))
             sem = asyncio.Semaphore(RECOGNIZE_CONCURRENCY)
-
-            async def one(pg: EgPage):
-                async with sem:
-                    try:
-                        url = _page_data_url(pg.image_path)
-                        if not url:
-                            raise ValueError("页图文件找不到了，请重新上传")
-                        msgs = exam_recognition.build_messages(subject, grade, pg.page_no, paper.page_count, url)
-                        res = await asyncio.wait_for(do_call(msgs), timeout=CALL_TIMEOUT)
-                        return pg, exam_recognition.parse_page(res["text"], cfg["attention_threshold"]), res, None
-                    except Exception as e:      # noqa: BLE001  单页失败不影响其它页，由下面汇总
-                        return pg, None, None, e
-
-            outcomes = await asyncio.gather(*(one(pg) for pg in pages))
+            lock = asyncio.Lock()                                  # 同一个数据库会话不能并发使用：所有写库都在锁里，大模型调用在锁外并发
             parsed: dict[int, dict] = {}
             errors: list[Exception] = []
-            for pg, page, res, err in outcomes:
-                if err is not None:
-                    pg.recognize_status = "failed"
-                    errors.append(err)
-                    continue
-                pg.recognize_status = "done"
-                parsed[pg.page_no] = page
-                _add_usage(usage, res)
-                model = res.get("model") or model
-            existing = (await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id))).scalars().all()
-            new: list[dict] = []
-            for run in contiguous_runs(list(parsed)):
-                for q in exam_recognition.merge_pages([parsed[n] for n in run]):
-                    new.append({**q, "page_no": run[q["page_no"] - 1]})            # merge_pages 按传入顺序编页码，这里换回真实页码
-            new, truncated = exam_recognition.cap_questions(new, max(0, cfg["max_questions"] - len(existing)))
-            for i, q in enumerate(new, start=1):
-                db.add(EgQuestion(paper_id=paper_id, **{**q, "seq_no": TEMP_SEQ + i}))
-            await db.flush()
-            allq = (await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id))).scalars().all()
-            for i, q in enumerate(sorted(allq, key=lambda x: (x.page_no or 0, x.seq_no)), start=1):
+
+            async def recognize(pg: EgPage) -> tuple[dict, dict]:
+                url = _page_data_url(pg.image_path)
+                if not url:
+                    raise RecognizeError("other", "页图文件找不到了，请重新上传")
+                msgs = exam_recognition.build_messages(subject, grade, pg.page_no, paper.page_count, url)
+                last: RecognizeError | None = None
+                for attempt in range(PAGE_ATTEMPTS):
+                    try:
+                        res = await asyncio.wait_for(do_call(msgs), timeout=CALL_TIMEOUT)
+                        if res.get("truncated"):
+                            raise RecognizeError("ai_error", "这一页内容太多，AI 没能一次识别完，请重试")
+                        return exam_recognition.parse_page(res["text"], cfg["attention_threshold"]), res
+                    except RecognizeError as e:
+                        last = e
+                    except ValueError as e:                        # 返回的不是合法 JSON：重试一次
+                        logger.warning("试卷第 {} 页识别结果无法解析 paper={} attempt={} err={}", pg.page_no, paper_id, attempt + 1, e)
+                        last = RecognizeError("ai_error", "AI 返回的内容格式异常，请重试")
+                assert last is not None
+                raise last
+
+            async def one(pg: EgPage) -> None:
+                async with sem:
+                    async with lock:
+                        pg.recognize_status = "running"
+                        await db.commit()
+                    page = res = err = None
+                    try:
+                        page, res = await recognize(pg)
+                    except Exception as e:      # noqa: BLE001  单页失败不影响其它页
+                        err = e
+                        logger.warning("试卷第 {} 页识别失败 paper={} err={!r}", pg.page_no, paper_id, e)
+                    async with lock:
+                        if err is None:
+                            for i, q in enumerate(page["questions"], start=1):          # 本页的题立刻落库，页状态和题目在同一次提交里变成「已识别」
+                                db.add(_q_row(paper_id, q, pg.page_no, pg.page_no * PAGE_SEQ + i))
+                            pg.recognize_status, pg.fail_reason, pg.fail_detail = "done", None, None
+                            parsed[pg.page_no] = page
+                            _add_usage(usage, res)
+                            meta["model"] = res.get("model") or meta["model"]
+                        else:
+                            reason, detail = fail_reason_of(err)
+                            pg.recognize_status, pg.fail_reason, pg.fail_detail = "failed", reason, detail[:200]
+                            errors.append(err)
+                        await db.commit()
+
+            await asyncio.gather(*(one(pg) for pg in pages))
+            await _merge_continuations(db, paper_id, parsed)
+            allq = sorted((await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id))).scalars().all(), key=lambda x: (x.page_no or 0, x.seq_no))
+            for q in allq[cfg["max_questions"]:]:                  # 超过单份上限的截断
+                await db.delete(q)
+            kept = allq[: cfg["max_questions"]]
+            for i, q in enumerate(kept, start=1):
                 q.seq_no = i
-            paper.question_count = len(allq)
-            if errors:
-                _fail(paper, task, "recognize", *fail_reason_of(errors[0]))
-            elif not allq:
-                _fail(paper, task, "recognize", "no_question", "未识别到题目，请确认拍的是已作答的试卷并重新拍摄")
-            else:
+            paper.question_count = len(kept)
+            failed_pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id, EgPage.recognize_status == "failed"))).scalars().all()
+            if not kept:                                           # 一道题都没有：所有页都失败 / 都没识别出题目 → 整份失败
+                if errors:
+                    _fail(paper, task, "recognize", *fail_reason_of(errors[0]))
+                else:
+                    _fail(paper, task, "recognize", "no_question", "未识别到题目，请确认拍的是已作答的试卷并重新拍摄")
+            else:                                                  # 有题目就可以校对，失败的页学生可以单独重试
                 paper.status, paper.fail_stage, paper.fail_reason, paper.fail_detail = "to_check", None, None, None
                 paper.recognized_at = datetime.now(UTC)
                 task.status = "done"
-                if truncated:
-                    logger.info("试卷 {} 题目超过上限 {}，已截断", paper_id, cfg["max_questions"])
+                if failed_pages:
+                    task.fail_detail = f"{len(failed_pages)} 页识别失败：{'、'.join(str(x.page_no) for x in failed_pages)}"[:200]
         except Exception as e:      # noqa: BLE001
             logger.warning("试卷识别失败 paper={} err={!r}", paper_id, e)
             _fail(paper, task, "recognize", *fail_reason_of(e))
-        _finish_task(task, started, usage, model)
+        _finish_task(task, started, usage, meta["model"])
         await db.commit()
         await _kick(db, student_id, call, sf)
         await db.commit()

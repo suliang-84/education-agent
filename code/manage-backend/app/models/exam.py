@@ -58,7 +58,9 @@ class EgPage(Base):
     paper_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("eg_papers.id", ondelete="CASCADE"), nullable=False)
     page_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     image_path: Mapped[str] = mapped_column(String(255), nullable=False)
-    recognize_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    recognize_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")    # pending / running / done / failed（每页独立）
+    fail_reason: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    fail_detail: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

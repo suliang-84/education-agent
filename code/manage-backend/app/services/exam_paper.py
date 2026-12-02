@@ -221,6 +221,9 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
     pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id).order_by(EgPage.page_no))).scalars().all()
     questions = (await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper.id).order_by(EgQuestion.seq_no))).scalars().all()
     graded = paper.status == "graded"
+    per_page: dict[int, int] = {}
+    for q in questions:
+        per_page[q.page_no or 0] = per_page.get(q.page_no or 0, 0) + 1
     kp_ids = sorted({k for q in questions for k in (q.knowledge_point_ids or [])})
     kp_names = {r[0]: r[1] for r in (await db.execute(text("SELECT id, name FROM knowledge_points WHERE id = ANY(CAST(:ids AS bigint[]))"), {"ids": kp_ids})).all()} if kp_ids else {}
     in_book = await in_book_map(db, [q.id for q in questions])
@@ -242,7 +245,8 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
         "fail_stage": paper.fail_stage, "fail_reason": paper.fail_reason, "fail_detail": paper.fail_detail, "queued": queued,
         "progress": {"done": sum(1 for q in questions if q.result is not None), "total": len(questions)},
         "summary": summary,
-        "pages": [{"page_no": g.page_no, "image_url": wrong_files.signed_url_for(g.image_path, now, secret)} for g in pages],
+        "pages": [{"page_no": g.page_no, "image_url": wrong_files.signed_url_for(g.image_path, now, secret), "recognize_status": g.recognize_status,
+                   "fail_reason": g.fail_reason, "fail_detail": g.fail_detail, "question_count": per_page.get(g.page_no, 0)} for g in pages],
         "questions": views,
         "created_at": paper.created_at, "recognized_at": paper.recognized_at, "confirmed_at": paper.confirmed_at, "graded_at": paper.graded_at,
     }

@@ -230,6 +230,25 @@ async def retry(db: AsyncSession, paper_id: str, student_id: int) -> EgPaper:
     return paper
 
 
+async def retry_pages(db: AsyncSession, paper_id: str, student_id: int, page_nos: list[int] | None = None) -> EgPaper:
+    """待校对时，把识别失败的页重新识别（page_nos 缺省 = 全部失败的页）；其它页和已有题目不动"""
+    paper = await exam_paper.owned_paper(db, paper_id, student_id, for_update=True)
+    _require(paper, "to_check")
+    q = select(EgPage).where(EgPage.paper_id == paper.id, EgPage.recognize_status == "failed")
+    if page_nos:
+        q = q.where(EgPage.page_no.in_(page_nos))
+    pages = (await db.execute(q)).scalars().all()
+    if not pages:
+        raise AppException("没有识别失败的页")
+    for pg in pages:
+        pg.recognize_status, pg.fail_reason, pg.fail_detail = "pending", None, None
+    paper.status = "recognizing"
+    _clear_fail(paper)
+    _queue(db, paper, "recognize")
+    await db.flush()
+    return paper
+
+
 # ── 改判 / 重判（graded） ──
 async def _payload(db: AsyncSession, paper: EgPaper, qid: str, warning: str | None = None) -> dict:
     detail = await exam_paper.paper_detail(db, paper)

@@ -38,10 +38,12 @@ CREATE TABLE IF NOT EXISTS eg_pages (
     paper_id          UUID         NOT NULL REFERENCES eg_papers(id) ON DELETE CASCADE,
     page_no           SMALLINT     NOT NULL,
     image_path        VARCHAR(255) NOT NULL,                         -- exam_grading/<32 位随机名>.<扩展名>，私有目录
-    recognize_status  VARCHAR(20)  NOT NULL DEFAULT 'pending',       -- pending / done / failed
+    recognize_status  VARCHAR(20)  NOT NULL DEFAULT 'pending',       -- pending 等待中 / running 识别中 / done 已识别 / failed 失败（每页独立）
+    fail_reason       VARCHAR(30),                                   -- 本页失败原因：image_unclear / no_question / timeout / ai_error / other
+    fail_detail       VARCHAR(200),
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_eg_pages_paper_no UNIQUE (paper_id, page_no),
-    CONSTRAINT eg_pages_recognize_status_check CHECK (recognize_status IN ('pending', 'done', 'failed'))
+    CONSTRAINT eg_pages_recognize_status_check CHECK (recognize_status IN ('pending', 'running', 'done', 'failed'))
 );
 
 CREATE TABLE IF NOT EXISTS eg_questions (
