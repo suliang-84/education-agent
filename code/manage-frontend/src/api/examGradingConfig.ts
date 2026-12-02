@@ -13,6 +13,7 @@ export interface ExamGradingConfig {
   rejudge_limit: number         // 每道题 AI 重判次数上限（0 ~ 10）
   attention_threshold: number   // 低于此把握度标「建议核对」/ 判为无法判定（0.5 ~ 0.95）
   recognize_thinking: boolean   // 识别（看图）时是否启用模型长思考
+  figure_grading: boolean       // 带图判题：含图题连同页图交给视觉模型判分（关闭则含图题标「无法判定」由学生自评）
 }
 export interface ExamGradingConfigView { config: ExamGradingConfig; defaults: ExamGradingConfig }
 

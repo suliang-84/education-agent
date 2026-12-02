@@ -57,6 +57,10 @@
             <span class="cfg__unit">%</span>
             <span class="cfg__hint">识别把握低于它标「建议核对」；判分把握低于它判为「无法判定」，由学生自评。50% ~ 95%，默认 {{ pct(view?.defaults.attention_threshold) }}%</span>
           </el-form-item>
+          <el-form-item label="带图判题">
+            <el-switch v-model="form.figure_grading" :disabled="!canEdit" />
+            <span class="cfg__hint">开启后，含「如图」的题会连同该页原图一起交给视觉模型判分；关闭则这类题标「无法判定」，由学生对照参考答案自评。几何卷里含图题可能占一半以上。开启会让判分更慢（含图的页约 20~60 秒）、更费 token；画图 / 作图题模型看不到学生画的内容，不会判对</span>
+          </el-form-item>
           <el-form-item label="识别时启用长思考">
             <el-switch v-model="form.recognize_thinking" :disabled="!canEdit" />
             <span class="cfg__hint">建议保持开启。真实试卷实测：关闭后识别快约 4 倍、更省 token，但会把手写的「&lt;」读成「&gt;」、把缺损的「÷」读成「-」，导致误判对错。只影响识别，不影响判分</span>
