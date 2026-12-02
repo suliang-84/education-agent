@@ -57,7 +57,17 @@ export interface PaperSummary extends PaperCounts {
   question_count: number; wrong_total: number | null; in_book_count: number | null
 }
 
-export interface PaperPage { page_no: number; image_url: string | null }
+/** 每页独立的识别状态：等待中 / 识别中 / 已识别 / 失败 */
+export type PageStatus = 'pending' | 'running' | 'done' | 'failed'
+
+export interface PaperPage {
+  page_no: number; image_url: string | null
+  recognize_status: PageStatus
+  /** 本页失败原因（识别失败时有值），与整份试卷的失败原因同一套分类 */
+  fail_reason: FailReason | null; fail_detail: string | null
+  /** 本页识别出的题数 */
+  question_count: number
+}
 
 export interface PaperDetail {
   id: string; title: string; subject: SubjectRef | null; grade_code: string | null

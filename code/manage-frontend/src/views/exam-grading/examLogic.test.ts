@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { ExamQuestion, PaperDetail, PaperSummary, QuestionUpdateResp } from '@/types/examGrading'
+import type { ExamQuestion, PaperDetail, PaperPage, PaperSummary, QuestionUpdateResp } from '@/types/examGrading'
 import {
-  applyUpdate, canPartial, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, importResultText, isImageFile, isProcessing, moveItem, paperRoute, pickImages, pollInterval, stepPage, summaryText, wrongBookCandidates,
+  applyUpdate, canPartial, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, failedPageNos, importResultText, isImageFile, isProcessing, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -206,5 +206,31 @@ describe('importResultText 批量入本结果文案', () => {
     expect(importResultText({ added: 5, skipped: 1, failed: [] })).toBe('新入本 5 题，已在错题本 1 题')
     expect(importResultText({ added: 3, skipped: 1, failed: [{ question_id: 'x', reason: 'r' }] })).toBe('新入本 3 题，已在错题本 1 题，1 题失败')
     expect(importResultText({ added: 0, skipped: 0, failed: [] })).toBe('没有需要入本的题')
+  })
+})
+
+describe('页识别状态（每页独立）', () => {
+  const pg = (no: number, status: string, extra: Partial<PaperPage> = {}) => ({ page_no: no, image_url: null, recognize_status: status, fail_reason: null, fail_detail: null, question_count: 0, ...extra }) as PaperPage
+
+  it('recognizeProgress：各状态页数与进度（已识别 + 失败都算「处理完」）', () => {
+    const p = recognizeProgress([pg(1, 'done'), pg(2, 'failed'), pg(3, 'running'), pg(4, 'pending'), pg(5, 'done')])
+    expect(p).toEqual({ total: 5, done: 2, failed: 1, running: 1, pending: 1, finished: 3, percent: 60 })
+  })
+  it('recognizeProgress：空列表为 0%；全部完成为 100%', () => {
+    expect(recognizeProgress([]).percent).toBe(0)
+    expect(recognizeProgress([pg(1, 'done'), pg(2, 'done')]).percent).toBe(100)
+  })
+
+  it('pageLabel：每页的状态文案', () => {
+    expect(pageLabel(pg(1, 'pending'))).toBe('等待中')
+    expect(pageLabel(pg(1, 'running'))).toBe('识别中')
+    expect(pageLabel(pg(1, 'done', { question_count: 8 }))).toBe('已识别 · 8 题')
+    expect(pageLabel(pg(1, 'done', { question_count: 0 }))).toBe('已识别 · 没有题目')
+    expect(pageLabel(pg(1, 'failed'))).toBe('识别失败')
+  })
+
+  it('failedPageNos：失败的页号，按页序', () => {
+    expect(failedPageNos([pg(3, 'failed'), pg(1, 'done'), pg(2, 'failed')])).toEqual([2, 3])
+    expect(failedPageNos([pg(1, 'done')])).toEqual([])
   })
 })

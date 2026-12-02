@@ -17,10 +17,14 @@
     </div>
 
     <!-- 识别中 -->
-    <div v-if="detail?.status === 'recognizing'" class="surface wb-pad state">
-      <span class="wb-spin state__spin" />
-      <h3>{{ detail.queued ? '排队中，前面还有试卷在处理' : '正在识别试卷' }}</h3>
-      <p class="wb-muted">通常需要 1 分钟左右。可以先离开，识别好后在「我的试卷」里点「去校对」。</p>
+    <div v-if="detail?.status === 'recognizing'" class="surface wb-pad rec">
+      <div class="wb-row wb-wrap">
+        <WbTitle icon="analyse">{{ detail.queued ? '排队中，前面还有试卷在处理' : '正在识别试卷' }}</WbTitle>
+        <span class="wb-muted wb-sp wb-mono">已处理 {{ progress.finished }} / {{ progress.total }} 页<template v-if="progress.failed">（{{ progress.failed }} 页失败）</template></span>
+      </div>
+      <el-progress :percentage="progress.percent" :stroke-width="6" :show-text="false" class="rec__bar" />
+      <div class="wb-muted rec__tip">每一页单独识别，某一页失败不影响其它页。可以先离开，识别好后在「我的试卷」里点「去校对」。</div>
+      <ExamPageGrid :pages="detail.pages" :can-retry="false" />
     </div>
 
     <!-- 识别失败 -->
@@ -31,19 +35,27 @@
       <div class="wb-row" style="justify-content: center">
         <el-button type="primary" :loading="retrying" @click="retry">重试</el-button>
       </div>
+      <ExamPageGrid v-if="detail.pages.length" :pages="detail.pages" class="state__pages" @retry="retry" />
     </div>
 
     <!-- 校对 -->
     <template v-else-if="detail?.status === 'to_check'">
       <div class="chk">
         <div class="surface wb-pad chk__img">
-          <ExamImageViewer v-model="pageNo" :pages="detail.pages" @refresh="refresh" />
+          <div class="chk__viewer"><ExamImageViewer v-model="pageNo" :pages="detail.pages" @refresh="refresh" /></div>
+          <!-- 所有页的缩略图：每张有状态标识和进度条，点击切换大图；失败的页可以单独重试 -->
+          <ExamPageGrid variant="strip" :pages="detail.pages" :active-no="pageNo" @select="pageNo = $event" @retry="onRetryPage" />
         </div>
 
         <div class="surface wb-pad chk__list">
           <div class="wb-row wb-wrap">
             <WbTitle icon="detail">识别出 {{ rows.length }} 题，请核对</WbTitle>
             <el-switch v-if="needCheckCount" v-model="onlyCheck" class="wb-sp" :active-text="`只看建议核对（${needCheckCount}）`" />
+          </div>
+          <div v-if="failedNos.length" class="wb-callout chk__failed" style="--c: var(--amber)">
+            <b>{{ failedNos.length }} 页识别失败</b>
+            <span>第 {{ failedNos.join('、') }} 页。可以点缩略图下的「重试这一页」，也可以忽略它们直接确认（这些页的题目不会被批改）。</span>
+            <el-button size="small" @click="onRetryPage()">全部重试</el-button>
           </div>
           <div class="wb-muted chk__tip">对照左边的原图，改正识别错的题干和作答；识别错的整道题可以删除，漏掉的可以新增。修改会自动保存。</div>
 
@@ -105,13 +117,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import WbTitle from '@/components/wrong-book/WbTitle.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import ExamImageViewer from '@/components/exam-grading/ExamImageViewer.vue'
+import ExamPageGrid from '@/components/exam-grading/ExamPageGrid.vue'
 import { examGradingApi } from '@/api/examGrading'
 import { compressImage } from '@/utils/compressImage'
 import type { ExamQuestion, FailReason, PaperDetail, QuestionPatch, QuestionType } from '@/types/examGrading'
 import { QUESTION_TYPES } from '@/views/wrong-book/constants'
 import { FAIL_TEXT, UPLOAD_DEFAULTS } from './constants'
 import { createAutoSaver, type SaveState } from './autosave'
-import { isProcessing, paperRoute, pickImages, pollInterval } from './examLogic'
+import { failedPageNos, isProcessing, paperRoute, pickImages, pollInterval, recognizeProgress } from './examLogic'
 import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
 
@@ -169,6 +182,8 @@ watch(() => detail.value?.pages, (pages) => {          // 页号初始化到第�
 const needCheckCount = computed(() => rows.value.filter((r) => r.needs_check).length)
 const shown = computed(() => (onlyCheck.value ? rows.value.filter((r) => r.needs_check) : rows.value))
 const activeRow = computed(() => rows.value.find((r) => r.id === activeId.value) ?? null)
+const progress = computed(() => recognizeProgress(detail.value?.pages ?? []))
+const failedNos = computed(() => failedPageNos(detail.value?.pages ?? []))
 const pagesFull = computed(() => (detail.value?.pages.length ?? 0) >= UPLOAD_DEFAULTS.maxPages)
 
 function activate(r: Row) {
@@ -267,6 +282,17 @@ async function onPickPages(e: Event) {
 }
 
 // ── 重试 / 确认 ──
+/** 重试识别失败的页：待校对时只重识别指定页（缺省 = 全部失败的页），整份识别失败时重新处理所有没识别成功的页 */
+async function onRetryPage(no?: number) {
+  if (detail.value?.status === 'failed') { await retry(); return }
+  if (!(await saver.flush())) { ElMessage.error('还有修改没保存成功，请先重试保存'); return }
+  try {
+    await examGradingApi.retryPages(paperId, no ? [no] : undefined)
+    rowsReady = false                                 // 回到待校对后用服务端数据重建（含新识别出的题目）
+    await refresh()
+  } catch { /* 拦截器已提示 */ }
+}
+
 async function retry() {
   retrying.value = true
   try {
@@ -282,7 +308,8 @@ async function confirmGrade() {
   if (!rows.value.length) return
   if (!(await saver.flush())) { ElMessage.error('还有修改没保存成功，请先重试保存'); return }
   try {
-    await ElMessageBox.confirm('确认后将开始判分，约需 1 分钟。判分后不能再修改题干和作答。', '确认并批改', { confirmButtonText: '确认并批改', cancelButtonText: '再看看' })
+    const warn = failedNos.value.length ? `第 ${failedNos.value.join('、')} 页识别失败，这些页的题目不会被批改。\n` : ''
+    await ElMessageBox.confirm(`${warn}确认后将开始判分，约需 1 分钟。判分后不能再修改题干和作答。`, '确认并批改', { confirmButtonText: '确认并批改', cancelButtonText: '再看看' })
   } catch { return }
   confirming.value = true
   try {
@@ -317,9 +344,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 .state p { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); }
 .state__bad { color: var(--red) !important; }
 .state__spin { width: 22px; height: 22px; border-width: 3px; }
+.state__pages { margin-top: 18px; text-align: left; }
+.rec { display: flex; flex-direction: column; gap: 10px; }
+.rec__bar { margin: 2px 0 0; }
+.rec__tip { font-size: 12.5px; }
+.chk__viewer { flex: 1; min-height: 240px; }
+.chk__failed { margin: 10px 0 0; align-items: center; flex-wrap: wrap; }
+.chk__failed > span { flex: 1; min-width: 200px; }
 
 .chk { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.25fr); gap: 10px; align-items: stretch; }
-.chk__img { min-height: 360px; display: flex; flex-direction: column; }
+.chk__img { min-height: 360px; display: flex; flex-direction: column; gap: 10px; }
 .chk__list { display: flex; flex-direction: column; min-height: 0; }
 .chk__tip { margin: 6px 0 10px; font-size: 12.5px; line-height: 1.6; }
 .chk__rows { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }

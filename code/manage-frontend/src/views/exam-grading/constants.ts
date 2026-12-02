@@ -1,4 +1,4 @@
-import type { FailReason, PaperStatus, QuestionResult } from '@/types/examGrading'
+import type { FailReason, PageStatus, PaperStatus, QuestionResult } from '@/types/examGrading'
 
 /** 试卷状态：文案 + 颜色（系统令牌，深浅主题各一套）+ 图标（处理中用转圈，不用图标） */
 export const PAPER_STATUS: Record<PaperStatus, { text: string; color: string; icon: string | null }> = {
@@ -7,6 +7,14 @@ export const PAPER_STATUS: Record<PaperStatus, { text: string; color: string; ic
   grading: { text: '判分中', color: 'var(--indigo)', icon: null },
   graded: { text: '已批改', color: 'var(--green)', icon: 'check_circle' },
   failed: { text: '失败', color: 'var(--red)', icon: 'close_circle' },
+}
+
+/** 每页的识别状态：文案 + 颜色 + 图标（处理中 / 等待中不用图标：识别中是转圈，等待中是灰点） */
+export const PAGE_STATUS: Record<PageStatus, { text: string; color: string; icon: string | null }> = {
+  pending: { text: '等待中', color: 'var(--text-3)', icon: null },
+  running: { text: '识别中', color: 'var(--indigo)', icon: null },
+  done: { text: '已识别', color: 'var(--green)', icon: 'check_circle' },
+  failed: { text: '识别失败', color: 'var(--red)', icon: 'close_circle' },
 }
 
 /** 单题判定：文案 + 图标 + 颜色。判定不能只靠颜色，每种都有图标和文字 */

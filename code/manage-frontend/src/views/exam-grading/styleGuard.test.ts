@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { PAPER_STATUS, RESULT_META } from './constants'
+import { PAGE_STATUS, PAPER_STATUS, RESULT_META } from './constants'
 
 const SRC = resolve(__dirname, '../..')
 /** 模板里用 :name="变量" 绑定、正则扫不到的图标名（新增这类绑定时要补在这里） */
@@ -54,6 +54,7 @@ describe('试卷批改模块的前端约定', () => {
     }
     for (const m of Object.values(RESULT_META)) names.add(m.icon)                              // 判定标签 / 答题卡的图标
     for (const m of Object.values(PAPER_STATUS)) if (m.icon) names.add(m.icon)                // 试卷状态图标
+    for (const m of Object.values(PAGE_STATUS)) if (m.icon) names.add(m.icon)                 // 每页识别状态图标
     for (const n of EXTRA_ICONS) names.add(n)                                                  // 页面里用变量绑定的图标名
     expect(names.size).toBeGreaterThan(5)
     const missing = [...names].filter((n) => !existsSync(join(SRC, 'icons', `${n}.svg`)))
@@ -61,6 +62,6 @@ describe('试卷批改模块的前端约定', () => {
   })
 
   it('状态和判定的颜色都是系统令牌（var(--xxx)）', () => {
-    for (const v of [...Object.values(PAPER_STATUS), ...Object.values(RESULT_META)]) expect(v.color).toMatch(/^var\(--[\w-]+\)$/)
+    for (const v of [...Object.values(PAPER_STATUS), ...Object.values(PAGE_STATUS), ...Object.values(RESULT_META)]) expect(v.color).toMatch(/^var\(--[\w-]+\)$/)
   })
 })

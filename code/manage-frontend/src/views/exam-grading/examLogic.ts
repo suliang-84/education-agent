@@ -2,9 +2,9 @@
  * 试卷批改的纯逻辑（不依赖 Vue / 浏览器，可单测）：图片缩放尺寸、状态判断、轮询节奏、展示文案、入本候选。
  */
 import type {
-  ExamQuestion, FailStage, PaperCounts, PaperDetail, PaperSummary, PaperStatus, QuestionType, QuestionUpdateResp, ToBookManyResp,
+  ExamQuestion, FailStage, PaperCounts, PaperDetail, PaperPage, PaperSummary, PaperStatus, QuestionType, QuestionUpdateResp, ToBookManyResp,
 } from '@/types/examGrading'
-import { OBJECTIVE_TYPES } from './constants'
+import { OBJECTIVE_TYPES, PAGE_STATUS } from './constants'
 
 /** 按长边等比缩小到 maxEdge；已不超过的原样返回（不放大）；结果是 ≥ 1 的整数 */
 export function fitSize(w: number, h: number, maxEdge: number): { w: number; h: number } {
@@ -129,4 +129,22 @@ export function importResultText(r: ToBookManyResp): string {
   if (r.skipped) parts.push(`已在错题本 ${r.skipped} 题`)
   if (r.failed.length) parts.push(`${r.failed.length} 题失败`)
   return parts.join('，')
+}
+
+/** 整份试卷的识别进度：各状态页数；已识别 + 失败都算「处理完」；percent 是处理完的页占比（取整） */
+export function recognizeProgress(pages: PaperPage[]): { total: number; done: number; failed: number; running: number; pending: number; finished: number; percent: number } {
+  const n = (st: PaperPage['recognize_status']) => pages.filter((p) => p.recognize_status === st).length
+  const done = n('done'), failed = n('failed')
+  return { total: pages.length, done, failed, running: n('running'), pending: n('pending'), finished: done + failed, percent: pages.length ? Math.round(((done + failed) / pages.length) * 100) : 0 }
+}
+
+/** 每页的状态文案：已识别时带题数 */
+export function pageLabel(p: PaperPage): string {
+  if (p.recognize_status === 'done') return p.question_count ? `已识别 · ${p.question_count} 题` : '已识别 · 没有题目'
+  return PAGE_STATUS[p.recognize_status].text
+}
+
+/** 识别失败的页号（按页序） */
+export function failedPageNos(pages: PaperPage[]): number[] {
+  return pages.filter((p) => p.recognize_status === 'failed').map((p) => p.page_no).sort((a, b) => a - b)
 }

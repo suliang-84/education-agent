@@ -28,6 +28,10 @@ export const examGradingApi = {
   addPages: (id: string, form: FormData): Promise<{ status: PaperStatus; page_count: number }> =>
     http.post(`/exam-grading/papers/${id}/pages`, form, { timeout: UPLOAD_TIMEOUT }),
 
+  /** 待校对时重试识别失败的页；pageNos 缺省 = 全部失败的页 */
+  retryPages: (id: string, pageNos?: number[]): Promise<{ status: PaperStatus }> =>
+    http.post(`/exam-grading/papers/${id}/pages/retry`, { page_nos: pageNos ?? null }),
+
   // 校对（仅待校对状态）
   updateQuestion: (id: string, qid: string, body: QuestionPatch): Promise<QuestionUpdateResp> =>
     http.patch(`/exam-grading/papers/${id}/questions/${qid}`, body),
