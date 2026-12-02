@@ -135,7 +135,8 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
             cfg = await exam_grading_config.load(db)
             subject, grade = await _names(db, paper)
             pages = (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id, EgPage.recognize_status != "done").order_by(EgPage.page_no))).scalars().all()
-            do_call = call or (lambda m: llm.chat_messages(m, vision=True, temperature=0))
+            extra = exam_grading_config.recognize_extra(cfg)            # 后台可关闭识别时的长思考（更快更省，是否影响准确率要用真实试卷对比）
+            do_call = call or (lambda m: llm.chat_messages(m, vision=True, temperature=0, extra=extra))
             sem = asyncio.Semaphore(RECOGNIZE_CONCURRENCY)
 
             async def one(pg: EgPage):

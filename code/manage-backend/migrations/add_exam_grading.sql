@@ -107,6 +107,6 @@ CREATE INDEX IF NOT EXISTS idx_wb_ext_eg_question ON wb_external_items(eg_questi
 
 -- 配置：整份 JSON，没有这一行时代码也会用默认值
 INSERT INTO system_configs (key, value, value_type, description) VALUES
-('exam_grading_config', '{"enabled":true,"max_pages":8,"max_image_mb":8,"max_questions":60,"daily_upload_limit":5,"rejudge_limit":3,"attention_threshold":0.7}', 'json',
+('exam_grading_config', '{"enabled":true,"max_pages":8,"max_image_mb":8,"max_questions":60,"daily_upload_limit":5,"rejudge_limit":3,"attention_threshold":0.7,"recognize_thinking":true}', 'json',
  '试卷批改参数（总开关、页数 / 大小 / 题数上限、每日份数、AI 重判次数、低把握阈值）')
 ON CONFLICT (key) DO NOTHING;

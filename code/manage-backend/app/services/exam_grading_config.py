@@ -12,7 +12,8 @@ from app.models.ai import SystemConfig
 
 KEY = "exam_grading_config"
 DEFAULTS = {"enabled": True, "max_pages": 8, "max_image_mb": 8, "max_questions": 60,
-            "daily_upload_limit": 5, "rejudge_limit": 3, "attention_threshold": 0.7}
+            "daily_upload_limit": 5, "rejudge_limit": 3, "attention_threshold": 0.7, "recognize_thinking": True}
+NO_THINKING = {"thinking": {"type": "disabled"}}      # 推理模型的专有参数（同实验 AI）：关闭长思考
 
 
 def merge(raw: dict | None) -> dict:
@@ -40,6 +41,13 @@ def validate(cfg: dict) -> None:
     t = cfg.get("attention_threshold")
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0.5 <= t <= 0.95:
         raise ValueError("低把握阈值必须在 0.5 ~ 0.95 之间")
+    if not isinstance(cfg.get("recognize_thinking"), bool):
+        raise ValueError("识别时长思考开关必须是 true / false")
+
+
+def recognize_extra(cfg: dict) -> dict | None:
+    """识别（看图）调用的模型专有参数：开启长思考（默认）不传；关闭则传 NO_THINKING，识别约快一倍、省 token"""
+    return None if cfg.get("recognize_thinking", True) else NO_THINKING
 
 
 async def load(db: AsyncSession) -> dict:

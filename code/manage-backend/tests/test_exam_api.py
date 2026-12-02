@@ -155,14 +155,18 @@ async def test_admin_config_get_put_and_audit(client, use_rollback_db, rollback_
     sup = {"Authorization": f"Bearer {create_access_token(1, 'admin', 'SUPER_ADMIN')}"}
     normal = {"Authorization": f"Bearer {create_access_token(7, 'admin_01', 'ADMIN')}"}
     got = data(await client.get("/api/v1/admin/exam-grading/config", headers=normal))
-    assert got["max_pages"] == 8 and got["enabled"] is True
+    assert got["config"]["max_pages"] == 8 and got["config"]["enabled"] is True and got["config"]["recognize_thinking"] is True
+    assert got["defaults"]["max_pages"] == 8                                                              # 一并返回默认值，给页面「恢复默认」用
     assert (await client.put("/api/v1/admin/exam-grading/config", headers=normal, json={"max_pages": 3})).status_code == 403
     assert (await client.put("/api/v1/admin/exam-grading/config", headers=sup, json={"max_pages": 99})).status_code == 400
     saved = data(await client.put("/api/v1/admin/exam-grading/config", headers=sup, json={"max_pages": 3}))
     assert saved["max_pages"] == 3 and saved["daily_upload_limit"] == 5                                   # 只改传入的项
-    assert data(await client.get("/api/v1/admin/exam-grading/config", headers=normal))["max_pages"] == 3
-    log = (await rollback_db.execute(select(AdminAuditLog).where(AdminAuditLog.action == "EXAM_UPDATE_CONFIG").order_by(AdminAuditLog.id.desc()).limit(1))).scalar_one()
-    assert log.detail["before"]["max_pages"] == 8 and log.detail["after"]["max_pages"] == 3
+    assert data(await client.get("/api/v1/admin/exam-grading/config", headers=normal))["config"]["max_pages"] == 3
+    off = data(await client.put("/api/v1/admin/exam-grading/config", headers=sup, json={"recognize_thinking": False}))
+    assert off["recognize_thinking"] is False and off["max_pages"] == 3
+    logs = (await rollback_db.execute(select(AdminAuditLog).where(AdminAuditLog.action == "EXAM_UPDATE_CONFIG").order_by(AdminAuditLog.id.desc()).limit(2))).scalars().all()
+    assert logs[0].detail["before"]["recognize_thinking"] is True and logs[0].detail["after"]["recognize_thinking"] is False     # 最近一次：关闭识别长思考
+    assert logs[1].detail["before"]["max_pages"] == 8 and logs[1].detail["after"]["max_pages"] == 3                            # 上一次：页数 8 → 3
 
 
 async def test_upload_blocked_when_disabled(client, use_rollback_db, rollback_db, student, fake_runner):

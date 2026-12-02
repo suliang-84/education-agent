@@ -12,9 +12,9 @@ from app.services import audit_service, exam_grading_config
 router = APIRouter()
 
 
-@router.get("/exam-grading/config", summary="试卷批改配置（全部管理员可看）")
+@router.get("/exam-grading/config", summary="试卷批改配置 + 默认值（全部管理员可看）")
 async def get_config(_: AdminUser = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
-    return ok_response(await exam_grading_config.load(db))
+    return ok_response({"config": await exam_grading_config.load(db), "defaults": dict(exam_grading_config.DEFAULTS)})
 
 
 @router.put("/exam-grading/config", summary="保存试卷批改配置（仅超级管理员；只改传入的项，热更新）")

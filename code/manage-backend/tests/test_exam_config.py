@@ -22,6 +22,7 @@ def test_defaults_are_valid():
     {"daily_upload_limit": 0}, {"daily_upload_limit": 51},
     {"rejudge_limit": -1}, {"rejudge_limit": 11},
     {"attention_threshold": 0.49}, {"attention_threshold": 0.96}, {"attention_threshold": True},
+    {"recognize_thinking": "yes"}, {"recognize_thinking": 1}, {"recognize_thinking": None},
 ])
 def test_validate_rejects_out_of_range(patch):
     with pytest.raises(ValueError):
@@ -31,3 +32,10 @@ def test_validate_rejects_out_of_range(patch):
 def test_validate_accepts_boundaries():
     cfg.validate({**cfg.DEFAULTS, "max_pages": 1, "rejudge_limit": 0, "attention_threshold": 0.5})
     cfg.validate({**cfg.DEFAULTS, "max_pages": 20, "rejudge_limit": 10, "attention_threshold": 0.95})
+
+
+def test_recognize_thinking_defaults_to_on_and_maps_to_model_params():
+    assert cfg.DEFAULTS["recognize_thinking"] is True
+    assert cfg.recognize_extra({"recognize_thinking": True}) is None                                  # 默认：不传参数，沿用模型默认行为
+    assert cfg.recognize_extra({"recognize_thinking": False}) == {"thinking": {"type": "disabled"}}   # 关闭长思考：识别更快更省
+    assert cfg.recognize_extra({}) is None                                                            # 缺字段按默认（开）
