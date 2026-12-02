@@ -4,6 +4,7 @@
 大模型只给建议，落库前必须经过 parse_batch 约束（见函数注释）；未作答、含图题不送模型，直接定案（presettle）。
 """
 import json
+import re
 
 from app.services.plain_math import to_plain
 from app.services.wrong_recognition import extract_json
@@ -16,6 +17,14 @@ LABEL = {"correct": "正确", "wrong": "错误", "partial": "部分对", "blank"
 BATCH_SIZE = 8
 FIGURE_NOTE = "题目含图形，文字无法完整表达，请对照参考答案自评"
 FAILED_NOTE = "AI 暂时没判出来，请对照参考答案自评"
+DRAWING_NOTE = "这道题要求画图，AI 无法核对你画的图形，请对照参考答案自评"
+# 要求学生画 / 作图的题：画出、画图、作出、补全图形、补画、求作。「根据尺规作图痕迹……」是读图，不算
+_DRAWING = re.compile(r"画图|画出|作出|补全图形|依题意补全|补画|求作")
+
+FIGURE_SYSTEM_NOTE = """
+
+【这些题目依赖试卷页面上的图形】题干里的「如图」指随附的试卷页面图片。请仔细观察图片中的图形，结合图形来解题并判分；
+如果图形看不清、或信息不足以判断，result 给 unjudged 并降低 confidence，不要猜。题目里要求学生画图 / 作图的部分，你看不到学生画的内容，不要凭空判对。"""
 
 SYSTEM = """你是一名{grade}{subject}老师，正在批改学生的一份试卷。用户会给你一组题（JSON 数组，每题有 seq_no、type、stem、student_answer），请逐题判分，只输出一个 JSON 对象，不要任何多余文字。
 格式：{{"results": [ … ]}}，每题一项，seq_no 与输入一一对应。字段：
@@ -32,13 +41,18 @@ SYSTEM = """你是一名{grade}{subject}老师，正在批改学生的一份试�
 看不清、题目条件不全的题，result 给 unjudged，宁可降低 confidence，不要编造。"""
 
 
-def presettle(q: dict) -> dict | None:
-    """不需要送模型的题直接定案：未作答 → blank；含图 → unjudged。需要送模型返回 None"""
+def presettle(q: dict, figure_grading: bool = False) -> dict | None:
+    """不需要送模型的题直接定案：未作答 → blank；含图 → unjudged（后台打开「带图判题」时含图题要送模型，返回 None）。需要送模型返回 None"""
     if q.get("is_blank"):
         return _settled("blank", wrong_reason=None)
-    if q.get("has_figure"):
+    if q.get("has_figure") and not figure_grading:
         return _settled("unjudged", wrong_reason=FIGURE_NOTE)
     return None
+
+
+def is_drawing_question(stem: str | None) -> bool:
+    """题目是不是要求学生画图 / 作图（模型看不到学生画的内容，不能判对）"""
+    return bool(_DRAWING.search(stem or ""))
 
 
 def _settled(result: str, *, wrong_reason: str | None, reference_answer: str | None = None, analysis: str | None = None,
@@ -66,6 +80,14 @@ def build_messages(subject: str, grade: str, batch: list[dict], kps: list[tuple[
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
 
 
+def build_figure_messages(subject: str, grade: str, batch: list[dict], kps: list[tuple[int, str]], image_data_url: str) -> list[dict]:
+    """带图判题：把试卷页面图片和这页的含图题一起交给视觉模型（图片先于题目 JSON）"""
+    msgs = build_messages(subject, grade, batch, kps)
+    msgs[0]["content"] += FIGURE_SYSTEM_NOTE
+    msgs[1]["content"] = [{"type": "image_url", "image_url": {"url": image_data_url}}, {"type": "text", "text": msgs[1]["content"]}]
+    return msgs
+
+
 def _text(v) -> str | None:
     return to_plain(v.strip()) if isinstance(v, str) and v.strip() else None
 
@@ -77,7 +99,8 @@ def parse_batch(raw: str, batch: list[dict], kps: list[tuple[int, str]], attenti
     3. 把握度低于阈值的判定改为 unjudged，原判定写进 wrong_reason 的括号里供学生参考；
     4. 知识点只能从候选集里选，映射不到的放 unmapped_kps；
     5. 参考答案、解析、说明转成普通符号；判对的题不留 wrong_reason；
-    6. 模型漏返的题 unjudged，不重复调用；模型多返的 seq_no 忽略。"""
+    6. 模型漏返的题 unjudged，不重复调用；模型多返的 seq_no 忽略；
+    7. 要求学生画图 / 作图的题，模型判「对」一律降为无法判定（看不到学生画的内容）。"""
     d = extract_json(raw)
     items = d.get("results")
     if not isinstance(items, list):
@@ -100,6 +123,8 @@ def parse_batch(raw: str, batch: list[dict], kps: list[tuple[int, str]], attenti
         if result in ("correct", "wrong", "partial") and conf < attention_threshold:
             reason = f"{reason or ''}（AI 原判：{LABEL[result]}，但把握不足，请核对）".strip()
             result = "unjudged"
+        if result == "correct" and is_drawing_question(q.get("stem_text")):
+            result, reason = "unjudged", DRAWING_NOTE           # 画图 / 作图题：看不到学生画的图，不能判对（判错 / 部分对是根据文字部分发现的错误，保留）
         if result == "correct":
             reason = None
         ids: list[int] = []

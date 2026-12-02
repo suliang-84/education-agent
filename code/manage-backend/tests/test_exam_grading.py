@@ -114,3 +114,51 @@ def test_summarize_accuracy_formula():
 def test_wrong_book_eligibility():
     assert [eg.is_wrong_book_eligible(r) for r in ("correct", "wrong", "partial", "blank", "unjudged", None)] == \
         [False, True, True, True, False, False]
+
+
+# ── 带图判题（后台开关 figure_grading）：含图题连同页图一起交给视觉模型 ──
+def test_presettle_figure_questions_depend_on_the_switch():
+    fig = mq(2, has_figure=True)
+    assert eg.presettle(fig)["result"] == "unjudged"                              # 默认（开关关闭）：含图题无法判定，学生自评
+    assert eg.presettle(fig, figure_grading=False)["result"] == "unjudged"
+    assert eg.presettle(fig, figure_grading=True) is None                         # 开关打开：要送模型（带页图）
+    assert eg.presettle(mq(1, is_blank=True, has_figure=True), figure_grading=True)["result"] == "blank"     # 未作答仍然优先，不调用模型
+    assert eg.presettle(mq(3), figure_grading=True) is None
+
+
+def test_build_figure_messages_attaches_the_page_image():
+    msgs = eg.build_figure_messages("数学", "八年级", [mq(5, has_figure=True), mq(6, has_figure=True)], KPS, "data:image/jpeg;base64,AAAA")
+    assert "试卷页面图片" in msgs[0]["content"] and "unjudged" in msgs[0]["content"]       # 让模型结合图形判，看不清就 unjudged
+    content = msgs[1]["content"]
+    assert content[0] == {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
+    payload = json.loads(content[1]["text"])
+    assert [p["seq_no"] for p in payload] == [5, 6]
+    with pytest.raises(ValueError):
+        eg.build_figure_messages("数学", "八年级", [], KPS, "data:image/jpeg;base64,AAAA")
+
+
+@pytest.mark.parametrize("stem,expected", [
+    ("画图题：（1）请画出△ABC关于直线x=-1对称的△A′B′C′", True),
+    ("在射线AN上求作点C，使∠ACB=2∠A", True),
+    ("（1）依题意补全图形；（2）用等式表示线段之间的数量关系", True),
+    ("作出△ABC的高 AD", True),
+    ("如图，在△ABC中，根据尺规作图痕迹，下列说法不一定正确的是（ ）", False),       # 读尺规作图的痕迹不是让学生画图
+    ("如图，在△ABC 中，AB=AC，∠C=70°，则∠CAD 等于（ ）", False),
+    ("计算：(-3)×2+8÷(-4)", False),
+])
+def test_is_drawing_question(stem, expected):
+    assert eg.is_drawing_question(stem) is expected
+
+
+def test_drawing_guard_never_lets_ai_say_correct_for_a_figure_the_student_drew():
+    """模型看不到学生画的图，却会给「对（把握 0.9）」（真实卷子第 23、24 题）。画图 / 作图题判「对」一律降为无法判定"""
+    draw = mq(23, "APPLICATION", stem="画图题：请画出△ABC关于直线x=-1对称的△A′B′C′", answer="已画出", has_figure=True)
+    out = eg.parse_batch(raw(res(23, "correct", wrong_reason="")), [draw], KPS)[23]
+    assert out["result"] == "unjudged" and "画的图" in out["wrong_reason"]
+    assert out["reference_answer"] == "C" and out["analysis"] == "解析"            # 参考答案和解析保留，学生可以对照自评
+    # 模型根据文字部分发现了错误：错 / 部分对是真问题，保留
+    assert eg.parse_batch(raw(res(23, "wrong")), [draw], KPS)[23]["result"] == "wrong"
+    assert eg.parse_batch(raw(res(23, "partial")), [draw], KPS)[23]["result"] == "partial"
+    # 普通含图题（读图解题）判对照常保留
+    plain = mq(6, "SINGLE_CHOICE", stem="如图，在△ABC中，AB=AC，则∠CAD等于（ ）", has_figure=True)
+    assert eg.parse_batch(raw(res(6, "correct", wrong_reason="")), [plain], KPS)[6]["result"] == "correct"

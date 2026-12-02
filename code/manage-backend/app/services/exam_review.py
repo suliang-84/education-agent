@@ -207,6 +207,8 @@ async def regrade(db: AsyncSession, paper_id: str, student_id: int, keep_overrid
     _require(paper, "graded")
     if not keep_overrides:
         await db.execute(text("UPDATE eg_questions SET result_source = NULL WHERE paper_id = :p AND result_source = 'student'"), {"p": paper.id})
+    # 会被重判的题先清掉旧判定：判分进度按「已有判定的题数」算，不清的话进度条一开始就是 100%
+    await db.execute(text("UPDATE eg_questions SET result = NULL, ai_result = NULL WHERE paper_id = :p AND result_source IS DISTINCT FROM 'student'"), {"p": paper.id})
     paper.status = "grading"
     _queue(db, paper, "grade")
     await db.flush()

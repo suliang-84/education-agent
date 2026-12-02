@@ -12,7 +12,7 @@ from app.models.ai import SystemConfig
 
 KEY = "exam_grading_config"
 DEFAULTS = {"enabled": True, "max_pages": 8, "max_image_mb": 8, "max_questions": 60,
-            "daily_upload_limit": 5, "rejudge_limit": 3, "attention_threshold": 0.7, "recognize_thinking": True}
+            "daily_upload_limit": 5, "rejudge_limit": 3, "attention_threshold": 0.7, "recognize_thinking": True, "figure_grading": True}
 NO_THINKING = {"thinking": {"type": "disabled"}}      # 推理模型的专有参数（同实验 AI）：关闭长思考
 
 
@@ -43,6 +43,8 @@ def validate(cfg: dict) -> None:
         raise ValueError("低把握阈值必须在 0.5 ~ 0.95 之间")
     if not isinstance(cfg.get("recognize_thinking"), bool):
         raise ValueError("识别时长思考开关必须是 true / false")
+    if not isinstance(cfg.get("figure_grading"), bool):
+        raise ValueError("带图判题开关必须是 true / false")
 
 
 def recognize_extra(cfg: dict) -> dict | None:

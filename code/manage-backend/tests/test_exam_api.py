@@ -154,7 +154,7 @@ async def test_admin_config_get_put_and_audit(client, use_rollback_db, rollback_
     sup = {"Authorization": f"Bearer {create_access_token(1, 'admin', 'SUPER_ADMIN')}"}
     normal = {"Authorization": f"Bearer {create_access_token(7, 'admin_01', 'ADMIN')}"}
     got = data(await client.get("/api/v1/admin/exam-grading/config", headers=normal))
-    assert got["config"]["max_pages"] == 8 and got["config"]["enabled"] is True and got["config"]["recognize_thinking"] is True
+    assert got["config"]["max_pages"] == 8 and got["config"]["enabled"] is True and got["config"]["recognize_thinking"] is True and got["config"]["figure_grading"] is True
     assert got["defaults"]["max_pages"] == 8                                                              # 一并返回默认值，给页面「恢复默认」用
     assert (await client.put("/api/v1/admin/exam-grading/config", headers=normal, json={"max_pages": 3})).status_code == 403
     assert (await client.put("/api/v1/admin/exam-grading/config", headers=sup, json={"max_pages": 99})).status_code == 400

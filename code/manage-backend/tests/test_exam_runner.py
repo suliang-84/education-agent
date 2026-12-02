@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select, text
 
 from app.models.exam import EgPage, EgPaper, EgQuestion, EgTask
-from app.services import exam_grading_config, exam_review, exam_runner, wrong_files
+from app.services import exam_grading, exam_grading_config, exam_review, exam_runner, wrong_files
 from tests.exam_factory import Fake, Seq, Trunc
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
@@ -99,6 +99,8 @@ def test_call_params_budget_and_fallback():
     assert exam_runner.call_params("grade", 0, cfg) == {"max_tokens": 12000, "extra": None}
     assert exam_runner.call_params("grade", 1, cfg) == {"max_tokens": 12000, "extra": off}
     assert exam_runner.call_params("grade", 0, {**cfg, "recognize_thinking": False})["extra"] is None      # 该开关只管识别，不影响判分
+    assert exam_runner.call_params("grade_figure", 0, cfg) == {"max_tokens": 12000, "extra": None}          # 带图判题：同判分的预算和降级策略
+    assert exam_runner.call_params("grade_figure", 1, cfg) == {"max_tokens": 12000, "extra": off}
 
 
 # ── 识别 ──
@@ -282,6 +284,93 @@ async def test_grading_keeps_student_overrides(rollback_db, student, session_fac
     assert (qs[0].result, qs[0].result_source, qs[1].result) == ("correct", "student", "wrong")
     await rollback_db.refresh(p)
     assert p.correct_count == 1 and p.wrong_count == 1
+
+
+# ── 带图判题（后台开关 figure_grading） ──
+async def figure_paper(db, student, specs):
+    """2 页待判分试卷：specs 是 [(seq_no, 额外字段)]，字段里可带 page_no / has_figure / stem_text / is_blank"""
+    p = await make_paper(db, student, 2, status="grading")
+    await add_questions(db, p, specs)
+    return p
+
+
+async def test_figure_questions_are_graded_with_the_page_image(rollback_db, student, session_factory):
+    p = await figure_paper(rollback_db, student, [(1, {}), (2, {"has_figure": True}), (3, {"has_figure": True, "page_no": 2}),
+                                                  (4, {"is_blank": True, "student_answer": None, "has_figure": True})])
+    fake = Fake(rule=lambda s: "correct")
+    await exam_runner.run_grading(p.id, call=fake, session_factory=session_factory)
+    await rollback_db.refresh(p)
+    assert fake.grade_calls == [[1]]                                 # 普通题走纯文本
+    assert sorted(fake.figure_calls) == [[2], [3]]                   # 含图题按页各发一次（带该页原图），未作答的含图题不送模型
+    assert [q.result for q in await questions(rollback_db, p)] == ["correct", "correct", "correct", "blank"]
+    assert p.status == "graded" and p.unjudged_count == 0
+    img = [m for m in fake.grade_messages if isinstance(m[1]["content"], list)][0][1]["content"][0]
+    assert img["image_url"]["url"].startswith("data:image/")
+
+
+async def test_figure_grading_switch_off_keeps_self_judging(rollback_db, student, session_factory, monkeypatch):
+    monkeypatch.setattr(exam_grading_config, "load", cfg(figure_grading=False))
+    p = await figure_paper(rollback_db, student, [(1, {}), (2, {"has_figure": True})])
+    fake = Fake(rule=lambda s: "correct")
+    await exam_runner.run_grading(p.id, call=fake, session_factory=session_factory)
+    qs = await questions(rollback_db, p)
+    assert fake.figure_calls == [] and [q.result for q in qs] == ["correct", "unjudged"]
+    assert qs[1].wrong_reason == exam_grading.FIGURE_NOTE
+
+
+async def test_figure_questions_on_one_page_are_split_into_batches(rollback_db, student, session_factory):
+    p = await figure_paper(rollback_db, student, [(i, {"has_figure": True}) for i in range(1, 15)])
+    fake = Fake()
+    await exam_runner.run_grading(p.id, call=fake, session_factory=session_factory)
+    assert sorted(len(c) for c in fake.figure_calls) == [2, 6, 6]    # 每批最多 6 题，同一页的图每批各发一次
+
+
+async def test_drawing_questions_never_become_correct(rollback_db, student, session_factory):
+    p = await figure_paper(rollback_db, student, [(1, {"has_figure": True, "stem_text": "画图题：请画出△ABC关于直线x=-1对称的图形", "question_type": "APPLICATION"})])
+    await exam_runner.run_grading(p.id, call=Fake(rule=lambda s: "correct"), session_factory=session_factory)
+    q = (await questions(rollback_db, p))[0]
+    assert q.result == "unjudged" and q.wrong_reason == exam_grading.DRAWING_NOTE and q.reference_answer == "C"
+
+
+async def test_missing_page_image_falls_back_to_self_judging(rollback_db, student, session_factory):
+    p = await figure_paper(rollback_db, student, [(1, {"has_figure": True}), (2, {"has_figure": True, "page_no": 2})])
+    pid = p.id
+    await rollback_db.execute(text("UPDATE eg_pages SET image_path = 'exam_grading/00000000000000000000000000000000.jpg' WHERE paper_id = CAST(:p AS uuid) AND page_no = 2"), {"p": pid})
+    rollback_db.expire_all()
+    fake = Fake(rule=lambda s: "correct")
+    await exam_runner.run_grading(pid, call=fake, session_factory=session_factory)
+    qs = await questions(rollback_db, p)
+    assert fake.figure_calls == [[1]]                                # 第 2 页的图找不到：那页的含图题不送模型
+    assert [q.result for q in qs] == ["correct", "unjudged"] and qs[1].wrong_reason == exam_grading.FIGURE_NOTE
+
+
+async def test_figure_judgments_need_higher_confidence_than_text_ones(rollback_db, student, session_factory):
+    """真实卷子：几何图题同一道题两次运行判定会翻转，一次「错（0.9）」一次「对（0.7）」；低把握的「对」最危险。
+    含图题要求把握度 ≥ 0.85，否则降为无法判定；纯文本题仍按后台配置的阈值（默认 0.7）"""
+    p = await figure_paper(rollback_db, student, [(1, {}), (2, {"has_figure": True})])
+    await exam_runner.run_grading(p.id, call=Fake(rule=lambda s: "correct", confidence=0.8), session_factory=session_factory)
+    qs = await questions(rollback_db, p)
+    assert qs[0].result == "correct"                                                # 文本题 0.8 ≥ 0.7，保留
+    assert qs[1].result == "unjudged" and "把握不足" in qs[1].wrong_reason and "AI 原判：正确" in qs[1].wrong_reason
+
+    ok = await figure_paper(rollback_db, student, [(1, {"has_figure": True})])
+    await exam_runner.run_grading(ok.id, call=Fake(rule=lambda s: "correct", confidence=0.9), session_factory=session_factory)
+    assert (await questions(rollback_db, ok))[0].result == "correct"                # 0.9 ≥ 0.85，保留
+
+
+async def test_failed_figure_batch_becomes_unjudged_without_failing_the_paper(rollback_db, student, session_factory):
+    p = await figure_paper(rollback_db, student, [(1, {}), (2, {"has_figure": True})])
+    fake = Fake(rule=lambda s: "wrong")
+    original = fake.__call__
+
+    async def flaky(messages):
+        if isinstance(messages[1]["content"], list):
+            raise RuntimeError("boom")                              # 带图的请求一直失败
+        return await original(messages)
+    await exam_runner.run_grading(p.id, call=flaky, session_factory=session_factory)
+    await rollback_db.refresh(p)
+    qs = await questions(rollback_db, p)
+    assert p.status == "graded" and [q.result for q in qs] == ["wrong", "unjudged"] and qs[1].wrong_reason == exam_grading.FAILED_NOTE
 
 
 # ── 排队与超时恢复 ──

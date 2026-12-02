@@ -50,10 +50,11 @@ class Trunc:
 class Fake:
     """假模型：识别按页返回预设（题目列表 / 原始字符串 / 异常 / Seq / Trunc），判分按 rule(seq_no) 给判定"""
 
-    def __init__(self, pages=None, rule=lambda s: "wrong", fail_grade_calls=0):
-        self.pages, self.rule, self.fail_grade_calls = pages or {}, rule, fail_grade_calls
+    def __init__(self, pages=None, rule=lambda s: "wrong", fail_grade_calls=0, confidence=0.9):
+        self.pages, self.rule, self.fail_grade_calls, self.confidence = pages or {}, rule, fail_grade_calls, confidence
         self.recog_calls: list[int] = []
-        self.grade_calls: list[list[int]] = []
+        self.grade_calls: list[list[int]] = []          # 纯文本判分请求涉及的题序号
+        self.figure_calls: list[list[int]] = []         # 带页图的判分请求（含图题）涉及的题序号
         self.grade_messages: list[list[dict]] = []
 
     async def __call__(self, messages):
@@ -70,14 +71,16 @@ class Fake:
                 return {"text": spec.text, "truncated": True, "usage": {"prompt_tokens": 10, "completion_tokens": 5}, "model": "fake-model"}
             body = spec if isinstance(spec, str) else json.dumps({"questions": spec, "page_note": ""}, ensure_ascii=False)
         else:
-            seqs = [x["seq_no"] for x in json.loads(messages[1]["content"])]
-            self.grade_calls.append(seqs)
+            content = messages[1]["content"]
+            with_image = isinstance(content, list)                                  # 带页图的请求：[image_url, text]
+            seqs = [x["seq_no"] for x in json.loads(content[1]["text"] if with_image else content)]
+            (self.figure_calls if with_image else self.grade_calls).append(seqs)
             self.grade_messages.append(messages)
             if self.fail_grade_calls > 0:
                 self.fail_grade_calls -= 1
                 raise RuntimeError("boom")
             body = json.dumps({"results": [{"seq_no": s, "reference_answer": "C", "analysis": "解析", "result": self.rule(s),
-                                            "wrong_reason": "错了", "knowledge_points": [], "confidence": 0.9} for s in seqs]}, ensure_ascii=False)
+                                            "wrong_reason": "错了", "knowledge_points": [], "confidence": self.confidence} for s in seqs]}, ensure_ascii=False)
         return {"text": body, "usage": {"prompt_tokens": 10, "completion_tokens": 5}, "model": "fake-model"}
 
 

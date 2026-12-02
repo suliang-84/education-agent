@@ -297,3 +297,14 @@ async def test_retry_pages_guards(rollback_db, student):
     with pytest.raises(AppException) as e:
         await exam_review.retry_pages(rollback_db, graded_p.id, student.id, None)
     assert e.value.code == "EXAM-004"
+
+
+async def test_regrade_clears_results_that_will_be_rejudged_so_progress_starts_at_zero(rollback_db, student):
+    """判分进度 = 已有判定的题数 / 总数；重新批改时旧判定不清掉，进度条一开始就是 100%。学生改判过且保留的题不清"""
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    await add_questions(rollback_db, p, [graded(1, "correct", result_source="student", ai_result="wrong"), graded(2, "wrong"), graded(3, "partial")])
+    qs = await questions(rollback_db, p)
+    await exam_review.regrade(rollback_db, p.id, student.id, keep_overrides=True)
+    for q in qs:
+        await rollback_db.refresh(q)                  # 清空是原生 SQL 做的，刷新会话里的对象再读
+    assert [q.result for q in qs] == ["correct", None, None]

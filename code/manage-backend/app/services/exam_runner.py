@@ -30,13 +30,16 @@ from app.services.wrong_external import kp_candidates
 
 MAX_PROCESSING_PER_STUDENT = 2
 RECOGNIZE_CONCURRENCY = 3
-GRADE_CONCURRENCY = 2
+GRADE_CONCURRENCY = 3
 CALL_TIMEOUT = 120
 STUCK_MINUTES = 10
 GRADE_ATTEMPTS = 2           # 一批判分最多试 2 次（失败重试 1 次）
 PAGE_ATTEMPTS = 2            # 一页识别最多试 2 次：模型偶尔返回坏格式 / 被截断，重试一次通常就好；超时不重试（避免等太久）
 RECOGNIZE_MAX_TOKENS = 16000  # 识别输出上限：推理模型会把一部分花在思考上，8192 对内容多的页不够（真实试卷实测过：思考吃光预算，没输出答案就被截断）
 GRADE_MAX_TOKENS = 12000
+FIGURE_BATCH_SIZE = 6         # 带图判题：同一页的含图题每批最多 6 题（每批都要发一次页图，批太大思考会吃光输出预算）
+FIGURE_MIN_CONFIDENCE = 0.85  # 含图题的判定要求更高的把握度：几何图题同一道题两次运行会翻转（真实卷子：错 0.9 / 对 0.7），低把握的「对」最危险，宁可让学生自评
+FIGURE_TIMEOUT = 180         # 含图题要看图推理，比纯文本慢（实测一页最长约 1 分钟）
 PAGE_SEQ = 1000              # 每页新题先用「页号 × 1000 + 页内序号」占位，识别结束后整体重新编号
 
 
@@ -69,7 +72,7 @@ def call_params(stage: str, attempt: int, cfg: dict) -> dict:
     """大模型调用参数：输出上限 + 是否关闭长思考。第一次按配置（识别默认开长思考，真实照片实测更准）；
     失败（格式异常 / 被截断）后的重试一律关闭长思考——这类失败几乎都是思考把输出上限吃光了，关掉后更稳也更快"""
     first = exam_grading_config.recognize_extra(cfg) if stage == "recognize" else None
-    return {"max_tokens": RECOGNIZE_MAX_TOKENS if stage == "recognize" else GRADE_MAX_TOKENS,
+    return {"max_tokens": RECOGNIZE_MAX_TOKENS if stage == "recognize" else GRADE_MAX_TOKENS,   # grade / grade_figure 同一个预算
             "extra": first if attempt == 0 else exam_grading_config.NO_THINKING}
 
 
@@ -77,7 +80,7 @@ def make_call(stage: str, cfg: dict, call=None):
     """返回 async (messages, attempt) -> {"text", "usage", "model", "truncated"}；call 是测试注入的假模型（只收 messages）"""
     if call:
         return lambda m, attempt: call(m)
-    vision = stage == "recognize"
+    vision = stage in ("recognize", "grade_figure")              # 带图的请求要走视觉模型
     return lambda m, attempt: llm.chat_messages(m, vision=vision, temperature=0, **call_params(stage, attempt, cfg))
 
 
@@ -271,6 +274,12 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
 
 
 # ── 判分 ──
+def _apply_settled(q: EgQuestion, s: dict) -> None:
+    q.result, q.ai_result, q.result_source = s["result"], s["ai_result"], s["result_source"]
+    q.wrong_reason, q.reference_answer, q.analysis, q.judge_confidence = s["wrong_reason"], s["reference_answer"], s["analysis"], s["judge_confidence"]
+    q.knowledge_point_ids, q.unmapped_kps = s["knowledge_point_ids"], s["unmapped_kps"]
+
+
 async def run_grading(paper_id: str, call=None, session_factory=None) -> None:
     sf = session_factory or AsyncSessionLocal
     async with sf() as db:
@@ -283,7 +292,7 @@ async def run_grading(paper_id: str, call=None, session_factory=None) -> None:
             db.add(task)
         task.status = "running"
         await db.commit()
-        started, usage, model = time.monotonic(), {"prompt": 0, "completion": 0}, None
+        started, usage = time.monotonic(), {"prompt": 0, "completion": 0}
         student_id = paper.student_id
         try:
             cfg = await exam_grading_config.load(db)
@@ -291,52 +300,80 @@ async def run_grading(paper_id: str, call=None, session_factory=None) -> None:
             kps = await kp_candidates(db, paper.subject_id, paper.grade_code)
             questions = (await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id).order_by(EgQuestion.seq_no))).scalars().all()
             todo = [q for q in questions if q.result_source != "student"]          # 学生改判过的题（保留改判）不动
-            settled: dict[int, dict] = {}
-            need_model: list[dict] = []
+            by_seq = {q.seq_no: q for q in todo}
+            page_files = {pg.page_no: pg.image_path for pg in (await db.execute(select(EgPage).where(EgPage.paper_id == paper_id))).scalars().all()}
+            figure_on = bool(cfg.get("figure_grading", True))
+            lock = asyncio.Lock()                                  # 同一个数据库会话不能并发使用：写库在锁里，大模型调用在锁外并发
+            models: list[str] = []
+
+            async def settle(items: dict[int, dict]) -> None:
+                """一批算完立刻落库：判分进度条（已判题数 / 总数）随之推进"""
+                async with lock:
+                    for seq, st in items.items():
+                        _apply_settled(by_seq[seq], st)
+                    await db.commit()
+
+            text_views: list[dict] = []
+            figure_views: dict[int, list[dict]] = {}
+            presettled: dict[int, dict] = {}
             for q in todo:
                 view = {"seq_no": q.seq_no, "question_type": q.question_type, "stem_text": q.stem_text, "student_answer": q.student_answer,
                         "is_blank": q.is_blank, "has_figure": q.has_figure}
-                pre = exam_grading.presettle(view)
+                pre = exam_grading.presettle(view, figure_grading=figure_on)
                 if pre:
-                    settled[q.seq_no] = pre
+                    presettled[q.seq_no] = pre
+                elif q.has_figure:
+                    figure_views.setdefault(q.page_no or 1, []).append(view)
                 else:
-                    need_model.append(view)
-            do_call = make_call("grade", cfg, call)
-            sem = asyncio.Semaphore(GRADE_CONCURRENCY)
-            models: list[str] = []
+                    text_views.append(view)
+            # 含图题要带该页原图：图片读不到的页，那页的含图题回退为「无法判定、学生自评」
+            figure_urls: dict[int, str] = {}
+            for pn in list(figure_views):
+                url = _page_data_url(page_files.get(pn))
+                if url:
+                    figure_urls[pn] = url
+                else:
+                    presettled.update({v["seq_no"]: exam_grading.presettle({**v, "has_figure": True}) for v in figure_views.pop(pn)})
+            await settle(presettled)
 
-            async def one(batch: list[dict]) -> None:
+            text_call = make_call("grade", cfg, call)
+            figure_call = make_call("grade_figure", cfg, call)
+            sem = asyncio.Semaphore(GRADE_CONCURRENCY)
+
+            async def one(batch: list[dict], page: int | None = None) -> None:
                 async with sem:
                     last: Exception | None = None
                     for attempt in range(GRADE_ATTEMPTS):
                         try:
-                            res = await asyncio.wait_for(do_call(exam_grading.build_messages(subject, grade, batch, kps), attempt), timeout=CALL_TIMEOUT)
-                            out = exam_grading.parse_batch(res["text"], batch, kps, cfg["attention_threshold"])
+                            if page is None:
+                                msgs, do_call, timeout = exam_grading.build_messages(subject, grade, batch, kps), text_call, CALL_TIMEOUT
+                            else:
+                                msgs, do_call, timeout = exam_grading.build_figure_messages(subject, grade, batch, kps, figure_urls[page]), figure_call, FIGURE_TIMEOUT
+                            res = await asyncio.wait_for(do_call(msgs, attempt), timeout=timeout)
+                            min_conf = cfg["attention_threshold"] if page is None else max(cfg["attention_threshold"], FIGURE_MIN_CONFIDENCE)
+                            out = exam_grading.parse_batch(res["text"], batch, kps, min_conf)
                             _add_usage(usage, res)
                             if res.get("model"):
                                 models.append(res["model"])
-                            settled.update(out)
+                            await settle(out)
                             return
                         except Exception as e:      # noqa: BLE001
                             last = e
-                    logger.warning("试卷判分一批失败 paper={} seq={}~{} err={!r}", paper_id, batch[0]["seq_no"], batch[-1]["seq_no"], last)
-                    settled.update({b["seq_no"]: exam_grading.failed_batch_result() for b in batch})
+                    logger.warning("试卷判分一批失败 paper={} page={} seq={}~{} err={!r}", paper_id, page, batch[0]["seq_no"], batch[-1]["seq_no"], last)
+                    await settle({b["seq_no"]: exam_grading.failed_batch_result() for b in batch})
 
-            await asyncio.gather(*(one(b) for b in exam_grading.batches(need_model)))
-            model = models[0] if models else None
-            for q in todo:
-                s = settled[q.seq_no]
-                q.result, q.ai_result, q.result_source = s["result"], s["ai_result"], s["result_source"]
-                q.wrong_reason, q.reference_answer, q.analysis, q.judge_confidence = s["wrong_reason"], s["reference_answer"], s["analysis"], s["judge_confidence"]
-                q.knowledge_point_ids, q.unmapped_kps = s["knowledge_point_ids"], s["unmapped_kps"]
-            await db.flush()
+            jobs = [one(b) for b in exam_grading.batches(text_views)]
+            jobs += [one(b, pn) for pn, vs in figure_views.items() for b in exam_grading.batches(vs, FIGURE_BATCH_SIZE)]
+            await asyncio.gather(*jobs)
             await exam_paper.recompute_summary(db, paper)
             paper.status, paper.fail_stage, paper.fail_reason, paper.fail_detail = "graded", None, None, None
             paper.graded_at = datetime.now(UTC)
             task.status = "done"
+            model = models[0] if models else None
         except Exception as e:      # noqa: BLE001
             logger.warning("试卷判分失败 paper={} err={!r}", paper_id, e)
             _fail(paper, task, "grade", *fail_reason_of(e))
+            model = None
         _finish_task(task, started, usage, model)
         await db.commit()
         await _kick(db, student_id, call, sf)
