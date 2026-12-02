@@ -443,12 +443,20 @@ async def sweep_stuck(session_factory=None, now: datetime | None = None, call=No
             WHERE p.status IN ('recognizing', 'grading') AND p.deleted_at IS NULL AND p.updated_at < :cutoff
               AND NOT EXISTS (SELECT 1 FROM eg_tasks t WHERE t.paper_id = p.id AND t.status = 'queued')
             RETURNING p.id::text id, p.student_id"""), {"cutoff": cutoff})).mappings().all()
+        # 排队中的任务可能被孤立（识别刚完成、还没来得及放行时服务重启）：每次巡检把排队超过 2 分钟的学生放行一遍，空位够就会开跑
+        orphans = (await db.execute(text("""SELECT DISTINCT p.student_id FROM eg_tasks t JOIN eg_papers p ON p.id = t.paper_id
+                                          WHERE t.status = 'queued' AND p.deleted_at IS NULL AND t.created_at < :cutoff2"""),
+                                    {"cutoff2": (now or datetime.now(UTC)) - timedelta(minutes=2)})).scalars().all()
         if not rows:
+            await db.commit()
+            for sid in orphans:
+                await _kick(db, sid, call, sf)
+                await db.commit()
             return 0
         await db.execute(text("UPDATE eg_tasks SET status = 'failed', fail_reason = 'timeout', fail_detail = '处理超时', finished_at = now() WHERE paper_id = ANY(CAST(:ids AS uuid[])) AND status = 'running'"),
                          {"ids": [r["id"] for r in rows]})
         await db.commit()
-        for sid in {r["student_id"] for r in rows}:
+        for sid in {r["student_id"] for r in rows} | set(orphans):
             await _kick(db, sid, call, sf)
         await db.commit()
         logger.warning("试卷批改超时恢复：{} 份置为失败", len(rows))

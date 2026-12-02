@@ -502,3 +502,25 @@ async def test_sweep_stuck_fails_old_processing_papers_only(rollback_db, student
     assert fresh.status == "recognizing"
     assert waiting.fail_reason != "timeout"            # 排队中的不会被当成卡住；old 失败后腾出名额，它会被放行（这里没有页图，放行后因「未识别到题目」失败，与超时无关）
     assert (await task_of(rollback_db, old, "grade")).status == "failed"
+
+
+async def test_sweep_releases_orphaned_queued_task(rollback_db, student, session_factory):
+    """识别刚完成就遇到服务重启：grade 任务一直 queued、没人放行。巡检应把它放行并跑完"""
+    p = await make_paper(rollback_db, student, 1, status="grading")
+    pid = p.id
+    await rollback_db.execute(text("DELETE FROM eg_tasks WHERE paper_id = CAST(:i AS uuid)"), {"i": pid})
+    rollback_db.add(exam_runner.EgTask(paper_id=p.id, stage="grade", status="queued"))
+    await rollback_db.flush()
+    await rollback_db.execute(text("UPDATE eg_tasks SET created_at = :t WHERE paper_id = CAST(:i AS uuid)"), {"t": datetime.now(UTC) - timedelta(minutes=5), "i": p.id})
+    rollback_db.expire_all()
+    started = []
+
+    async def fake_start(pid, stage, call=None, session_factory=None):
+        started.append((pid, stage))
+    import app.services.exam_runner as er
+    orig, er.start = er.start, fake_start
+    try:
+        await er.sweep_stuck(session_factory=session_factory)
+    finally:
+        er.start = orig
+    assert started == [(pid, "grade")]
