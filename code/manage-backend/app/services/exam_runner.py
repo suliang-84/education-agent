@@ -35,7 +35,8 @@ CALL_TIMEOUT = 120
 STUCK_MINUTES = 10
 GRADE_ATTEMPTS = 2           # 一批判分最多试 2 次（失败重试 1 次）
 PAGE_ATTEMPTS = 2            # 一页识别最多试 2 次：模型偶尔返回坏格式 / 被截断，重试一次通常就好；超时不重试（避免等太久）
-GRADE_MAX_TOKENS = 6000
+RECOGNIZE_MAX_TOKENS = 16000  # 识别输出上限：推理模型会把一部分花在思考上，8192 对内容多的页不够（真实试卷实测过：思考吃光预算，没输出答案就被截断）
+GRADE_MAX_TOKENS = 12000
 PAGE_SEQ = 1000              # 每页新题先用「页号 × 1000 + 页内序号」占位，识别结束后整体重新编号
 
 
@@ -62,6 +63,22 @@ def fail_reason_of(e: BaseException) -> tuple[str, str]:
     if "LLM_API_KEY" in str(e):
         return "ai_error", "AI 服务未配置"
     return "ai_error", f"AI 服务异常：{type(e).__name__}"[:200]
+
+
+def call_params(stage: str, attempt: int, cfg: dict) -> dict:
+    """大模型调用参数：输出上限 + 是否关闭长思考。第一次按配置（识别默认开长思考，真实照片实测更准）；
+    失败（格式异常 / 被截断）后的重试一律关闭长思考——这类失败几乎都是思考把输出上限吃光了，关掉后更稳也更快"""
+    first = exam_grading_config.recognize_extra(cfg) if stage == "recognize" else None
+    return {"max_tokens": RECOGNIZE_MAX_TOKENS if stage == "recognize" else GRADE_MAX_TOKENS,
+            "extra": first if attempt == 0 else exam_grading_config.NO_THINKING}
+
+
+def make_call(stage: str, cfg: dict, call=None):
+    """返回 async (messages, attempt) -> {"text", "usage", "model", "truncated"}；call 是测试注入的假模型（只收 messages）"""
+    if call:
+        return lambda m, attempt: call(m)
+    vision = stage == "recognize"
+    return lambda m, attempt: llm.chat_messages(m, vision=vision, temperature=0, **call_params(stage, attempt, cfg))
 
 
 def contiguous_runs(page_nos: list[int]) -> list[list[int]]:
@@ -172,8 +189,7 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
             for pg in pages:                                       # 本次要处理的页：先全部标为「等待中」，前端据此显示每页状态
                 pg.recognize_status, pg.fail_reason, pg.fail_detail = "pending", None, None
             await db.commit()
-            extra = exam_grading_config.recognize_extra(cfg)       # 后台可关闭识别时的长思考（真实照片实测会读错手写符号，建议保持开启）
-            do_call = call or (lambda m: llm.chat_messages(m, vision=True, temperature=0, extra=extra))
+            do_call = make_call("recognize", cfg, call)           # 后台可关闭识别时的长思考（真实照片实测会读错手写符号，建议保持开启）
             sem = asyncio.Semaphore(RECOGNIZE_CONCURRENCY)
             lock = asyncio.Lock()                                  # 同一个数据库会话不能并发使用：所有写库都在锁里，大模型调用在锁外并发
             parsed: dict[int, dict] = {}
@@ -187,7 +203,7 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
                 last: RecognizeError | None = None
                 for attempt in range(PAGE_ATTEMPTS):
                     try:
-                        res = await asyncio.wait_for(do_call(msgs), timeout=CALL_TIMEOUT)
+                        res = await asyncio.wait_for(do_call(msgs, attempt), timeout=CALL_TIMEOUT)
                         if res.get("truncated"):
                             raise RecognizeError("ai_error", "这一页内容太多，AI 没能一次识别完，请重试")
                         return exam_recognition.parse_page(res["text"], cfg["attention_threshold"]), res
@@ -285,16 +301,16 @@ async def run_grading(paper_id: str, call=None, session_factory=None) -> None:
                     settled[q.seq_no] = pre
                 else:
                     need_model.append(view)
-            do_call = call or (lambda m: llm.chat_messages(m, temperature=0, max_tokens=GRADE_MAX_TOKENS))
+            do_call = make_call("grade", cfg, call)
             sem = asyncio.Semaphore(GRADE_CONCURRENCY)
             models: list[str] = []
 
             async def one(batch: list[dict]) -> None:
                 async with sem:
                     last: Exception | None = None
-                    for _ in range(GRADE_ATTEMPTS):
+                    for attempt in range(GRADE_ATTEMPTS):
                         try:
-                            res = await asyncio.wait_for(do_call(exam_grading.build_messages(subject, grade, batch, kps)), timeout=CALL_TIMEOUT)
+                            res = await asyncio.wait_for(do_call(exam_grading.build_messages(subject, grade, batch, kps), attempt), timeout=CALL_TIMEOUT)
                             out = exam_grading.parse_batch(res["text"], batch, kps, cfg["attention_threshold"])
                             _add_usage(usage, res)
                             if res.get("model"):

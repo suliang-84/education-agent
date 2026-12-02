@@ -87,6 +87,20 @@ def test_fail_reason_of():
     assert exam_runner.fail_reason_of(RuntimeError("x"))[0] == "ai_error"
 
 
+# ── 大模型调用参数：输出上限 + 失败重试时关闭长思考 ──
+def test_call_params_budget_and_fallback():
+    """推理模型常把输出上限花在「思考」上、没来得及给答案（返回的是半截思考内容，truncated=True）。
+    所以输出上限要给足；第一次失败后的重试一律关闭长思考，更稳也更快"""
+    cfg = dict(exam_grading_config.DEFAULTS)
+    off = {"thinking": {"type": "disabled"}}
+    assert exam_runner.call_params("recognize", 0, cfg) == {"max_tokens": 16000, "extra": None}            # 默认：第一次开长思考（真实照片实测更准）
+    assert exam_runner.call_params("recognize", 1, cfg) == {"max_tokens": 16000, "extra": off}            # 重试：关闭
+    assert exam_runner.call_params("recognize", 0, {**cfg, "recognize_thinking": False})["extra"] == off   # 后台配置关闭识别长思考
+    assert exam_runner.call_params("grade", 0, cfg) == {"max_tokens": 12000, "extra": None}
+    assert exam_runner.call_params("grade", 1, cfg) == {"max_tokens": 12000, "extra": off}
+    assert exam_runner.call_params("grade", 0, {**cfg, "recognize_thinking": False})["extra"] is None      # 该开关只管识别，不影响判分
+
+
 # ── 识别 ──
 async def test_recognition_success_merges_and_numbers_questions(rollback_db, student, session_factory):
     p = await make_paper(rollback_db, student, 2)

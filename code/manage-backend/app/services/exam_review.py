@@ -20,7 +20,7 @@ from app.services.wrong_external import kp_candidates
 STEM_MAX = ANSWER_MAX = 5000
 NOTE_MAX = 200
 REJUDGE_TIMEOUT = 30
-REJUDGE_MAX_TOKENS = 2000
+REJUDGE_MAX_TOKENS = 6000      # 推理模型的思考也占输出上限，2000 对几何题不够
 OVERRIDE_RESULTS = ("correct", "wrong", "partial")
 
 
