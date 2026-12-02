@@ -5,6 +5,10 @@
       <el-button @click="router.push('/exam-grading/papers')">← 返回</el-button>
       <div style="flex: 1" />
       <el-button v-if="detail?.pages.length" @click="openPage()">查看原图</el-button>
+      <template v-if="detail?.status === 'graded'">
+        <el-button @click="regrade.visible = true">重新批改</el-button>
+        <el-button :disabled="!candidates.length" type="primary" @click="importVisible = true">全部错题入本<span v-if="candidates.length">（{{ candidates.length }}）</span></el-button>
+      </template>
     </div>
 
     <div v-if="!detail" class="surface wb-pad" v-loading="true" style="min-height: 140px" />
@@ -59,10 +63,6 @@
       <!-- 筛选与操作 -->
       <div class="wb-row wb-wrap tools">
         <WbTabs v-model="filter" :options="filterOptions" />
-        <div v-if="detail.status === 'graded'" class="wb-row wb-sp">
-          <el-button :disabled="!candidates.length" type="primary" @click="importVisible = true">全部错题入本<span v-if="candidates.length">（{{ candidates.length }}）</span></el-button>
-          <el-button @click="regrade.visible = true">重新批改</el-button>
-        </div>
       </div>
 
       <div class="res">
