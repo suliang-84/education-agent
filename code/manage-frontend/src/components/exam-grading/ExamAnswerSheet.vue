@@ -36,7 +36,7 @@ const emit = defineEmits<{ (e: 'select', q: ExamQuestion): void }>()
 .eas__t { margin-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--text-1); }
 .eas__group + .eas__group { margin-top: 12px; }
 .eas__sec { margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-.eas__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; }
+.eas__grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .eas__cell { position: relative; height: 32px; padding: 0; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--c); border-radius: 4px;
   border: 1.5px solid color-mix(in srgb, var(--c) 32%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); }
 .eas__cell:hover { border-color: var(--c); }

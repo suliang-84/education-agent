@@ -101,7 +101,9 @@ const canRejudge = computed(() => canRejudgeQuestion(props.q, props.figureGradin
 <style scoped>
 .qcard { --c: var(--border); position: relative; padding: 12px 14px 12px 16px; border: 1px solid var(--border); border-radius: 4px; display: flex; flex-direction: column; gap: 8px; }
 .qcard.is-active { border-color: color-mix(in srgb, var(--c) 55%, var(--border)); }
+.qcard { color: var(--text-1); }          /* 不写颜色会落到浏览器默认的黑色，暗色主题下看不清 */
 .qcard__head { gap: 8px; }
+.qcard__head b { color: var(--text-1); }
 .qcard__type { font-size: 12.5px; }
 .qcard__stem { white-space: pre-wrap; word-break: break-word; line-height: 1.7; color: var(--text-1); }
 .qcard__ans { font-size: 13.5px; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
