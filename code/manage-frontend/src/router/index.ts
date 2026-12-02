@@ -208,6 +208,13 @@ const router = createRouter({
           component: () => import('@/views/users/UserCenterView.vue'),
           meta: { title: '用户管理' },
         },
+        // 试卷批改配置（管理端）：不带 forStudentParent，只有管理员能进（改配置仅超级管理员）
+        {
+          path: 'exam-grading/config',
+          name: 'ExamGradingConfig',
+          component: () => import('@/views/exam-grading/ExamGradingConfigView.vue'),
+          meta: { title: '试卷批改配置' },
+        },
         // 旧地址：学生管理 / 家长管理 / 管理员管理已合并为「用户管理」，书签和外部链接仍可用
         { path: 'students', redirect: '/users?tab=students' },
         { path: 'parents', redirect: '/users?tab=parents' },

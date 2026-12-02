@@ -107,6 +107,10 @@
             <span class="nav-item__icon"><SvgIcon name="physics" :size="16" /></span>
             <span class="nav-item__label">实验管理</span>
           </router-link>
+          <router-link to="/exam-grading/config" class="nav-item" :class="{ active: route.path === '/exam-grading/config' }">
+            <span class="nav-item__icon"><SvgIcon name="wb_doc" :size="16" /></span>
+            <span class="nav-item__label">试卷批改配置</span>
+          </router-link>
         </div>
         </template>
       </nav>
