@@ -88,3 +88,10 @@ def test_cap_questions():
     assert len(kept) == 3 and truncated is True
     kept, truncated = er.cap_questions(items, 5)
     assert len(kept) == 5 and truncated is False
+
+
+def test_system_prompt_explains_cross_page_options():
+    """真实试卷：上一页最后一题的选项被排到下一页顶部，模型曾把它当成「题干未显示」的新题。提示词必须讲清楚这种情况"""
+    system = er.build_messages("数学", "八年级", 2, 7, "data:image/jpeg;base64,xx")[0]["content"]
+    assert "最顶部" in system and "continues_from_prev" in system and "continues_to_next" in system
+    assert "不要编造" in system and "题干未显示" in system
