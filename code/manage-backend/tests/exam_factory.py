@@ -76,7 +76,7 @@ class Fake:
         else:
             content = messages[1]["content"]
             with_image = isinstance(content, list)                                  # 带页图的请求：[image_url, text]
-            seqs = [x["seq_no"] for x in json.loads(content[1]["text"] if with_image else content)]
+            seqs = [x["seq_no"] for x in json.loads(content[-1]["text"] if with_image else content)]
             (self.figure_calls if with_image else self.grade_calls).append(seqs)
             self.grade_messages.append(messages)
             if self.fail_grade_calls > 0:

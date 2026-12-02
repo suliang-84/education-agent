@@ -544,3 +544,22 @@ async def test_recognition_keeps_title_when_not_printed_or_student_named(rollbac
     await rollback_db.refresh(blank)
     await rollback_db.refresh(named)
     assert (named.title, blank.title) == ("我的卷子", "")
+
+
+async def test_figure_questions_also_get_the_next_page_image(rollback_db, student, session_factory):
+    """图形常统一印在题目后面（如 T5 排在下一页顶部）：含图题除所在页外还要带上下一页的图"""
+    p = await make_paper(rollback_db, student, 2, status="grading")
+    await add_questions(rollback_db, p, [(1, {"has_figure": True, "page_no": 1, "result": None}), (2, {"page_no": 2, "result": None})])
+    fake = Fake()
+    await exam_runner.run_grading(p.id, call=fake, session_factory=session_factory)
+    img_msgs = [m for m in fake.grade_messages if isinstance(m[1]["content"], list)]
+    assert img_msgs and [x["type"] for x in img_msgs[0][1]["content"]] == ["image_url", "image_url", "text"]
+
+
+async def test_figure_on_last_page_gets_only_its_own_image(rollback_db, student, session_factory):
+    p = await make_paper(rollback_db, student, 1, status="grading")
+    await add_questions(rollback_db, p, [(1, {"has_figure": True, "page_no": 1, "result": None})])
+    fake = Fake()
+    await exam_runner.run_grading(p.id, call=fake, session_factory=session_factory)
+    img_msgs = [m for m in fake.grade_messages if isinstance(m[1]["content"], list)]
+    assert [x["type"] for x in img_msgs[0][1]["content"]] == ["image_url", "text"]

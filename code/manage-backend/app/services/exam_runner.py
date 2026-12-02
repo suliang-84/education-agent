@@ -108,6 +108,15 @@ def _page_data_url(path: str | None) -> str | None:
     return f"data:{kind[0]};base64,{base64.b64encode(raw).decode()}" if kind else None
 
 
+def figure_page_urls(page_files: dict[int, str], page_no: int) -> list[str]:
+    """含图题要带的页图：题目所在页 + 下一页（试卷常把图形统一印在题目后面，如 T5 / T6 排在下一页顶部）。所在页读不到返回 []"""
+    first = _page_data_url(page_files.get(page_no))
+    if not first:
+        return []
+    nxt = _page_data_url(page_files.get(page_no + 1))
+    return [first, nxt] if nxt else [first]
+
+
 page_data_url = _page_data_url      # 公开名：单题 AI 重判（exam_review）含图题时也要读页图
 
 
@@ -365,9 +374,9 @@ async def run_grading(paper_id: str, call=None, session_factory=None) -> None:
                 else:
                     text_views.append(view)
             # 含图题要带该页原图：图片读不到的页，那页的含图题回退为「无法判定、学生自评」
-            figure_urls: dict[int, str] = {}
+            figure_urls: dict[int, list[str]] = {}
             for pn in list(figure_views):
-                url = _page_data_url(page_files.get(pn))
+                url = figure_page_urls(page_files, pn)
                 if url:
                     figure_urls[pn] = url
                 else:

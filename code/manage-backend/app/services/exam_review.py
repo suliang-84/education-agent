@@ -289,8 +289,8 @@ async def _ai_judge(db: AsyncSession, paper: EgPaper, q: EgQuestion, cfg: dict, 
     if q.has_figure:                  # 含图题：后台开着「带图判题」才能判，并且要读得到这一页的图
         if not cfg.get("figure_grading", True):
             raise AppException("含图形的题需要后台开启「带图判题」才能 AI 重判，请手动改判")
-        page = (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id, EgPage.page_no == (q.page_no or 1)))).scalar_one_or_none()
-        figure_url = exam_runner.page_data_url(page.image_path if page else None)
+        files = {g.page_no: g.image_path for g in (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id))).scalars().all()}
+        figure_url = exam_runner.figure_page_urls(files, q.page_no or 1) or None        # 题目所在页 + 下一页（图形常印在后面）
         if not figure_url:
             raise AppException("这一页的图片找不到了，无法 AI 重判，请手动改判")
     subject, grade = (await db.execute(text("SELECT s.name, COALESCE(g.name, '') FROM subjects s LEFT JOIN grades g ON g.subject_id = s.id AND g.code = :g WHERE s.id = :sid"),

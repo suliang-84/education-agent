@@ -24,6 +24,7 @@ _DRAWING = re.compile(r"画图|画出|作出|补全图形|依题意补全|补画
 FIGURE_SYSTEM_NOTE = """
 
 【这些题目依赖试卷页面上的图形】题干里的「如图」指随附的试卷页面图片。请仔细观察图片中的图形，结合图形来解题并判分；
+图片可能有两张：第一张是题目所在的页，第二张是它的下一页。试卷常把图形统一印在题目后面（常见是下一页的顶部），并用「T5」「图5」这样的标注对应题号，请到两张图里找题目对应的图形；
 如果图形看不清、或信息不足以判断，result 给 unjudged 并降低 confidence，不要猜。题目里要求学生画图 / 作图的部分，你看不到学生画的内容，不要凭空判对。"""
 
 SYSTEM = """你是一名{grade}{subject}老师，正在批改学生的一份试卷。用户会给你一组题（JSON 数组，每题有 seq_no、type、stem、student_answer），请逐题判分，只输出一个 JSON 对象，不要任何多余文字。
@@ -80,11 +81,12 @@ def build_messages(subject: str, grade: str, batch: list[dict], kps: list[tuple[
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
 
 
-def build_figure_messages(subject: str, grade: str, batch: list[dict], kps: list[tuple[int, str]], image_data_url: str) -> list[dict]:
-    """带图判题：把试卷页面图片和这页的含图题一起交给视觉模型（图片先于题目 JSON）"""
+def build_figure_messages(subject: str, grade: str, batch: list[dict], kps: list[tuple[int, str]], image_data_url: str | list[str]) -> list[dict]:
+    """带图判题：把试卷页面图片（题目所在页，必要时加上下一页）和这页的含图题一起交给视觉模型（图片先于题目 JSON）"""
+    urls = [image_data_url] if isinstance(image_data_url, str) else list(image_data_url)
     msgs = build_messages(subject, grade, batch, kps)
     msgs[0]["content"] += FIGURE_SYSTEM_NOTE
-    msgs[1]["content"] = [{"type": "image_url", "image_url": {"url": image_data_url}}, {"type": "text", "text": msgs[1]["content"]}]
+    msgs[1]["content"] = [*({"type": "image_url", "image_url": {"url": u}} for u in urls), {"type": "text", "text": msgs[1]["content"]}]
     return msgs
 
 
