@@ -8,7 +8,7 @@
 - [ ] 后端用新命令启动（只监听 `app/`，改测试文件不会重启）：`cd code/manage-backend && uv run uvicorn app.main:app --reload --reload-dir app --port 8000`
 - [ ] 前端：`cd code/manage-frontend && npm run dev`（访问 http://localhost:5174）
 - [ ] 本地库已执行迁移：`psql -U suliang -d mesh_edu -c "\dt eg_*"` 应列出 4 张表
-- [ ] 视觉模型已配置（`LLM_VISION_*` 或默认模型支持图片输入）；没配时识别会失败并提示「当前 AI 模型可能不支持识别图片」
+- [x] 视觉模型：当前 `.env` 没单独配 `LLM_VISION_*`，图片请求沿用 `deepseek-flash`，**已验证它能识别图片**（2026-12-02，见设计书 §12.3）；换了模型要重新验证，不支持时识别会失败并提示「当前 AI 模型可能不支持识别图片」
 - [ ] 准备素材：3~4 张手机拍的**已作答**试卷照片，覆盖选择题、填空题、解答题；其中 1 张大于 8MB（原图），1 份含几何图的题，1 张非试卷的照片（风景 / 空白页）
 - [ ] 准备账号：1 个**学生**账号、1 个**家长**账号、1 个管理员账号
 
