@@ -359,7 +359,6 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 .chk__rows { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
 .chk__acts { flex-shrink: 0; margin-top: 12px; }
 .chk__file { display: none; }
-.chk-topbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
 .chk__save { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-3); }
 .chk__save.is-error { color: var(--red); }
 

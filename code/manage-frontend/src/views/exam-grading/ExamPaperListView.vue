@@ -60,10 +60,6 @@
           <template #default="{ row }"><span class="num">{{ row.question_count || '—' }}</span></template>
         </el-table-column>
 
-        <el-table-column label="对 / 错 / 部分" min-width="170">
-          <template #default="{ row }"><span style="color:var(--text-2);font-size:13px">{{ summaryText(row) }}</span></template>
-        </el-table-column>
-
         <el-table-column label="正确率" width="86" align="center">
           <template #default="{ row }"><b class="num">{{ formatAccuracy(row.accuracy) }}</b></template>
         </el-table-column>
@@ -132,7 +128,7 @@ import { examGradingApi } from '@/api/examGrading'
 import type { FailReason, PaperListItem, PaperStatus, QuestionResult } from '@/types/examGrading'
 import { SUBJECTS } from '@/views/wrong-book/constants'
 import { FAIL_TEXT, PAPER_SORTS, PAPER_STATUS } from './constants'
-import { formatAccuracy, isProcessing, paperRoute, pollInterval, summaryText } from './examLogic'
+import { formatAccuracy, isProcessing, paperRoute, pollInterval } from './examLogic'
 import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
 

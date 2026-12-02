@@ -1,14 +1,10 @@
 <template>
   <div class="page-root wb-stack">
-    <div class="wb-row wb-wrap" style="flex-shrink: 0">
-      <div>
-        <WbTitle icon="summary" page>批改结果</WbTitle>
-        <div v-if="detail" class="wb-page-sub">{{ detail.title }}<span v-if="detail.subject"> · {{ detail.subject.name }}</span></div>
-      </div>
-      <div class="wb-row wb-sp">
-        <el-button v-if="detail?.pages.length" @click="openPage()">查看原图</el-button>
-        <el-button @click="router.push('/exam-grading/papers')">返回列表</el-button>
-      </div>
+    <!-- 顶部操作栏：返回统一在左上角，页面不再放大标题 -->
+    <div class="chk-topbar">
+      <el-button @click="router.push('/exam-grading/papers')">← 返回</el-button>
+      <div style="flex: 1" />
+      <el-button v-if="detail?.pages.length" @click="openPage()">查看原图</el-button>
     </div>
 
     <div v-if="!detail" class="surface wb-pad" v-loading="true" style="min-height: 140px" />

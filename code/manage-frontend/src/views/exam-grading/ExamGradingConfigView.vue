@@ -2,8 +2,7 @@
   <div class="page-root wb-stack" v-loading="loading">
     <div class="wb-row wb-wrap" style="flex-shrink: 0">
       <div>
-        <WbTitle icon="config" page>试卷批改配置</WbTitle>
-        <div class="wb-page-sub">调整学生上传试卷的限额和 AI 批改参数。保存后立即生效，已经在处理中的试卷不受影响。</div>
+        <div class="wb-page-sub" style="margin-top: 0">调整学生上传试卷的限额和 AI 批改参数。保存后立即生效，已经在处理中的试卷不受影响。</div>
       </div>
       <div class="wb-row wb-sp">
         <el-button :disabled="!canEdit || saving" @click="resetDefaults"><template #icon><SvgIcon name="reset_default" :size="14" /></template>恢复默认值</el-button>

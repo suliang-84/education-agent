@@ -1,10 +1,13 @@
 <template>
   <div class="page-root">
+    <!-- 顶部操作栏：返回统一在左上角，页面不再放大标题 -->
+    <div class="chk-topbar">
+      <el-button @click="router.push('/exam-grading/papers')">← 返回</el-button>
+    </div>
     <div class="entry">
       <!-- 左：上传表单（图片区吃掉剩余高度，同错题录入） -->
       <div class="surface wb-pad entry__form">
         <div class="wb-row wb-wrap" style="margin-bottom: 14px">
-          <WbTitle icon="upload">上传试卷</WbTitle>
           <span class="wb-muted wb-sp" style="font-size: 12px">
             已选 <b class="wb-mono" style="color: var(--text-1)">{{ items.length }}/{{ UPLOAD_DEFAULTS.maxPages }}</b> 张 · 提交前自动压缩
           </span>
@@ -13,10 +16,6 @@
         <div class="entry__row">
           <div class="wb-field entry__subject"><label>学科</label>
             <WbSeg v-model="form.subject_code" :options="SUBJECTS.map((s) => ({ label: s.name, value: s.code }))" fill />
-          </div>
-          <div class="wb-field entry__source"><label>试卷名称（选填）</label>
-            <el-autocomplete v-model="form.title" :fetch-suggestions="suggestTitle" :maxlength="100" clearable trigger-on-focus :disabled="submitting"
-                             placeholder="选择或直接输入，如：期中试卷（不填则自动命名）" style="width: 100%" />
           </div>
         </div>
 
@@ -99,7 +98,7 @@ import WbTabs from '@/components/wrong-book/WbTabs.vue'
 import { examGradingApi } from '@/api/examGrading'
 import { compressImage } from '@/utils/compressImage'
 import type { FailReason, PaperListItem } from '@/types/examGrading'
-import { SOURCE_OPTIONS, SUBJECTS } from '@/views/wrong-book/constants'
+import { SUBJECTS } from '@/views/wrong-book/constants'
 import { FAIL_TEXT, PAPER_STATUS, UPLOAD_DEFAULTS } from './constants'
 import { formatAccuracy, isProcessing, moveItem, paperRoute, pickImages, pollInterval } from './examLogic'
 import { useExamPolling } from './useExamPolling'
@@ -108,7 +107,7 @@ import '@/views/wrong-book/wrongBook.css'
 interface PicItem { uid: number; file: File; url: string }
 
 const router = useRouter()
-const form = reactive({ subject_code: 'MATH', title: '' })
+const form = reactive({ subject_code: 'MATH' })
 const items = ref<PicItem[]>([])
 const submitting = ref(false)
 const progress = ref('')
@@ -137,11 +136,6 @@ async function loadList() {
 const { refresh } = useExamPolling(loadList, () => list.value.some((p) => isProcessing(p.status)), pollInterval('list'))
 async function retry(id: string) {
   try { await examGradingApi.retry(id); ElMessage.success('已重新开始处理'); await refresh() } catch { /* 拦截器已提示 */ }
-}
-
-function suggestTitle(q: string, cb: (list: { value: string }[]) => void) {
-  const kw = (q || '').trim()
-  cb(SOURCE_OPTIONS.filter((s) => !kw || s.includes(kw)).map((value) => ({ value })))
 }
 
 // ── 选图 / 排序 ──
@@ -202,7 +196,6 @@ async function submit() {
     progress.value = '正在上传…'
     const fd = new FormData()
     fd.append('subject_code', form.subject_code)
-    if (form.title.trim()) fd.append('title', form.title.trim())
     files.forEach((f) => fd.append('images', f))          // 按排序后的顺序追加，后端按传入顺序编页码
     const r = await examGradingApi.create(fd)
     router.replace(`/exam-grading/papers/${r.paper_id}/check`)
@@ -223,7 +216,6 @@ onBeforeUnmount(() => items.value.forEach((i) => URL.revokeObjectURL(i.url)))
 .entry__form { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 .entry__row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
 .entry__subject { flex: 1; min-width: 240px; }
-.entry__source { flex: 1; min-width: 200px; }
 .entry__pics { display: flex; flex-direction: column; flex: 1 1 0; min-height: 220px; margin-top: 14px; }
 .entry__pics > label { flex-shrink: 0; }
 .entry__file { display: none; }

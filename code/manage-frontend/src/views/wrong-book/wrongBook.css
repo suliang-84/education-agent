@@ -28,3 +28,6 @@
 .wb-spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--indigo-border); border-top-color: var(--indigo); animation: wb-spin 1s linear infinite; }
 @keyframes wb-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .wb-spin { animation: none; } }
+
+/* 试卷批改各页面顶部操作栏：返回在左，其它操作靠右 */
+.chk-topbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
