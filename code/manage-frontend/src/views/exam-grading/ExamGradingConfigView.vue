@@ -59,7 +59,7 @@
           </el-form-item>
           <el-form-item label="识别时启用长思考">
             <el-switch v-model="form.recognize_thinking" :disabled="!canEdit" />
-            <span class="cfg__hint">默认开。关闭后识别一页约快一倍、更省 token（合成页实测约 4 秒对 6~11 秒）；对真实手写体准确率的影响还没测，建议用真实试卷对比后再决定。只影响识别，不影响判分</span>
+            <span class="cfg__hint">建议保持开启。真实试卷实测：关闭后识别快约 4 倍、更省 token，但会把手写的「&lt;」读成「&gt;」、把缺损的「÷」读成「-」，导致误判对错。只影响识别，不影响判分</span>
           </el-form-item>
         </el-form>
       </section>
