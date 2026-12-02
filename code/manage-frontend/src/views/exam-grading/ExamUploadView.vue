@@ -63,8 +63,7 @@
       <!-- 右：我的试卷（没有试卷时整块不展示；左侧表单仍保持原来的宽度和位置，不铺满） -->
       <div v-if="list.length" class="surface wb-pad">
         <div class="wb-row">
-          <WbTitle icon="wb_doc">我的试卷</WbTitle>
-          <WbTabs v-model="listFilter" class="wb-sp" :options="FILTERS" />
+          <WbTabs v-model="listFilter" :options="FILTERS" />
         </div>
         <div v-if="!shownList.length" class="wb-muted recent__none">没有符合条件的试卷</div>
         <div v-else class="recent">
