@@ -242,6 +242,7 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
     secret = wrong_files_secret()
     return {
         "id": paper.id, "title": paper.title, "subject": dict(sub) if sub else None, "grade_code": paper.grade_code, "status": paper.status,
+        "figure_grading": bool(cfg.get("figure_grading", True)),      # 后台是否开着「带图判题」：前端据此决定含图题要不要显示「AI 重判」
         "fail_stage": paper.fail_stage, "fail_reason": paper.fail_reason, "fail_detail": paper.fail_detail, "queued": queued,
         "progress": {"done": sum(1 for q in questions if q.result is not None), "total": len(questions)},
         "summary": summary,

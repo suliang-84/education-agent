@@ -70,14 +70,14 @@ import ExamResultTag from './ExamResultTag.vue'
 import type { ExamQuestion, OverrideResult } from '@/types/examGrading'
 import { QUESTION_TYPES } from '@/views/wrong-book/constants'
 import { RESULT_META } from '@/views/exam-grading/constants'
-import { canPartial } from '@/views/exam-grading/examLogic'
+import { canPartial, canRejudgeQuestion } from '@/views/exam-grading/examLogic'
 import '@/views/wrong-book/wrongBook.css'
 
 /**
  * 结果页单题卡片。判分前（result 为 null）只显示题干和作答；判分后显示判定、判错说明、折叠的参考答案与解析、知识点和操作。
  * 参考答案默认折叠；「无法判定」的题默认展开（要对照答案自评）。所有操作都只 emit，接口调用和状态更新由父页面做。
  */
-const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'book' | null }>()
+const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'book' | null; figureGrading?: boolean }>()
 const emit = defineEmits<{
   (e: 'override', q: ExamQuestion, result: OverrideResult): void
   (e: 'rejudge', q: ExamQuestion): void
@@ -87,8 +87,8 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(props.q.result === 'unjudged')
-/** 未作答、含图的题 AI 没法重判，不显示按钮 */
-const canRejudge = computed(() => !props.q.is_blank && !props.q.has_figure)
+/** 未作答的题 AI 没法重判；含图题要后台开着「带图判题」才能重判（连同页图），否则不显示按钮 */
+const canRejudge = computed(() => canRejudgeQuestion(props.q, props.figureGrading ?? true))
 </script>
 
 <style scoped>

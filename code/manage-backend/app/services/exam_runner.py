@@ -108,6 +108,9 @@ def _page_data_url(path: str | None) -> str | None:
     return f"data:{kind[0]};base64,{base64.b64encode(raw).decode()}" if kind else None
 
 
+page_data_url = _page_data_url      # 公开名：单题 AI 重判（exam_review）含图题时也要读页图
+
+
 # ── 数据库小工具 ──
 async def _latest_task(db: AsyncSession, paper_id: str, stage: str) -> EgTask | None:
     q = select(EgTask).where(EgTask.paper_id == paper_id, EgTask.stage == stage).order_by(EgTask.id.desc()).limit(1)

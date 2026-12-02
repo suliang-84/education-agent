@@ -239,3 +239,11 @@ async def test_detail_pages_carry_recognition_status_and_question_counts(rollbac
     got = {x["page_no"]: (x["recognize_status"], x["fail_reason"], x["question_count"]) for x in d["pages"]}
     assert got == {1: ("done", None, 2), 2: ("running", None, 0), 3: ("failed", "ai_error", 0), 4: ("pending", None, 0)}
     assert d["pages"][2]["fail_detail"] == "AI 返回的内容格式异常，请重试" and d["pages"][0]["image_url"]
+
+
+async def test_detail_tells_the_page_whether_figure_questions_can_be_rejudged(rollback_db, student, monkeypatch):
+    p = await make_paper(rollback_db, student, status="graded")
+    monkeypatch.setattr(exam_grading_config, "load", cfg())
+    assert (await exam_paper.paper_detail(rollback_db, p))["figure_grading"] is True
+    monkeypatch.setattr(exam_grading_config, "load", cfg(figure_grading=False))
+    assert (await exam_paper.paper_detail(rollback_db, p))["figure_grading"] is False

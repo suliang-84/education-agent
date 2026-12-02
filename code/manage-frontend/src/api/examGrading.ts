@@ -10,7 +10,7 @@ import type {
 } from '@/types/examGrading'
 
 const UPLOAD_TIMEOUT = 90000       // 多张图片 + 后端落盘
-const REJUDGE_TIMEOUT = 60000      // AI 重判是同步调用模型
+const REJUDGE_TIMEOUT = 200000     // AI 重判是同步调用模型；含图题要看图推理，后端最长可能等两次各 90 秒
 
 export const examGradingApi = {
   list: (p: PaperListParams): Promise<PaperListResp> => http.get('/exam-grading/papers', { params: p }),

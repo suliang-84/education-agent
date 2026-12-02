@@ -148,3 +148,9 @@ export function pageLabel(p: PaperPage): string {
 export function failedPageNos(pages: PaperPage[]): number[] {
   return pages.filter((p) => p.recognize_status === 'failed').map((p) => p.page_no).sort((a, b) => a - b)
 }
+
+/** 是否显示「AI 重判」：未作答的题不行；含图题要后台开着「带图判题」（重判时才能连同页图一起交给视觉模型） */
+export function canRejudgeQuestion(q: Pick<ExamQuestion, 'is_blank' | 'has_figure'>, figureGrading: boolean): boolean {
+  if (q.is_blank) return false
+  return q.has_figure ? figureGrading : true
+}

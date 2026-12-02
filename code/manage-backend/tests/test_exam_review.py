@@ -4,7 +4,7 @@ from sqlalchemy import select, text
 
 from app.core.exceptions import AppException
 from app.models.exam import EgPage
-from app.services import exam_grading_config, exam_review
+from app.services import exam_grading, exam_grading_config, exam_review
 from tests.exam_factory import (  # noqa: F401
     PNG,
     Fake,
@@ -240,9 +240,10 @@ async def test_rejudge_guards(rollback_db, student, monkeypatch):
     with pytest.raises(AppException) as e:
         await exam_review.rejudge(rollback_db, p.id, student.id, q1.id, "说明", call=Fake())
     assert e.value.http_status == 429 and e.value.code == "EXAM-005"
+    monkeypatch.setattr(exam_grading_config, "load", cfg(figure_grading=False))
     with pytest.raises(AppException) as e:
-        await exam_review.rejudge(rollback_db, p.id, student.id, q3.id, "说明", call=Fake())       # 含图题 AI 看不到图
-    assert e.value.http_status == 400
+        await exam_review.rejudge(rollback_db, p.id, student.id, q3.id, "说明", call=Fake())       # 含图题：后台关闭「带图判题」时 AI 看不到图，不能重判
+    assert e.value.http_status == 400 and "带图判题" in e.value.msg
 
 
 async def test_rejudge_model_failure_does_not_consume_a_try(rollback_db, student):
@@ -308,3 +309,53 @@ async def test_regrade_clears_results_that_will_be_rejudged_so_progress_starts_a
     for q in qs:
         await rollback_db.refresh(q)                  # 清空是原生 SQL 做的，刷新会话里的对象再读
     assert [q.result for q in qs] == ["correct", None, None]
+
+
+# ── 含图题的 AI 重判（后台开着「带图判题」时，连同页图一起重判） ──
+async def figure_graded(db, student, **extra):
+    p = await make_paper(db, student, 1, status="graded")              # 带 1 页真实存在的页图文件
+    await add_questions(db, p, [graded(1, "unjudged", has_figure=True, **extra)])
+    return p, (await questions(db, p))[0]
+
+
+async def test_rejudge_figure_question_sends_the_page_image(rollback_db, student):
+    p, q = await figure_graded(rollback_db, student)
+    fake = Fake(rule=lambda s: "wrong", confidence=0.92)
+    out = await exam_review.rejudge(rollback_db, p.id, student.id, q.id, "D 是 BC 的中点", call=fake)
+    await rollback_db.refresh(q)
+    assert fake.figure_calls == [[1]] and fake.grade_calls == []        # 带页图的请求，不是纯文本
+    img_msg = fake.grade_messages[0][1]["content"]
+    assert img_msg[0]["image_url"]["url"].startswith("data:image/") and "D 是 BC 的中点" in img_msg[1]["text"]
+    assert (q.result, q.rejudge_count) == ("wrong", 1) and out["summary"]["wrong_count"] == 1
+
+
+async def test_rejudge_figure_question_needs_higher_confidence(rollback_db, student):
+    p, q = await figure_graded(rollback_db, student)
+    await exam_review.rejudge(rollback_db, p.id, student.id, q.id, "说明", call=Fake(rule=lambda s: "correct", confidence=0.8))
+    await rollback_db.refresh(q)
+    assert q.result == "unjudged" and "AI 原判：正确" in q.wrong_reason and q.rejudge_count == 1      # 把握不足仍是无法判定，但这次重判算数
+
+
+async def test_rejudge_drawing_question_is_never_correct(rollback_db, student):
+    p, q = await figure_graded(rollback_db, student, stem_text="画图题：请画出△ABC关于直线x=-1对称的图形", question_type="APPLICATION")
+    await exam_review.rejudge(rollback_db, p.id, student.id, q.id, "我已经画好了", call=Fake(rule=lambda s: "correct"))
+    await rollback_db.refresh(q)
+    assert q.result == "unjudged" and q.wrong_reason == exam_grading.DRAWING_NOTE
+
+
+async def test_rejudge_figure_question_without_page_image_is_refused_without_using_a_try(rollback_db, student):
+    p, q = await figure_graded(rollback_db, student)
+    pid, qid = p.id, q.id
+    await rollback_db.execute(text("UPDATE eg_pages SET image_path = 'exam_grading/00000000000000000000000000000000.jpg' WHERE paper_id = CAST(:p AS uuid)"), {"p": pid})
+    rollback_db.expire_all()
+    await rollback_db.refresh(student)
+    with pytest.raises(AppException) as e:
+        await exam_review.rejudge(rollback_db, pid, student.id, qid, "说明", call=Fake())
+    assert e.value.http_status == 400 and "图片" in e.value.msg
+    q2 = (await questions(rollback_db, await exam_paper_owned(rollback_db, pid, student)))[0]
+    assert q2.rejudge_count == 0
+
+
+async def exam_paper_owned(db, pid, student):
+    from app.services import exam_paper
+    return await exam_paper.owned_paper(db, pid, student.id)

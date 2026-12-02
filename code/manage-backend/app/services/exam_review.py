@@ -10,17 +10,22 @@ from datetime import UTC, datetime
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import llm
 from app.core.exceptions import AppException
 from app.models.exam import EgPage, EgPaper, EgQuestion, EgTask
 from app.models.student import Student
-from app.services import exam_grading, exam_grading_config, exam_paper, exam_recognition
+from app.services import (
+    exam_grading,
+    exam_grading_config,
+    exam_paper,
+    exam_recognition,
+    exam_runner,
+)
 from app.services.wrong_external import kp_candidates
 
 STEM_MAX = ANSWER_MAX = 5000
 NOTE_MAX = 200
 REJUDGE_TIMEOUT = 30
-REJUDGE_MAX_TOKENS = 6000      # 推理模型的思考也占输出上限，2000 对几何题不够
+REJUDGE_FIGURE_TIMEOUT = 90     # 含图题要看图推理，比纯文本慢；每次尝试的超时
 OVERRIDE_RESULTS = ("correct", "wrong", "partial")
 
 
@@ -292,18 +297,36 @@ async def rejudge(db: AsyncSession, paper_id: str, student_id: int, qid: str, st
     cfg = await exam_grading_config.load(db)
     if (q.rejudge_count or 0) >= cfg["rejudge_limit"]:
         raise AppException("这道题的 AI 重判次数已用完，可以手动改判", 429, "EXAM-005")
-    if q.is_blank or q.has_figure:
-        raise AppException("未作答或含图形的题无法 AI 重判，请手动改判")
+    if q.is_blank:
+        raise AppException("未作答的题无法 AI 重判，请手动改判")
+    figure_url = None
+    if q.has_figure:                  # 含图题：后台开着「带图判题」才能重判，并且要读得到这一页的图
+        if not cfg.get("figure_grading", True):
+            raise AppException("含图形的题需要后台开启「带图判题」才能 AI 重判，请手动改判")
+        page = (await db.execute(select(EgPage).where(EgPage.paper_id == paper.id, EgPage.page_no == (q.page_no or 1)))).scalar_one_or_none()
+        figure_url = exam_runner.page_data_url(page.image_path if page else None)
+        if not figure_url:
+            raise AppException("这一页的图片找不到了，无法 AI 重判，请手动改判")
     subject, grade = (await db.execute(text("SELECT s.name, COALESCE(g.name, '') FROM subjects s LEFT JOIN grades g ON g.subject_id = s.id AND g.code = :g WHERE s.id = :sid"),
                                        {"g": paper.grade_code, "sid": paper.subject_id})).one()
     kps = await kp_candidates(db, paper.subject_id, paper.grade_code)
     view = {"seq_no": q.seq_no, "question_type": q.question_type, "stem_text": q.stem_text,
             "student_answer": f"{q.student_answer or ''}\n（学生补充说明：{note}）"}
-    do_call = call or (lambda m: llm.chat_messages(m, temperature=0, max_tokens=REJUDGE_MAX_TOKENS))
-    try:
-        res = await asyncio.wait_for(do_call(exam_grading.build_messages(subject, grade, [view], kps)), timeout=REJUDGE_TIMEOUT)
-        s = exam_grading.parse_batch(res["text"], [view], kps, cfg["attention_threshold"])[q.seq_no]
-    except Exception:      # noqa: BLE001  失败不扣次数、不改任何数据
+    figure = figure_url is not None
+    do_call = exam_runner.make_call("grade_figure" if figure else "grade", cfg, call)
+    msgs = exam_grading.build_figure_messages(subject, grade, [view], kps, figure_url) if figure else exam_grading.build_messages(subject, grade, [view], kps)
+    min_conf = max(cfg["attention_threshold"], exam_runner.FIGURE_MIN_CONFIDENCE) if figure else cfg["attention_threshold"]
+    s = None
+    for attempt in range(2):          # 格式异常 / 被截断时关掉长思考再试一次（推理模型思考吃光预算）；超时、网络错误不重试
+        try:
+            res = await asyncio.wait_for(do_call(msgs, attempt), timeout=REJUDGE_FIGURE_TIMEOUT if figure else REJUDGE_TIMEOUT)
+            s = exam_grading.parse_batch(res["text"], [view], kps, min_conf)[q.seq_no]
+            break
+        except ValueError:
+            continue
+        except Exception:      # noqa: BLE001
+            break
+    if s is None:                 # 失败不扣次数、不改任何数据
         raise AppException("AI 暂时没判出来，稍后再试", 502, "EXAM-011")
     q.rejudge_count, q.student_note = (q.rejudge_count or 0) + 1, note
     q.ai_result, q.reference_answer, q.analysis, q.wrong_reason = s["ai_result"], s["reference_answer"], s["analysis"], s["wrong_reason"]

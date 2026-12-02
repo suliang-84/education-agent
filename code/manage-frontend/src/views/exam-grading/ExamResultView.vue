@@ -65,7 +65,7 @@
         </aside>
         <div class="res__list">
           <el-empty v-if="!shown.length" description="没有符合条件的题" :image-size="48" />
-          <ExamQuestionCard v-for="q in shown" :key="q.id" :q="q" :active="q.id === activeId" :busy="busy[q.id] ?? null"
+          <ExamQuestionCard v-for="q in shown" :key="q.id" :q="q" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
                             @override="onOverride" @rejudge="onRejudge" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExamQuestion, PaperDetail, PaperPage, PaperSummary, QuestionUpdateResp } from '@/types/examGrading'
 import {
-  applyUpdate, canPartial, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, failedPageNos, importResultText, isImageFile, isProcessing, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
+  applyUpdate, canPartial, canRejudgeQuestion, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, failedPageNos, importResultText, isImageFile, isProcessing, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -232,5 +232,19 @@ describe('页识别状态（每页独立）', () => {
   it('failedPageNos：失败的页号，按页序', () => {
     expect(failedPageNos([pg(3, 'failed'), pg(1, 'done'), pg(2, 'failed')])).toEqual([2, 3])
     expect(failedPageNos([pg(1, 'done')])).toEqual([])
+  })
+})
+
+describe('canRejudgeQuestion 是否显示「AI 重判」', () => {
+  const q = (is_blank: boolean, has_figure: boolean) => ({ is_blank, has_figure }) as ExamQuestion
+  it('普通题可以；未作答的题不行', () => {
+    expect(canRejudgeQuestion(q(false, false), true)).toBe(true)
+    expect(canRejudgeQuestion(q(false, false), false)).toBe(true)
+    expect(canRejudgeQuestion(q(true, false), true)).toBe(false)
+  })
+  it('含图题：后台开着「带图判题」才可以（连同页图重判）', () => {
+    expect(canRejudgeQuestion(q(false, true), true)).toBe(true)
+    expect(canRejudgeQuestion(q(false, true), false)).toBe(false)
+    expect(canRejudgeQuestion(q(true, true), true)).toBe(false)
   })
 })

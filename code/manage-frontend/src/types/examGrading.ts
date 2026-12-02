@@ -73,6 +73,8 @@ export interface PaperDetail {
   id: string; title: string; subject: SubjectRef | null; grade_code: string | null
   status: PaperStatus; fail_stage: FailStage | null; fail_reason: FailReason | null; fail_detail: string | null
   queued: boolean
+  /** 后台是否开着「带图判题」：关闭时含图题不能 AI 重判 */
+  figure_grading: boolean
   progress: { done: number; total: number }
   summary: PaperSummary
   pages: PaperPage[]
