@@ -31,3 +31,4 @@
 
 /* 试卷批改各页面顶部操作栏：返回在左，其它操作靠右 */
 .chk-topbar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
+.chk-topbar .el-button + .el-button { margin-left: 0; }   /* 按钮间距只由 gap 决定（10px），不再叠加 Element 默认的 12px 外边距 */
