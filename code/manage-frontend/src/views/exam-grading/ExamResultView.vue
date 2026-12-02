@@ -56,9 +56,6 @@
         <span>第 {{ failedNos.join('、') }} 页没有识别出来，这些页的题目还没有批改。重试成功后会自动批改新增的题目。</span>
         <el-button size="small" :loading="retryingPages" @click="onRetryPages">重试失败的页</el-button>
       </div>
-      <div v-else-if="pagesMoved" class="wb-callout notice" style="--c: var(--indigo)">
-        <b>已调整页序</b><span>上传的图片顺序和试卷上印的页码不一致，已按页码重新排列；题目也按试卷上的大题和题号整理好了。</span>
-      </div>
 
       <!-- 筛选与操作 -->
       <div class="wb-row wb-wrap tools">
@@ -131,7 +128,7 @@ import { examGradingApi } from '@/api/examGrading'
 import type { ExamQuestion, FailReason, OverrideResult, PaperDetail, PaperSummary, QuestionResult } from '@/types/examGrading'
 import { FAIL_TEXT } from './constants'
 import { QUESTION_TYPES } from '@/views/wrong-book/constants'
-import { anyPageMoved, applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
+import { applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
 import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
 
@@ -174,7 +171,6 @@ const shown = computed(() => filterQuestions(questions.value, filter.value))
 const groups = computed(() => groupBySection(shown.value))                 // 按试卷上的大题分组显示
 const labels = computed(() => displayLabels(questions.value))                // 试卷原题号可靠就显示原题号
 const failedNos = computed(() => failedPageNos(detail.value?.pages ?? []))
-const pagesMoved = computed(() => anyPageMoved(detail.value?.pages ?? []))
 const candidates = computed(() => wrongBookCandidates(questions.value))
 const progressPct = computed(() => (detail.value?.progress.total ? Math.round((detail.value.progress.done / detail.value.progress.total) * 100) : 0))
 const filterOptions = computed(() => {
