@@ -74,7 +74,7 @@
               <span v-if="isProcessing(it.status)" class="wb-spin" />{{ it.queued ? '排队中' : PAPER_STATUS[it.status].text }}
             </WbTag>
             <span class="recent__subject">{{ it.subject.name }}</span>
-            <span class="recent__stem" :title="it.title">{{ it.title }}</span>
+            <span class="recent__stem" :title="it.title">{{ it.title || '未命名试卷' }}</span>
             <span v-if="it.status === 'graded'" class="recent__acc wb-mono">{{ formatAccuracy(it.accuracy) }}</span>
             <span v-if="it.status === 'failed'" class="recent__fail" :title="FAIL_TEXT[(it.fail_reason ?? 'other') as FailReason]">{{ FAIL_TEXT[(it.fail_reason ?? 'other') as FailReason] }}</span>
             <button v-if="it.status === 'failed'" type="button" class="wb-link" @click.stop="retry(it.id)">重试</button>

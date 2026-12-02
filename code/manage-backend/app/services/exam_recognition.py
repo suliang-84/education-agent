@@ -15,9 +15,10 @@ from app.services.wrong_recognition import extract_json
 QUESTION_TYPES = ("SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "FILL_BLANK", "APPLICATION")
 
 SYSTEM = """你是一名{grade}{subject}老师，正在整理学生的一页已作答试卷（第 {page_no} 页，共 {page_count} 页）。请把这一页上的每道题拆出来，只输出一个 JSON 对象，不要任何多余文字。
-格式：{{"page_number": 2, "page_total": 8, "questions": [ … ], "page_note": "…"}}
+格式：{{"page_number": 2, "page_total": 8, "paper_title": "…", "questions": [ … ], "page_note": "…"}}
 - page_number：这一页上**印着的页码**（如页脚的「第 2 页」「2 / 8」「- 2 -」），整数；页面上没有印页码写 null。注意是试卷上印的，不是我告诉你的第几张图
 - page_total：页码里的总页数（如「2 / 8」里的 8，「共 8 页」），没有写 null
+- paper_title：整张试卷的名称（通常印在第一页最上方，如「2025—2026学年七年级数学期中试卷」），原样抄录；本页上没有试卷名称写 ""
 questions 里每道题的字段：
 - no：试卷上印的题号数字（如 "3"；「第 3 题」「3.」都写 "3"），看不出写 ""
 - section：所属大题标题（如「一、选择题」「二、填空题」），原样抄录；这道题所在的大题标题没出现在本页（承接上一页）也写 ""
@@ -62,6 +63,11 @@ def _int(v, lo: int = 1, hi: int = 999) -> int | None:
     return n if n is not None and lo <= n <= hi else None
 
 
+def _title(v) -> str | None:
+    """试卷名称：去空白、截到 100 字；不是字符串 / 空 → None"""
+    return v.strip()[:100] if isinstance(v, str) and v.strip() else None
+
+
 def parse_page(raw: str, attention_threshold: float = 0.7) -> dict:
     """解析并约束单页识别结果 → {"questions": [...], "page_note", "page_number", "page_total"}（后两项没印为 None）。
     没有题干的条目直接丢弃；返回的题保持页内顺序，带 continues_* 供 merge_pages 用。"""
@@ -97,7 +103,7 @@ def parse_page(raw: str, attention_threshold: float = 0.7) -> dict:
         })
     note = d.get("page_note")
     return {"questions": out, "page_note": note.strip() if isinstance(note, str) and note.strip() else None,
-            "page_number": _int(d.get("page_number")), "page_total": _int(d.get("page_total"))}
+            "page_number": _int(d.get("page_number")), "page_total": _int(d.get("page_total")), "paper_title": _title(d.get("paper_title"))}
 
 
 def _join(a: str | None, b: str | None) -> str | None:

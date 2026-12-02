@@ -273,6 +273,8 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
             if mapping:
                 parsed = {mapping[n]: page for n, page in parsed.items()}
                 logger.info("试卷 {} 按页码调整了页序：{}", paper_id, mapping)
+            if not paper.title:                                    # 没填名称：用试卷上印的名称（按调整后的页序取第一个识别到的）；一个都没识别到就保持为空
+                paper.title = next((parsed[n]["paper_title"] for n in sorted(parsed) if parsed[n].get("paper_title")), "")
             await _merge_continuations(db, paper_id, parsed)
             rows = sorted((await db.execute(select(EgQuestion).where(EgQuestion.paper_id == paper_id).execution_options(populate_existing=True))).scalars().all(),
                           key=lambda x: (x.page_no or 0, x.seq_no))

@@ -34,7 +34,7 @@ def rq(stem, answer="B", **kw):
 
 
 async def make_paper(db, student, n_pages=0, status="recognizing", **kw):
-    p = EgPaper(student_id=student.id, title="测试卷", subject_id=1, grade_code="G8", status=status, page_count=n_pages, **kw)
+    p = EgPaper(**{"student_id": student.id, "title": "测试卷", "subject_id": 1, "grade_code": "G8", "status": status, "page_count": n_pages, **kw})
     db.add(p)
     await db.flush()
     for i in range(1, n_pages + 1):
@@ -524,3 +524,23 @@ async def test_sweep_releases_orphaned_queued_task(rollback_db, student, session
     finally:
         er.start = orig
     assert started == [(pid, "grade")]
+
+
+# ── 试卷名称 ──
+async def test_recognition_fills_empty_title_from_printed_name(rollback_db, student, session_factory, handoffs):
+    p = await make_paper(rollback_db, student, 2, title="")
+    fake = Fake(pages={1: {"questions": [rq("第一题")], "paper_title": " 八年级数学期中试卷 "}, 2: {"questions": [rq("第二题")], "paper_title": "别的标题"}})
+    await exam_runner.run_recognition(p.id, call=fake, session_factory=session_factory)
+    await rollback_db.refresh(p)
+    assert p.title == "八年级数学期中试卷"
+
+
+async def test_recognition_keeps_title_when_not_printed_or_student_named(rollback_db, student, session_factory, handoffs):
+    blank = await make_paper(rollback_db, student, 1, title="")
+    named = await make_paper(rollback_db, student, 1, title="我的卷子")
+    fake = Fake(pages={1: {"questions": [rq("第一题")], "paper_title": "印着的名称"}})
+    await exam_runner.run_recognition(named.id, call=fake, session_factory=session_factory)
+    await exam_runner.run_recognition(blank.id, call=Fake(pages={1: [rq("第一题")]}), session_factory=session_factory)
+    await rollback_db.refresh(blank)
+    await rollback_db.refresh(named)
+    assert (named.title, blank.title) == ("我的卷子", "")

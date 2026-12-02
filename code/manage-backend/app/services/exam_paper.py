@@ -48,10 +48,6 @@ def check_images(images: list[bytes], max_pages: int, max_mb: int) -> list[str]:
     return exts
 
 
-def default_title(subject_name: str, now: datetime) -> str:
-    return f"{subject_name} {now.astimezone(BJ):%m-%d} 试卷"
-
-
 def order_sql(sort: str | None) -> str:
     return SORTS.get(sort or "", SORTS["created_desc"])
 
@@ -124,8 +120,7 @@ async def create_paper(db: AsyncSession, student: Student, subject_code: str, ti
     name = (title or "").strip()
     if len(name) > TITLE_MAX:
         raise AppException(f"试卷名称不能超过 {TITLE_MAX} 字")
-    now = datetime.now(UTC)
-    paper = EgPaper(id=str(uuid.uuid4()), student_id=student.id, title=name or default_title(sub["name"], now), subject_id=sub["id"],
+    paper = EgPaper(id=str(uuid.uuid4()), student_id=student.id, title=name, subject_id=sub["id"],
                     grade_code=(grade_code or student.grade or None), status="recognizing", page_count=len(images))
     written: list = []
     try:

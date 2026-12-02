@@ -73,10 +73,6 @@ def test_check_images_rejects_bad_input(images):
         exam_paper.check_images(images, 8, 8)
 
 
-def test_default_title_uses_beijing_date():
-    assert exam_paper.default_title("数学", datetime(2026, 12, 1, 17, 0, tzinfo=UTC)) == "数学 12-02 试卷"      # 北京时间已过零点
-
-
 def test_sort_whitelist():
     assert exam_paper.order_sql("accuracy_asc").startswith("p.accuracy ASC NULLS LAST")
     assert exam_paper.order_sql("accuracy_desc").startswith("p.accuracy DESC NULLS LAST")
@@ -88,7 +84,7 @@ async def test_create_paper_writes_paper_pages_task_and_files(rollback_db, stude
     monkeypatch.setattr(exam_grading_config, "load", cfg())
     p = await exam_paper.create_paper(rollback_db, student, "MATH", None, None, [PNG, JPG])
     assert p.status == "recognizing" and p.page_count == 2 and p.student_id == student.id
-    assert p.title.startswith("数学 ") and p.title.endswith("试卷")
+    assert p.title == ""                     # 没填名称：留空，等识别出试卷上印的名称再填
     pages = (await rollback_db.execute(select(EgPage).where(EgPage.paper_id == p.id).order_by(EgPage.page_no))).scalars().all()
     assert [x.page_no for x in pages] == [1, 2]
     assert all(x.image_path.startswith("exam_grading/") and (wrong_files.PRIVATE_ROOT / x.image_path).is_file() for x in pages)

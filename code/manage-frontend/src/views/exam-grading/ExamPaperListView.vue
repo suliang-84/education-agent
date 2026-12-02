@@ -31,44 +31,25 @@
 
         <el-table-column type="selection" width="46" />
 
-        <!-- 展开行：各判定题数、入本情况、失败原因 -->
-        <el-table-column type="expand">
-          <template #default="{ row }">
-            <div class="expand-panel">
-              <template v-if="row.status === 'graded'">
-                <div class="wb-row wb-wrap">
-                  <template v-for="c in COUNTS" :key="c.key">
-                    <template v-if="row[c.field]">
-                      <ExamResultTag :result="c.key" /><b class="num expand-n">{{ row[c.field] }}</b>
-                    </template>
-                  </template>
-                </div>
-                <div class="expand-line wb-muted">
-                  错题 <b class="num">{{ row.wrong_total ?? 0 }}</b> 道，已加入错题本 <b class="num">{{ row.in_book_count ?? 0 }}</b> 道
-                  <template v-if="row.unjudged_count">；有 {{ row.unjudged_count }} 题 AI 没把握，请进入结果页对照参考答案自评</template>
-                </div>
-              </template>
-              <div v-else-if="row.status === 'failed'" class="expand-line expand-fail">{{ FAIL_TEXT[(row.fail_reason ?? 'other') as FailReason] }}</div>
-              <div v-else-if="row.status === 'to_check'" class="expand-line wb-muted">识别完成，共 {{ row.question_count }} 题。请核对识别结果后点「确认并批改」。</div>
-              <div v-else class="expand-line wb-muted">{{ row.queued ? '前面还有试卷在处理，排队中。' : '正在处理，通常需要 1 分钟左右。' }}</div>
-              <div class="expand-line wb-muted">
-                上传于 {{ dayjs(row.created_at).format('YYYY-MM-DD HH:mm') }}<template v-if="row.graded_at">，批改于 {{ dayjs(row.graded_at).format('YYYY-MM-DD HH:mm') }}</template>
-              </div>
-            </div>
-          </template>
-        </el-table-column>
-
         <el-table-column label="序号" width="60" align="center">
           <template #default="{ $index }"><span class="num" style="color:var(--text-3);font-size:12px">{{ (q.page - 1) * q.limit + $index + 1 }}</span></template>
         </el-table-column>
 
-        <el-table-column label="试卷" min-width="260">
+        <!-- 名称是 AI 从试卷上识别出来的；还没识别（或试卷上没印名称）时为空 -->
+        <el-table-column label="试卷名称" min-width="240">
           <template #default="{ row }">
-            <el-tooltip :content="row.title" placement="top-start" :show-after="300" effect="light">
+            <el-tooltip v-if="row.title" :content="row.title" placement="top-start" :show-after="300" effect="light">
               <span class="stem-text pname" @click="open(row)">{{ row.title }}</span>
             </el-tooltip>
-            <div class="psub">{{ row.subject.name }} · {{ row.page_count }} 页</div>
           </template>
+        </el-table-column>
+
+        <el-table-column label="科目" width="80" align="center">
+          <template #default="{ row }"><span style="color:var(--text-2)">{{ row.subject.name }}</span></template>
+        </el-table-column>
+
+        <el-table-column label="图片数量" width="90" align="center">
+          <template #default="{ row }"><span class="num">{{ row.page_count }}</span></template>
         </el-table-column>
 
         <el-table-column label="上传时间" width="120" align="center">
@@ -94,7 +75,8 @@
         <!-- 状态：图标 + 文字同色（同测试题管理的启用状态） -->
         <el-table-column label="状态" width="120" align="center">
           <template #default="{ row }">
-            <span class="status-flag" :style="{ color: PAPER_STATUS[row.status as PaperStatus].color }">
+            <span class="status-flag" :style="{ color: PAPER_STATUS[row.status as PaperStatus].color }"
+                  :title="row.status === 'failed' ? FAIL_TEXT[(row.fail_reason ?? 'other') as FailReason] : undefined">
               <span v-if="isProcessing(row.status)" class="wb-spin" />
               <SvgIcon v-else :name="PAPER_STATUS[row.status as PaperStatus].icon!" :size="16" />
               {{ row.queued ? '排队中' : PAPER_STATUS[row.status as PaperStatus].text }}
@@ -146,7 +128,6 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import ExamResultTag from '@/components/exam-grading/ExamResultTag.vue'
 import { examGradingApi } from '@/api/examGrading'
 import type { FailReason, PaperListItem, PaperStatus, QuestionResult } from '@/types/examGrading'
 import { SUBJECTS } from '@/views/wrong-book/constants'
@@ -163,10 +144,6 @@ const loading = ref(false)
 const selected = ref<PaperListItem[]>([])
 let reqId = 0
 
-const COUNTS: { key: QuestionResult; field: 'correct_count' | 'wrong_count' | 'partial_count' | 'blank_count' | 'unjudged_count' }[] = [
-  { key: 'correct', field: 'correct_count' }, { key: 'wrong', field: 'wrong_count' }, { key: 'partial', field: 'partial_count' },
-  { key: 'blank', field: 'blank_count' }, { key: 'unjudged', field: 'unjudged_count' },
-]
 
 const hasFilter = computed(() => !!(q.subject_code || q.status.length || q.range || q.keyword.trim()))
 
@@ -269,17 +246,11 @@ async function doRegrade() {
 <style scoped>
 .pname { cursor: pointer; font-weight: 600; }
 .pname:hover { color: var(--indigo); }
-.psub { margin-top: 2px; font-size: 12px; color: var(--text-3); }
 .stem-text { display: block; max-width: 100%; font-size: 13.5px; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .status-flag { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
 
 /* 展开行：不跟随表格行 hover 变色（同测试题管理） */
-.expand-panel { padding: 6px 20px 12px 56px; background: var(--bg-surface); display: flex; flex-direction: column; gap: 8px; }
-.expand-n { margin: 0 8px 0 -2px; color: var(--text-1); }
-.expand-line { font-size: 12.5px; line-height: 1.6; }
-.expand-fail { color: var(--red); }
-:deep(.el-table__expanded-cell) { background: var(--bg-surface) !important; }
 /* 图标按钮悬停不出现底色 / 描边（同训练题管理） */
 :deep(.btn-no-hover:hover) { background: transparent !important; border-color: transparent !important; }
 </style>
