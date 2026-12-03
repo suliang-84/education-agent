@@ -86,6 +86,10 @@ class EgQuestion(Base, TimestampMixin):
     has_figure: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     recog_confidence: Mapped[Decimal | None] = mapped_column(Numeric(3, 2), nullable=True)
     needs_check: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    figure_status: Mapped[str] = mapped_column(String(10), nullable=False, default="none")     # 题图重画：none（没做 / 不需要）/ pending / ok / failed
+    figure_path: Mapped[str | None] = mapped_column(String(255), nullable=True)             # 重画成功的图（私有存储 key）
+    figure_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)              # geometry / circuit / function / 其它（不支持重画的类型）
+    figure_score: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)           # 对比校验分（0~10）
     knowledge_point_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     unmapped_kps: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     reference_answer: Mapped[str | None] = mapped_column(Text, nullable=True)

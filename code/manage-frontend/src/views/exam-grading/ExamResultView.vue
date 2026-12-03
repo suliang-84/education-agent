@@ -83,7 +83,7 @@
           <template v-for="g in groups" :key="g.title ?? '_none'">
             <div v-if="g.title" class="sec"><b>{{ g.title }}</b><span class="wb-muted">共 {{ g.items.length }} 题</span></div>
             <ExamQuestionCard v-for="q in g.items" :key="q.id" :q="q" :label="labels[q.id]" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
-                              @override="onOverride" @rejudge="onRejudge" @correct="openCorrect" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" />
+                              @override="onOverride" @rejudge="onRejudge" @correct="openCorrect" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" @redraw-figure="onRedrawFigure" />
           </template>
         </div>
       </div>
@@ -139,7 +139,7 @@ import { examGradingApi } from '@/api/examGrading'
 import type { ExamQuestion, FailReason, OverrideResult, PaperDetail, PaperSummary, QuestionResult } from '@/types/examGrading'
 import { FAIL_TEXT, RESULT_META } from './constants'
 import { QUESTION_TYPES } from '@/views/wrong-book/constants'
-import { applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, importResultText, isProcessing, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
+import { applyUpdate, displayLabels, failedPageNos, filterQuestions, formatAccuracy, groupBySection, hasPendingFigures, importResultText, isProcessing, keepFigureUrls, paperRoute, pollInterval, wrongBookCandidates, type QuestionFilter } from './examLogic'
 import { useExamPolling } from './useExamPolling'
 import '@/views/wrong-book/wrongBook.css'
 
@@ -173,9 +173,10 @@ async function load() {
     router.replace(paperRoute(d))
     return
   }
+  d.questions = keepFigureUrls(detail.value?.questions, d.questions)
   detail.value = d
 }
-const { refresh } = useExamPolling(load, () => !!detail.value && isProcessing(detail.value.status), pollInterval('detail'))
+const { refresh } = useExamPolling(load, () => !!detail.value && (isProcessing(detail.value.status) || hasPendingFigures(detail.value.questions)), pollInterval('detail'))
 
 const questions = computed(() => detail.value?.questions ?? [])
 const shown = computed(() => filterQuestions(questions.value, filter.value))
@@ -258,6 +259,13 @@ async function onRejudge(q: ExamQuestion) {
     applyResp(await examGradingApi.rejudge(paperId, q.id, note))
     ElMessage.success('AI 已重新判定')
   } catch { /* 拦截器已提示 */ } finally { busy[q.id] = null }
+}
+
+async function onRedrawFigure(q: ExamQuestion) {
+  try {
+    await examGradingApi.redrawFigures(paperId, [q.id])
+    await refresh()                                           // 题图变成「生成中」，之后由轮询刷新
+  } catch { /* 拦截器已提示 */ }
 }
 
 function openCorrect(q: ExamQuestion) {

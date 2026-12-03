@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ExamQuestion, PaperDetail, PaperPage, PaperSummary, QuestionUpdateResp } from '@/types/examGrading'
 import {
-  anyPageMoved, applyUpdate, canPartial, canRejudgeQuestion, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, displayLabels, failedPageNos, groupBySection, importResultText, isImageFile, isProcessing, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
+  anyPageMoved, applyUpdate, canPartial, canRejudgeQuestion, canProofread, clampZoom, filterQuestions, fitSize, formatAccuracy, displayLabels, failedPageNos, groupBySection, hasPendingFigures, importResultText, isImageFile, isProcessing, keepFigureUrls, moveItem, pageLabel, paperRoute, pickImages, pollInterval, recognizeProgress, stepPage, summaryText, wrongBookCandidates,
 } from './examLogic'
 
 describe('fitSize 按长边等比缩小，不放大', () => {
@@ -285,5 +285,27 @@ describe('页序是否被调整过', () => {
     expect(anyPageMoved([pg(1, 2), pg(2, 1)])).toBe(true)
     expect(anyPageMoved([pg(1, 1), pg(2, 2)])).toBe(false)
     expect(anyPageMoved([])).toBe(false)
+  })
+})
+
+describe('题图重画：轮询与地址沿用', () => {
+  const fq = (id: string, status: string | null, url: string | null = null) =>
+    ({ id, figure: status ? { status, url, kind: 'geometry' } : null }) as unknown as ExamQuestion
+  it('有题图在生成（pending）就要继续轮询，其它状态不用', () => {
+    expect(hasPendingFigures([fq('a', 'ok', 'u'), fq('b', 'pending')])).toBe(true)
+    expect(hasPendingFigures([fq('a', 'ok', 'u'), fq('b', 'failed'), fq('c', 'none'), fq('d', null)])).toBe(false)
+    expect(hasPendingFigures([])).toBe(false)
+  })
+  it('轮询刷新时已成功的题图沿用原来的地址，避免图跟着重新加载', () => {
+    const prev = [fq('a', 'ok', 'old-a'), fq('b', 'pending')]
+    const next = [fq('a', 'ok', 'new-a'), fq('b', 'ok', 'new-b')]
+    const out = keepFigureUrls(prev, next)
+    expect(out[0].figure?.url).toBe('old-a')
+    expect(out[1].figure?.url).toBe('new-b')                    // 刚生成好的用新地址
+  })
+  it('第一次加载、或没有可沿用的地址时原样返回', () => {
+    const next = [fq('a', 'ok', 'new-a'), fq('b', null)]
+    expect(keepFigureUrls(undefined, next)).toBe(next)
+    expect(keepFigureUrls([fq('a', 'failed')], next)[0].figure?.url).toBe('new-a')
   })
 })

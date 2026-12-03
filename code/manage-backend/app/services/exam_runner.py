@@ -19,6 +19,7 @@ from app.core import llm
 from app.core.database import AsyncSessionLocal
 from app.models.exam import EgPage, EgPaper, EgQuestion, EgTask
 from app.services import (
+    exam_figure,
     exam_grading,
     exam_grading_config,
     exam_paper,
@@ -315,7 +316,12 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
             logger.warning("试卷识别失败 paper={} err={!r}", paper_id, e)
             _fail(paper, task, "recognize", *fail_reason_of(e))
         _finish_task(task, started, usage, meta["model"])
+        figures = False
+        if paper.status == "grading" and exam_figure.AUTO:          # 识别成功：含图题的图在后台重画（和判分互不阻塞）；新识别的题才会被标记，已经做过的不重做
+            figures = await exam_figure.mark_pending(db, paper_id) > 0
         await db.commit()
+        if figures:
+            exam_figure.spawn(paper_id, call=call, session_factory=sf)
         await _kick(db, student_id, call, sf)
         await db.commit()
 
@@ -448,6 +454,7 @@ async def release_queue(db: AsyncSession, student_id: int) -> list[tuple[str, st
 async def sweep_stuck(session_factory=None, now: datetime | None = None, call=None) -> int:
     """处理中超过 10 分钟的试卷（服务重启、任务中断）置为失败，学生可重试；排队中的不算。返回置失败的份数"""
     sf = session_factory or AsyncSessionLocal
+    await exam_figure.sweep_pending(sf, now)
     cutoff = (now or datetime.now(UTC)) - timedelta(minutes=STUCK_MINUTES)
     async with sf() as db:
         rows = (await db.execute(text("""

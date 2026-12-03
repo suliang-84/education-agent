@@ -14,6 +14,7 @@ from app.core.response import ok_response
 from app.dependencies import get_current_web_student
 from app.models.student import Student
 from app.services import (
+    exam_figure,
     exam_grading_config,
     exam_paper,
     exam_review,
@@ -22,6 +23,10 @@ from app.services import (
 )
 
 router = APIRouter()
+
+
+class FigureRedrawReq(BaseModel):
+    question_ids: list[str] | None = None
 
 
 class RenameReq(BaseModel):
@@ -145,6 +150,18 @@ async def regrade(paper_id: str, bg: BackgroundTasks, body: RegradeReq | None = 
     status = paper.status
     await _commit_and_start(db, bg, student.id)
     return ok_response({"status": status})
+
+
+@router.post("/papers/{paper_id}/figures/redraw", summary="重画含图题的图（缺省 = 全部还没做过 / 失败的含图题）；后台异步，返回已排队的题数")
+async def redraw_figures(paper_id: str, bg: BackgroundTasks, body: FigureRedrawReq | None = None, student: Student = Depends(get_current_web_student),
+                         db: AsyncSession = Depends(get_db)):
+    paper = await exam_paper.owned_paper(db, paper_id, student.id)
+    n = await exam_figure.mark_pending(db, paper.id, body.question_ids if body else None, retry=True)
+    pid = paper.id
+    await db.commit()
+    if n:
+        bg.add_task(exam_figure.run_paper, pid)
+    return ok_response({"pending": n})
 
 
 @router.post("/papers/{paper_id}/confirm", summary="确认校对并开始判分")

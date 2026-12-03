@@ -61,12 +61,13 @@ def clean_title(title: str | None) -> str:
     return t
 
 
-def question_view(q: EgQuestion, *, graded: bool, kp_names: dict[int, str], record_id: str | None, rejudge_limit: int) -> dict:
+def question_view(q: EgQuestion, *, graded: bool, kp_names: dict[int, str], record_id: str | None, rejudge_limit: int, figure_url: str | None = None) -> dict:
     """一道题给前端的样子；没批改完（校对中 / 判分中）不返回判定相关字段"""
     eligible = graded and exam_grading.is_wrong_book_eligible(q.result)
     return {
         "id": q.id, "seq_no": q.seq_no, "paper_no": q.paper_no, "page_no": q.page_no, "section_title": q.section_title, "question_type": q.question_type,
         "stem_text": q.stem_text, "student_answer": q.student_answer, "is_blank": q.is_blank, "has_figure": q.has_figure,
+        "figure": {"status": q.figure_status or "none", "url": figure_url, "kind": q.figure_kind} if q.has_figure else None,       # 重画的题图（仅示意，判分仍用原图）
         "needs_check": q.needs_check,
         "knowledge_points": [{"id": k, "name": kp_names[k]} for k in (q.knowledge_point_ids or []) if k in kp_names] if graded else [],
         "unmapped_knowledge_points": (q.unmapped_kps or []) if graded else [],
@@ -222,7 +223,10 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
     kp_ids = sorted({k for q in questions for k in (q.knowledge_point_ids or [])})
     kp_names = {r[0]: r[1] for r in (await db.execute(text("SELECT id, name FROM knowledge_points WHERE id = ANY(CAST(:ids AS bigint[]))"), {"ids": kp_ids})).all()} if kp_ids else {}
     in_book = await in_book_map(db, [q.id for q in questions])
-    views = [question_view(q, graded=graded, kp_names=kp_names, record_id=in_book.get(q.id), rejudge_limit=cfg["rejudge_limit"]) for q in questions]
+    now = datetime.now(UTC)
+    secret = wrong_files_secret()
+    views = [question_view(q, graded=graded, kp_names=kp_names, record_id=in_book.get(q.id), rejudge_limit=cfg["rejudge_limit"],
+                           figure_url=wrong_files.signed_url_for(q.figure_path, now, secret) if q.figure_status == "ok" else None) for q in questions]
     wrong_total = sum(1 for q in questions if exam_grading.is_wrong_book_eligible(q.result)) if graded else None
     summary = {
         "question_count": paper.question_count or len(questions),
@@ -233,8 +237,6 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
         "wrong_total": wrong_total, "in_book_count": len(in_book) if graded else None,
     }
     queued = bool((await db.execute(text("SELECT EXISTS (SELECT 1 FROM eg_tasks WHERE paper_id = :p AND status = 'queued')"), {"p": paper.id})).scalar_one())
-    now = datetime.now(UTC)
-    secret = wrong_files_secret()
     return {
         "id": paper.id, "title": paper.title, "subject": dict(sub) if sub else None, "grade_code": paper.grade_code, "status": paper.status,
         "figure_grading": bool(cfg.get("figure_grading", True)),      # 后台是否开着「带图判题」：前端据此决定含图题要不要显示「AI 重判」

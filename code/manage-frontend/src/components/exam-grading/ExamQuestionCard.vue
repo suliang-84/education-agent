@@ -9,6 +9,18 @@
     </div>
 
     <div class="qcard__stem">{{ q.stem_text }}</div>
+    <div v-if="q.figure" class="qcard__fig" :class="`is-${q.figure.status}`">
+      <template v-if="q.figure.status === 'ok' && q.figure.url">
+        <el-image class="qcard__figimg" :src="q.figure.url" :preview-src-list="[q.figure.url]" preview-teleported fit="contain" alt="题图（示意）" />
+        <div class="wb-muted qcard__figcap">示意图，以试卷原图为准<template v-if="q.page_no"> · <button type="button" class="wb-link" @click="emit('view-page', q)">查看原图</button></template></div>
+      </template>
+      <div v-else-if="q.figure.status === 'pending'" class="wb-muted qcard__figwait">题图生成中…</div>
+      <div v-else class="wb-row wb-wrap qcard__figfail">
+        <span class="wb-muted">这张图暂未能还原，请查看试卷原图</span>
+        <button v-if="q.page_no" type="button" class="wb-link" @click="emit('view-page', q)">查看第 {{ q.page_no }} 页原图</button>
+        <button type="button" class="wb-link" @click="emit('redraw-figure', q)">{{ q.figure.status === 'none' ? '生成示意图' : '重新生成' }}</button>
+      </div>
+    </div>
     <div class="qcard__ans"><span class="wb-muted">我的作答：</span>{{ q.is_blank || !q.student_answer ? '未作答' : q.student_answer }}</div>
     <div v-if="q.result && q.wrong_reason" class="wb-callout qcard__why" :style="{ '--c': q.result === 'unjudged' ? 'var(--indigo)' : 'var(--red)' }">
       <b>{{ q.result === 'unjudged' ? '说明' : '判错说明' }}</b><span>{{ q.wrong_reason }}</span>
@@ -91,6 +103,7 @@ const emit = defineEmits<{
   (e: 'add-book', q: ExamQuestion): void
   (e: 'open-book', q: ExamQuestion): void
   (e: 'view-page', q: ExamQuestion): void
+  (e: 'redraw-figure', q: ExamQuestion): void
 }>()
 
 const open = ref(props.q.result === 'unjudged')
@@ -106,6 +119,12 @@ const canRejudge = computed(() => canRejudgeQuestion(props.q, props.figureGradin
 .qcard__head b { color: var(--text-1); }
 .qcard__type { font-size: 12.5px; }
 .qcard__stem { white-space: pre-wrap; word-break: break-word; line-height: 1.7; color: var(--text-1); }
+.qcard__fig { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-muted); border: 1px solid var(--border); }
+.qcard__figimg { display: block; max-width: 100%; border-radius: 6px; background: var(--bg-surface); }
+.qcard__figimg :deep(img) { max-height: 220px; width: auto; max-width: 100%; }
+.qcard__figcap, .qcard__figwait { margin-top: 6px; font-size: 12px; }
+.qcard__figwait { margin-top: 0; }
+.qcard__figfail { gap: 12px; font-size: 13px; }
 .qcard__ans { font-size: 13.5px; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
 .qcard__why { padding: 8px 12px; }
 .qcard__fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--indigo); cursor: pointer; }

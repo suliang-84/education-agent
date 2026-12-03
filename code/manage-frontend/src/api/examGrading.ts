@@ -48,6 +48,10 @@ export const examGradingApi = {
   correct: (id: string, qid: string, body: { stem_text?: string; student_answer?: string | null; question_type?: string | null; is_blank?: boolean }): Promise<QuestionUpdateResp> =>
     http.post(`/exam-grading/papers/${id}/questions/${qid}/correct`, body, { timeout: REJUDGE_TIMEOUT }),
 
+  /** 重画含图题的图（后台异步，返回已排队的题数）；questionIds 缺省 = 全部还没做过 / 失败的含图题 */
+  redrawFigures: (id: string, questionIds?: string[]): Promise<{ pending: number }> =>
+    http.post(`/exam-grading/papers/${id}/figures/redraw`, { question_ids: questionIds ?? null }),
+
   // 加入错题本
   toWrongBook: (id: string, qid: string): Promise<{ wrong_record_id: string }> => http.post(`/exam-grading/papers/${id}/questions/${qid}/to-wrong-book`),
   /** questionIds 缺省 = 全部可入本且未入本的题 */

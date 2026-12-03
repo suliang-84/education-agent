@@ -16,6 +16,9 @@ dependencies = [
     "redis[asyncio]>=5.2.0",
     "loguru>=0.7.3",
     "python-multipart>=0.0.12",
+    "pillow>=13.0.0",
+    "numpy>=2.5.5",
+    "matplotlib>=3.11.2",
 ]
 
 [project.optional-dependencies]

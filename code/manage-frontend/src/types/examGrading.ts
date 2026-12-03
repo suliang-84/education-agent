@@ -38,11 +38,17 @@ export interface PaperListParams {
 
 export interface KnowledgePointRef { id: number; name: string }
 
+/** 题图重画状态：none 还没做 / pending 生成中 / ok 成功（url 可用）/ failed 未能还原 */
+export type FigureStatus = 'none' | 'pending' | 'ok' | 'failed'
+export interface QuestionFigure { status: FigureStatus; url: string | null; kind: string | null }
+
 export interface ExamQuestion {
   id: string; seq_no: number
   /** 试卷上印的原题号（识别出来的，没读到为 null） */
   paper_no: string | null; page_no: number | null; section_title: string | null; question_type: QuestionType | null
   stem_text: string; student_answer: string | null; is_blank: boolean; has_figure: boolean
+  /** 含图题的重画图（仅示意，判分仍用原图）；不含图的题为 null */
+  figure: QuestionFigure | null
   /** 识别把握低，校对页标「建议核对」 */
   needs_check: boolean
   knowledge_points: KnowledgePointRef[]; unmapped_knowledge_points: (string | number)[]

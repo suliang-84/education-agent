@@ -20,6 +20,21 @@ export function isProcessing(status: PaperStatus): boolean {
   return status === 'recognizing' || status === 'grading'
 }
 
+/** 有题图还在后台生成：详情页要继续轮询，生成完了图才会出现 */
+export function hasPendingFigures(questions: ExamQuestion[]): boolean {
+  return questions.some((q) => q.figure?.status === 'pending')
+}
+
+/** 轮询刷新时沿用已有的题图地址：每次取详情都会签发新的临时地址，不沿用的话图会跟着每次轮询重新加载闪一下 */
+export function keepFigureUrls(prev: ExamQuestion[] | undefined, next: ExamQuestion[]): ExamQuestion[] {
+  if (!prev?.length) return next
+  const old = new Map(prev.map((q) => [q.id, q.figure]))
+  return next.map((q) => {
+    const o = old.get(q.id)
+    return q.figure?.status === 'ok' && o?.status === 'ok' && o.url ? { ...q, figure: { ...q.figure, url: o.url } } : q
+  })
+}
+
 /** 只有待校对状态能改题干和作答（判分完成后不允许再改） */
 export function canProofread(status: PaperStatus): boolean {
   return status === 'to_check'

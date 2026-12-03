@@ -22,6 +22,13 @@ def _cleanup_page_files():
             f.unlink()
 
 
+@pytest.fixture(autouse=True)
+def _no_auto_figures(monkeypatch):
+    """识别完成后的题图重画默认关掉：别的测试里的假模型不认识重画的提示词，后台任务也会在测试结束后继续跑"""
+    from app.services import exam_figure
+    monkeypatch.setattr(exam_figure, "AUTO", False)
+
+
 def cfg(**kw):
     async def load(db):
         return {**exam_grading_config.DEFAULTS, **kw}

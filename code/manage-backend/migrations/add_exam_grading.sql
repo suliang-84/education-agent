@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS eg_questions (
     has_figure           BOOLEAN       NOT NULL DEFAULT FALSE,
     recog_confidence     NUMERIC(3,2),
     needs_check          BOOLEAN       NOT NULL DEFAULT FALSE,
+    figure_status        VARCHAR(10)   NOT NULL DEFAULT 'none',      -- 题图重画：none / pending / ok / failed
+    figure_path          VARCHAR(255),                               -- 重画成功的图（私有存储 key）
+    figure_kind          VARCHAR(20),                                -- geometry / circuit / function / 其它
+    figure_score         SMALLINT,                                   -- 对比校验分 0~10
     knowledge_point_ids  JSONB         NOT NULL DEFAULT '[]',
     unmapped_kps         JSONB         NOT NULL DEFAULT '[]',
     reference_answer     TEXT,
