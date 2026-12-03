@@ -11,7 +11,7 @@
         <WbTag v-if="selRow" :color="CHECK_COLOR[selRow.check_status]">{{ checking ? '自检中…' : CHECK_TEXT[selRow.check_status] }}</WbTag>
         <!-- 状态感知：自检通过后这里变成「提交审核」，提交后变成「审核」「启用」「停用」，全部就地完成 -->
         <LabFlowBar :lab="lab" :pending="checking || sending" @changed="reloadLab" @ai="onFlowAi" />
-        <span class="hd__quota" :class="{ 'is-low': quota && quota.left <= 3 }" :title="`每位管理员每天最多 ${quota?.limit ?? 30} 次，失败和自动重试也计入`">今日额度 <b class="wb-mono">{{ quota?.used ?? 0 }} / {{ quota?.limit ?? 30 }}</b></span>
+        <span class="hd__quota" :class="{ 'is-low': quota && quota.left <= 3 }" :title="`每位管理员每天最多用 AI 修改 ${quota?.limit ?? 30} 个实验；同一个实验当天内改多少次都只算一次，自动修复不计`">今日已用 <b class="wb-mono">{{ quota?.used ?? 0 }} / {{ quota?.limit ?? 30 }}</b> 个实验</span>
       </div>
 
       <!-- 实验信息 -->
@@ -40,7 +40,7 @@
               </div>
             </div>
             <template v-for="m in messages" :key="m.id">
-              <div v-if="m.role === 'user'" class="msg msg--user"><div class="msg__b">{{ m.content }}</div></div>
+              <div v-if="m.role === 'user'" class="msg msg--user"><div class="msg__b" :class="{ 'is-fix': m.is_fix }">{{ m.is_fix ? '自检发现问题，自动让 AI 修复' : m.content }}</div></div>
               <div v-else class="msg msg--ai" :class="{ 'is-fail': m.failed }">
                 <div class="msg__av"><SvgIcon name="sparkle" :size="14" /></div>
                 <div class="msg__body">
@@ -52,7 +52,7 @@
             </template>
             <div v-if="sending" class="msg msg--ai">
               <div class="msg__av is-spin"><SvgIcon name="sparkle" :size="14" /></div>
-              <div class="msg__body"><div class="msg__b">AI 正在设计实验…已用 {{ elapsed }} 秒。{{ deep ? '深度思考通常需要 1～3 分钟' : '通常几秒到半分钟' }}，请不要关闭页面。</div></div>
+              <div class="msg__body"><div class="msg__b">{{ autoFixing ? '自检发现问题，AI 正在自动修复（不占用次数）…' : 'AI 正在设计实验…' }}已用 {{ elapsed }} 秒。{{ deep ? '深度思考通常需要 1～3 分钟' : '通常几秒到半分钟' }}，请不要关闭页面。</div></div>
             </div>
           </div>
           <div class="ai__input">
@@ -72,7 +72,7 @@
             <div v-if="selRow?.check_status === 'fail'" class="ai__fail">
               <b>自检未通过：</b>
               <span v-for="(i, k) in (selVersion.check_report?.issues ?? []).slice(0, 4)" :key="k"><code>{{ i.path || '整体' }}</code>{{ i.message }}</span>
-              <el-button size="small" type="primary" plain :disabled="sending" @click="fixByAi">让 AI 修复</el-button>
+              <el-button size="small" type="primary" plain :disabled="sending" @click="fixByAi()">让 AI 修复</el-button>
             </div>
             <div v-else-if="selRow?.check_status === 'pass'" class="ai__ok">自检通过：结构、表达式、数值稳定性都没问题。提交审核前，请先自己在下面的预览里调一调参数。</div>
           </div>
@@ -112,6 +112,8 @@ const quota = ref<AiQuota>()
 const draft = ref('')
 const deep = ref(false)
 const sending = ref(false)
+const autoFixing = ref(false)       // 自检没通过时自动让 AI 修复（不计额度，最多 3 轮）
+let autoFixRound = 0
 const elapsed = ref(0)
 const selId = ref<number | null>(null)
 const selVersion = ref<LabVersionFull | null>(null)
@@ -156,22 +158,27 @@ async function runCheck(v: LabVersionFull) {
   } catch { /* 已提示 */ } finally { checking.value = false }
 }
 
-async function send(text?: string) {
+async function send(text?: string, fix = false) {
   const msg = (text ?? draft.value).trim()
   if (!msg || sending.value) return
-  sending.value = true; elapsed.value = 0
+  sending.value = true; elapsed.value = 0; autoFixing.value = fix
+  if (!fix) autoFixRound = 0          // 人发起的新一轮：自动修复次数重新计
   timer = window.setInterval(() => (elapsed.value += 1), 1000)
   messages.value = [...messages.value, { id: -1, role: 'user', content: msg, assumptions: null, version_id: null, version_no: null, failed: false, created_at: new Date().toISOString() }]
   if (text === undefined) draft.value = ''
   scrollDown()
+  let generated = false
   try {
-    const r = await labManageApi.aiChat(id, msg, deep.value)
+    const r = await labManageApi.aiChat(id, msg, deep.value, fix)
     await Promise.all([loadSession(), reloadLab()])
     await select(r.version_id)
-    ElMessage.success(`已生成 v${r.version_no}（${r.mode === 'patch' ? '局部修改' : '完整规格'}）`)
+    generated = true
+    ElMessage.success(fix ? `已自动修复，生成 v${r.version_no}` : `已生成 v${r.version_no}（${r.mode === 'patch' ? '局部修改' : '完整规格'}）`)
   } catch {
     await Promise.all([loadSession().catch(() => {}), reloadLab().catch(() => {})])      // 失败也记了一条消息、占用了额度
-  } finally { sending.value = false; clearInterval(timer) }
+  } finally { sending.value = false; autoFixing.value = false; clearInterval(timer) }
+  // 生成后自检没通过：自动让 AI 修复，最多 3 轮，不计入额度；还不行就停下，由人决定
+  if (generated && selVersion.value?.check_status === 'fail' && autoFixRound < 3) { autoFixRound += 1; await fixByAi(true) }
 }
 
 /** 流程条上的「AI 修复 / 去自检」：已经在这个页面里了——有问题就直接让 AI 修，没自检过就立刻自检 */
@@ -181,9 +188,10 @@ function onFlowAi() {
   if (v.check_status === 'fail') fixByAi()
   else if (v.check_status === 'none') runCheck(v)
 }
-function fixByAi() {
+function fixByAi(auto = false) {
   const issues = selVersion.value?.check_report?.issues ?? []
-  send(`框架自检发现下面这些问题，请修复（只改有问题的地方，优先用 patch）：\n${issues.slice(0, 10).map((i) => `- ${i.path || '整体'}：${i.message}`).join('\n')}`)
+  if (!auto) autoFixRound = 0
+  return send(`框架自检发现下面这些问题，请修复（只改有问题的地方，优先用 patch）：\n${issues.slice(0, 10).map((i) => `- ${i.path || '整体'}：${i.message}`).join('\n')}`, true)
 }
 
 onMounted(async () => {
@@ -219,6 +227,7 @@ onBeforeUnmount(() => clearInterval(timer))
 .msg { display: flex; gap: 8px; }
 .msg--user { justify-content: flex-end; }
 .msg--user .msg__b { max-width: 88%; padding: 8px 12px; border-radius: 8px 8px 2px 8px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; color: #fff; background: linear-gradient(135deg, #7aa2ff, #5e8df9); }
+.msg--user .msg__b.is-fix { font-size: 12.5px; color: var(--text-2); background: color-mix(in srgb, var(--text-3) 14%, transparent); }
 .msg__av { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; background: linear-gradient(135deg, var(--indigo), #8b5cf6); }
 .msg__av.is-spin { animation: ai-pulse 1.2s ease-in-out infinite; }
 @keyframes ai-pulse { 50% { opacity: 0.45; transform: scale(0.92); } }

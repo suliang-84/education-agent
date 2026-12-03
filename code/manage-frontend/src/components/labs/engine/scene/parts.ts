@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { Num, PartSpec, Vec3 } from '../spec/types'
 import type { Simulation } from '../solver/simulation'
 
@@ -79,8 +80,10 @@ function make(p: AnyPart, sim: Simulation, updaters: Updater[], inter?: Interact
     }
     case 'plane': {
       const pv = new THREE.Group(); pv.position.y = p.y ?? 0
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), Object.assign(makeMaterial(p.material, col(p.color, '#c9d1dc')), { side: THREE.DoubleSide }))
-      const [w, d] = p.size ?? [8, 8]; m.scale.set(w, d, 1); m.rotation.x = -Math.PI / 2
+      const [w, d] = p.size ?? [8, 8]
+      // 地砖 / 草地 / 水泥等纹理按尺寸重复（约每 1.5 个单位重复一次），否则大平面上的纹理会被拉糊
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), Object.assign(makeMaterial(p.material, col(p.color, '#c9d1dc'), [Math.max(1, Math.round(w / 1.5)), Math.max(1, Math.round(d / 1.5))]), { side: THREE.DoubleSide }))
+      m.scale.set(w, d, 1); m.rotation.x = -Math.PI / 2
       pv.add(m); return { obj: pv, primary: pv }
     }
     case 'box': case 'cylinder': case 'cone': case 'torus': case 'ball': return primitive(p, sim, updaters)
@@ -203,7 +206,7 @@ function primitive(p: AnyPart, sim: Simulation, updaters: Updater[]): Built {
   const pv = new THREE.Group()
   const color = col(p.color, p.part === 'ball' ? '#4f7cff' : p.part === 'torus' ? '#d9892b' : '#8892a0')
   const mat = makeMaterial(p.material, color)
-  const geo = p.part === 'box' ? new THREE.BoxGeometry(1, 1, 1) : p.part === 'cylinder' ? new THREE.CylinderGeometry(1, 1, 1, 32)
+  const geo = p.part === 'box' ? (p.bevel ? new RoundedBoxGeometry(1, 1, 1, 4, Math.min(0.5, Math.max(0.01, p.bevel))) : new THREE.BoxGeometry(1, 1, 1)) : p.part === 'cylinder' ? new THREE.CylinderGeometry(1, 1, 1, 32)
     : p.part === 'cone' ? new THREE.ConeGeometry(1, 1, 32) : p.part === 'torus' ? new THREE.TorusGeometry(1, p.tube ?? 0.15, 16, 48) : new THREE.SphereGeometry(1, 32, 24)
   const m = new THREE.Mesh(geo, mat); pv.add(m)
   const root = new THREE.Group(); root.add(pv)

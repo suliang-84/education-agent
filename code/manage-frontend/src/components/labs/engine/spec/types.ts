@@ -52,12 +52,14 @@ export interface ChartSpec {
  *  写成参数的函数（如弹簧球的位置就是振幅 A）；不写则取 pos 里对应分量。位置必须真的随参数变化，否则拖不动。 */
 export interface DragSpec { param: string; axis: 'x' | 'y' | 'z'; at?: Num }
 
-/** 材质预设：塑料（默认）/ 金属 / 拉丝金属 / 木头 / 玻璃 / 橡胶 / 陶瓷 / 水 / 哑光 */
-export type MaterialKind = 'plastic' | 'metal' | 'brushed' | 'wood' | 'glass' | 'rubber' | 'ceramic' | 'water' | 'matte'
+/** 材质预设：塑料（默认）/ 金属 / 拉丝金属 / 木头 / 玻璃 / 橡胶 / 陶瓷 / 水 / 哑光 / 大理石 / 水泥 / 瓷砖 / 草地 / 沙 / 纸 */
+export type MaterialKind = 'plastic' | 'metal' | 'brushed' | 'wood' | 'glass' | 'rubber' | 'ceramic' | 'water' | 'matte' | 'marble' | 'concrete' | 'tile' | 'grass' | 'sand' | 'paper'
 
 export interface PartBase {
   /** 材质（仅 ball / box / cylinder / cone / torus / plane）：color 仍是主色 */
   material?: MaterialKind
+  /** 圆角（仅 box）：棱边倒圆的程度，0～0.5（相对单位方块），设备外壳 / 底座建议 0.04～0.12；默认直角 */
+  bevel?: number
   /** 可拖动（一个或两个方向，每个方向绑一个 slider 参数） */
   drag?: DragSpec | DragSpec[]
   /** 可点击：点一下切换开关参数（switch）/ 轮换下拉参数（select）；滑块参数每点一次增加 step（按住不放持续增加，如放液、滴加）；when > 0 时才生效（如滴管要先拖到烧杯上方） */
@@ -224,7 +226,7 @@ export interface LabSpec {
 /** 资源上限：防止低配设备卡死（12 §14.2） */
 export const LIMITS = {
   MAX_LESSONS: 12,
-  MAX_PARTS: 40,
+  MAX_PARTS: 80,           // 精细建模：一个器具常由 5～15 个基本形体拼成，整个场景 40 个不够用
   MAX_PARAMS: 8,
   MAX_STATE: 8,
   MAX_DERIVED: 20,

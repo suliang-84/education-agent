@@ -159,12 +159,13 @@ async def ai_session(exp_id: int, db: AsyncSession = Depends(get_db), admin: Adm
 
 class LabAiChatReq(BaseModel):
     message: str = Field(min_length=1, max_length=lab_ai.MESSAGE_MAX)
+    fix: bool = False       # 自检没通过后页面自动发起的修复：不计入额度（后端会核实）
     deep: bool = False      # 深度思考：开启推理模型的长思考，更慢更贵，适合很复杂的实验；默认关闭
 
 
 @router.post("/{exp_id}/ai/chat", summary="AI 创建：发一条要求，AI 生成 / 修改规格并产生新版本（计入每日额度）")
 async def ai_chat(exp_id: int, body: LabAiChatReq, request: Request, db: AsyncSession = Depends(get_db), admin: AdminUser = Depends(require_super_admin)):
-    out = await lab_ai.chat(db, admin.id, exp_id, body.message, deep=body.deep)
+    out = await lab_ai.chat(db, admin.id, exp_id, body.message, deep=body.deep, fix=body.fix)
     await audit_service.log(db, admin.id, "LAB_AI_GENERATE", "lab_experiments", str(exp_id), {"version_id": out["version_id"], "mode": out["mode"], "tokens": out["tokens"], "deep": body.deep}, _ip(request))
     await db.commit()
     return ok_response(out)

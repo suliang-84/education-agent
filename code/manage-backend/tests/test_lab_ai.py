@@ -143,3 +143,20 @@ def test_sanitize_text_covers_the_quests():
     s["lessons"][0]["quests"] = [{"ask": "令 $x\\le 3$", "check": "1 - x", "summary": "$v^2$", "hint": "因为 $v^2$", "measure": {"label": "角 $\\theta$", "expr": "x"}}] * 3
     q = ai.sanitize_text(s)["lessons"][0]["quests"][0]
     assert "$" not in q["hint"] and "$" not in q["ask"] and "≤" in q["ask"] and "v²" in q["summary"] and "θ" in q["measure"]["label"] and q["check"] == "1 - x"
+
+
+def test_prompt_forbids_chinese_names_and_asks_for_ascii():
+    assert "绝对不能含汉字" in CORE and "F_buoy" in CORE
+
+
+def test_auto_fix_only_when_check_failed_and_within_limit():
+    ai.can_auto_fix("fail", 0)
+    ai.can_auto_fix("fail", ai.MAX_AUTO_FIX - 1)
+    for status, n in (("pass", 0), ("none", 0), ("fail", ai.MAX_AUTO_FIX)):
+        with pytest.raises(ValueError):
+            ai.can_auto_fix(status, n)
+
+
+def test_prompt_makes_the_model_a_senior_3d_modeller_with_materials_and_detail():
+    for must in ("资深 3D 建模师", "建模规范", "bevel", "marble", "tile", "grass", "立足之处", "不要用一个球 / 一个盒子代表一件器具", "不少于 8 个部件"):
+        assert must in CORE, must

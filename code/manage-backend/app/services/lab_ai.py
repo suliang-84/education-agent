@@ -22,10 +22,13 @@ from app.services import lab_service
 from app.services.lab_ai_prompt import build_system_prompt
 from app.services.plain_math import to_plain
 
+STUDENT_DAILY_LIMIT = 10      # 每位学生每天最多调用次数（含失败、自动重试）；学生自建实验免审核，额度比管理员紧
 DAILY_LIMIT = 30              # 每位管理员每天最多调用次数（含失败、自动重试）
 MAX_OUTPUT_TOKENS = 16000     # 单次输出上限（不思考时）：新实验含介绍、演示讲解词、每题原理提示和备料，实测 1 课时约 2.2 千、2 课时约 4.6 千、3 课时约 7.8 千 token，原来的 8000 会被截断；按实际用量计费，上限放宽不增加成本
 DEEP_OUTPUT_TOKENS = 24000    # 开启「深度思考」时的输出上限：思考过程也占 token，实测 8000 会被截断（只剩思考没有 JSON）
 NO_THINKING = {"thinking": {"type": "disabled"}}   # 默认关闭推理模型的长思考：规格是结构化输出，不需要长篇推理，关掉后快 3～5 倍、便宜得多
+PER_EXP_DAILY_CAP = 30        # 同一个实验一天内最多对话几次（额度按实验计一次，这里只防止无限刷）
+MAX_AUTO_FIX = 3              # 一次生成之后，自检没通过最多自动修复几轮（不计额度）
 HISTORY_TURNS = 6             # 只带最近几轮对话
 MESSAGE_MAX = 1000            # 管理员单条消息长度上限
 PATCH_MAX_OPS = 60
@@ -183,8 +186,16 @@ def build_messages(history: list[dict], current_spec: dict | None, user_message:
     return msgs
 
 
-def quota_left(used_today: int) -> int:
-    return max(0, DAILY_LIMIT - used_today)
+def can_auto_fix(check_status: str | None, fixes_in_a_row: int) -> None:
+    """自动修复的前提：当前版本自检确实没通过，且连续自动修复没超过上限（防止被拿来白嫖额度）"""
+    if check_status != "fail":
+        raise ValueError("当前版本自检没有问题，不需要修复")
+    if fixes_in_a_row >= MAX_AUTO_FIX:
+        raise ValueError(f"已经自动修复了 {MAX_AUTO_FIX} 次仍没通过，请在对话框里补充说明想怎么改（之后会重新计次）")
+
+
+def quota_left(used_today: int, limit: int = DAILY_LIMIT) -> int:
+    return max(0, limit - used_today)
 
 
 def fix_request(issues: list[dict]) -> str:
@@ -199,18 +210,28 @@ def _today_start() -> datetime:
     return n.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-async def used_today(db: AsyncSession, admin_id: int) -> int:
-    return (await db.execute(text("SELECT COALESCE(sum(calls), 0) FROM lab_generation_messages WHERE role = 'assistant' AND admin_id = :a AND created_at >= :t"),
-                             {"a": admin_id, "t": _today_start()})).scalar_one()
+async def used_today(db: AsyncSession, admin_id: int | None, student_id: int | None = None) -> int:
+    """今日已用额度 = 今天动用过 AI 的实验个数：同一个实验当天内不管改多少次都只算一次（自动修复本来就不计）"""
+    col, who = ("student_id", student_id) if student_id is not None else ("admin_id", admin_id)
+    return (await db.execute(text(f"""SELECT count(DISTINCT s.experiment_id) FROM lab_generation_messages m JOIN lab_generation_sessions s ON s.id = m.session_id
+        WHERE m.role = 'assistant' AND m.{col} = :a AND m.calls > 0 AND m.created_at >= :t"""), {"a": who, "t": _today_start()})).scalar_one()
 
 
-async def get_session(db: AsyncSession, exp_id: int, admin_id: int) -> dict:
-    await lab_service._exp(db, exp_id)
-    rows = (await db.execute(text("""SELECT m.id, m.role, m.content, m.assumptions, m.version_id, m.failed, m.created_at, v.version_no
+async def exp_calls_today(db: AsyncSession, exp_id: int, admin_id: int | None, student_id: int | None = None) -> int:
+    """这个实验今天已经对话过几次（不含自动修复）：>0 说明今天已经为它算过一次额度了"""
+    col, who = ("student_id", student_id) if student_id is not None else ("admin_id", admin_id)
+    return (await db.execute(text(f"""SELECT count(*) FROM lab_generation_messages m JOIN lab_generation_sessions s ON s.id = m.session_id
+        WHERE s.experiment_id = :e AND m.role = 'assistant' AND m.{col} = :a AND m.calls > 0 AND m.created_at >= :t"""), {"e": exp_id, "a": who, "t": _today_start()})).scalar_one()
+
+
+async def get_session(db: AsyncSession, exp_id: int, admin_id: int | None, student_id: int | None = None) -> dict:
+    await lab_service._exp(db, exp_id, owner=student_id)
+    rows = (await db.execute(text("""SELECT m.id, m.role, m.content, m.assumptions, m.version_id, m.failed, m.is_fix, m.created_at, v.version_no
         FROM lab_generation_messages m JOIN lab_generation_sessions s ON s.id = m.session_id LEFT JOIN lab_experiment_versions v ON v.id = m.version_id
         WHERE s.experiment_id = :e ORDER BY m.id DESC LIMIT 60"""), {"e": exp_id})).mappings().all()
-    used = await used_today(db, admin_id)
-    return {"messages": [dict(r) for r in reversed(rows)], "quota": {"used": used, "limit": DAILY_LIMIT, "left": quota_left(used)}}
+    used = await used_today(db, admin_id, student_id)
+    limit = STUDENT_DAILY_LIMIT if student_id is not None else DAILY_LIMIT
+    return {"messages": [dict(r) for r in reversed(rows)], "quota": {"used": used, "limit": limit, "left": quota_left(used, limit)}}
 
 
 async def _session_id(db: AsyncSession, exp_id: int, admin_id: int) -> int:
@@ -221,11 +242,11 @@ async def _session_id(db: AsyncSession, exp_id: int, admin_id: int) -> int:
                              {"e": exp_id, "a": admin_id})).scalar_one()
 
 
-async def _add_message(db: AsyncSession, sid: int, admin_id: int, role: str, content: str, **kw) -> int:
-    return (await db.execute(text("""INSERT INTO lab_generation_messages (session_id, admin_id, role, content, assumptions, spec_patch, version_id, failed, calls, model, input_tokens, output_tokens)
-        VALUES (:s, :a, :r, :c, :as, CAST(:p AS jsonb), :v, :f, :n, :m, :i, :o) RETURNING id"""),
-                             {"s": sid, "a": admin_id, "r": role, "c": content, "as": kw.get("assumptions"), "p": json.dumps(kw["patch"], ensure_ascii=False) if kw.get("patch") else None,
-                              "v": kw.get("version_id"), "f": kw.get("failed", False), "n": kw.get("calls", 1), "m": kw.get("model"), "i": kw.get("input_tokens"), "o": kw.get("output_tokens")})).scalar_one()
+async def _add_message(db: AsyncSession, sid: int, admin_id: int | None, role: str, content: str, **kw) -> int:
+    return (await db.execute(text("""INSERT INTO lab_generation_messages (session_id, admin_id, student_id, role, content, assumptions, spec_patch, version_id, failed, calls, model, input_tokens, output_tokens, is_fix)
+        VALUES (:s, :a, :sd, :r, :c, :as, CAST(:p AS jsonb), :v, :f, :n, :m, :i, :o, :fx) RETURNING id"""),
+                             {"s": sid, "a": admin_id, "sd": kw.get("student_id"), "r": role, "c": content, "as": kw.get("assumptions"), "p": json.dumps(kw["patch"], ensure_ascii=False) if kw.get("patch") else None,
+                              "v": kw.get("version_id"), "f": kw.get("failed", False), "n": kw.get("calls", 1), "m": kw.get("model"), "i": kw.get("input_tokens"), "o": kw.get("output_tokens"), "fx": kw.get("is_fix", False)})).scalar_one()
 
 
 async def _history(db: AsyncSession, sid: int) -> list[dict]:
@@ -257,19 +278,41 @@ def _materialize(parsed: dict, current: dict | None, exp: dict, subject: str) ->
     return spec
 
 
-async def chat(db: AsyncSession, admin_id: int, exp_id: int, message: str, call: Callable[[list[dict]], Awaitable[dict]] | None = None, deep: bool = False) -> dict:
+async def chat(db: AsyncSession, admin_id: int | None, exp_id: int, message: str, call: Callable[[list[dict]], Awaitable[dict]] | None = None, deep: bool = False,
+               student_id: int | None = None, fix: bool = False) -> dict:
+    """admin_id：管理员发起；student_id：学生发起（自建实验，额度按学生、每日上限更紧）。两者二选一。
+    fix=True：页面在自检没通过后自动发起的修复——后端核实当前版本确实没通过、连续次数没超限，通过后不计入额度"""
+    limit = STUDENT_DAILY_LIMIT if student_id is not None else DAILY_LIMIT
     message = (message or "").strip()
     if not message:
         raise AppException("请先写下你想要的实验或修改")
     if len(message) > MESSAGE_MAX:
         raise AppException(f"一条消息不超过 {MESSAGE_MAX} 字")
-    exp = await lab_service._exp(db, exp_id)
-    used = await used_today(db, admin_id)
-    if used >= DAILY_LIMIT:
-        raise AppException(f"今日 AI 额度已用完（{DAILY_LIMIT} 次），明天再来", 429)
+    exp = await lab_service._exp(db, exp_id, owner=student_id)
+    used = await used_today(db, admin_id, student_id)
+    today_here = 0
+    if fix:
+        cur = (await db.execute(text("SELECT check_status FROM lab_experiment_versions WHERE id = :v"), {"v": exp.get("current_version_id")})).scalar()
+        flags = (await db.execute(text("""SELECT m.is_fix FROM lab_generation_messages m JOIN lab_generation_sessions s ON s.id = m.session_id
+            WHERE s.experiment_id = :e AND m.role = 'assistant' ORDER BY m.id DESC LIMIT :n"""), {"e": exp_id, "n": MAX_AUTO_FIX + 1})).scalars().all()
+        streak = 0
+        for f in flags:                  # 最近连续几条是自动修复（失败的也算）；遇到人发起的就停
+            if not f:
+                break
+            streak += 1
+        try:
+            can_auto_fix(cur, streak)
+        except ValueError as e:
+            raise AppException(str(e), 400)
+    else:
+        today_here = await exp_calls_today(db, exp_id, admin_id, student_id)
+        if today_here >= PER_EXP_DAILY_CAP:
+            raise AppException(f"这个实验今天已经对话 {today_here} 次了，明天再继续", 429)
+        if today_here == 0 and used >= limit:           # 今天还没用过 AI 的实验才占新额度；已经在改的实验可以继续改
+            raise AppException(f"今日 AI 额度已用完（{limit} 个实验），明天再来；今天已经在用的实验可以继续修改", 429)
     subject = (await db.execute(text("SELECT lower(code) FROM subjects WHERE id = :s"), {"s": exp["subject_id"]})).scalar()
     exp = {**exp, "subject": subject}
-    sid = await _session_id(db, exp_id, admin_id)
+    sid = await _session_id(db, exp_id, student_id if student_id is not None else admin_id)
     history = await _history(db, sid)
     current = await _current_spec(db, exp)
     do_call = call or (lambda m: llm.chat_messages(m, max_tokens=DEEP_OUTPUT_TOKENS if deep else MAX_OUTPUT_TOKENS, temperature=0.3, extra=None if deep else NO_THINKING))
@@ -279,7 +322,7 @@ async def chat(db: AsyncSession, admin_id: int, exp_id: int, message: str, call:
     model = None
     parsed = spec = None
     error = ""
-    attempts = 2 if used + 1 < DAILY_LIMIT else 1       # 规格校验失败最多自动重试 1 次，重试也计入额度；额度只剩 1 次时不重试
+    attempts = 2 if (fix or today_here > 0 or used + 1 < limit) else 1       # 规格校验失败最多自动重试 1 次，重试也计入额度；额度只剩 1 次时不重试
     for attempt in range(attempts):
         try:
             res = await asyncio.wait_for(do_call(messages), timeout=TIMEOUT)
@@ -294,6 +337,7 @@ async def chat(db: AsyncSession, admin_id: int, exp_id: int, message: str, call:
         if res.get("truncated"):
             error = "AI 的输出被截断了。" + ("请把需求拆小一点再试，比如先做一个课时，其余课时之后再逐个追加。" if deep else "请把需求拆小一点再试（比如先做 1～2 个课时，其余之后再追加），复杂的场景也可以勾选「深度思考」。")
             break
+        parsed = None
         try:
             parsed = parse_reply(res["text"])
             spec = _materialize(parsed, current, exp, subject)
@@ -303,20 +347,22 @@ async def chat(db: AsyncSession, admin_id: int, exp_id: int, message: str, call:
             error = f"AI 生成的规格不合格：{e}"
             logger.info("AI 创建实验：规格不合格 exp={} attempt={} err={}", exp_id, attempt, e)
             if attempt + 1 < attempts:
-                messages = messages + [{"role": "assistant", "content": res["text"][:3000]}, {"role": "user", "content": f"上面的回复无法使用：{e}。请重新输出符合格式的 JSON（只输出 JSON）。"}]
+                # patch 的路径对不上（改动多、涉及很多处引用时常见）：下一次直接要完整规格，不再让它猜路径
+                hint = "上面的 patch 有路径对不上规格里的结构，请不要再用 patch，改为输出完整的 spec（只输出 JSON）。" if parsed and parsed.get("patch") else f"上面的回复无法使用：{e}。请重新输出符合格式的 JSON（只输出 JSON）。"
+                messages = messages + [{"role": "assistant", "content": res["text"][:3000]}, {"role": "user", "content": f"{hint}（具体问题：{e}）" if parsed and parsed.get("patch") else hint}]
     if error or spec is None:
         # 失败也记录（计入额度），并立即提交：抛异常会让请求事务回滚
-        await _add_message(db, sid, admin_id, "user", message)
-        await _add_message(db, sid, admin_id, "assistant", f"（生成失败）{error}", failed=True, calls=max(calls, 1), model=model, input_tokens=in_tok, output_tokens=out_tok)
+        await _add_message(db, sid, admin_id, "user", message, student_id=student_id, is_fix=fix)
+        await _add_message(db, sid, admin_id, "assistant", f"（生成失败）{error}", student_id=student_id, failed=True, is_fix=fix, calls=0 if fix else max(calls, 1), model=model, input_tokens=in_tok, output_tokens=out_tok)
         await db.execute(text("UPDATE lab_generation_sessions SET total_input_tokens = total_input_tokens + :i, total_output_tokens = total_output_tokens + :o, updated_at = now() WHERE id = :s"), {"i": in_tok, "o": out_tok, "s": sid})
         await db.commit()
         raise AppException(error or "生成失败", 502)
 
-    vid = await lab_service.new_version(db, admin_id, exp_id, spec, None, parsed["change_note"] or message[:40])
+    vid = await lab_service.new_version(db, admin_id, exp_id, spec, None, parsed["change_note"] or message[:40], owner=student_id)
     vno = (await db.execute(text("SELECT version_no FROM lab_experiment_versions WHERE id = :v"), {"v": vid})).scalar()
-    await _add_message(db, sid, admin_id, "user", message)
-    await _add_message(db, sid, admin_id, "assistant", parsed["reply"] or f"已生成 v{vno}", assumptions=parsed["assumptions"], patch=parsed["patch"], version_id=vid, calls=max(calls, 1), model=model, input_tokens=in_tok, output_tokens=out_tok)
+    await _add_message(db, sid, admin_id, "user", message, student_id=student_id, is_fix=fix)
+    await _add_message(db, sid, admin_id, "assistant", parsed["reply"] or f"已生成 v{vno}", student_id=student_id, is_fix=fix, assumptions=parsed["assumptions"], patch=parsed["patch"], version_id=vid, calls=0 if fix else max(calls, 1), model=model, input_tokens=in_tok, output_tokens=out_tok)
     await db.execute(text("UPDATE lab_generation_sessions SET total_input_tokens = total_input_tokens + :i, total_output_tokens = total_output_tokens + :o, updated_at = now() WHERE id = :s"), {"i": in_tok, "o": out_tok, "s": sid})
-    used = await used_today(db, admin_id)
+    used = await used_today(db, admin_id, student_id)
     return {"reply": parsed["reply"], "assumptions": parsed["assumptions"], "change_note": parsed["change_note"], "version_id": vid, "version_no": vno,
-            "mode": "patch" if parsed["patch"] else "spec", "tokens": {"input": in_tok, "output": out_tok}, "quota": {"used": used, "limit": DAILY_LIMIT, "left": quota_left(used)}}
+            "mode": "patch" if parsed["patch"] else "spec", "tokens": {"input": in_tok, "output": out_tok}, "quota": {"used": used, "limit": limit, "left": quota_left(used, limit)}}

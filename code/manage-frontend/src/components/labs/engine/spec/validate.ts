@@ -239,7 +239,11 @@ function validatePart(s: Record<string, unknown> & { part: string }, sp: string,
   const NOT_DRAGGABLE = [...NOT_PICKABLE, 'line', 'polyline', 'spring', 'arrow', 'lever', 'flow', 'bubbles', 'stand', 'lamp']
   if (s.material !== undefined) {
     if (!['ball', 'box', 'cylinder', 'cone', 'torus', 'plane'].includes(s.part)) add(`${sp}.material`, `${s.part} 不支持 material（仅 ball / box / cylinder / cone / torus / plane）`)
-    else if (!['plastic', 'metal', 'brushed', 'wood', 'glass', 'rubber', 'ceramic', 'water', 'matte'].includes(s.material as string)) add(`${sp}.material`, 'material 只能是 plastic / metal / brushed / wood / glass / rubber / ceramic / water / matte')
+    else if (!['plastic', 'metal', 'brushed', 'wood', 'glass', 'rubber', 'ceramic', 'water', 'matte', 'marble', 'concrete', 'tile', 'grass', 'sand', 'paper'].includes(s.material as string)) add(`${sp}.material`, 'material 只能是 plastic / metal / brushed / wood / glass / rubber / ceramic / water / matte / marble / concrete / tile / grass / sand / paper')
+  }
+  if (s.bevel !== undefined) {
+    if (s.part !== 'box') add(`${sp}.bevel`, 'bevel（圆角）只有 box 支持')
+    else if (!(typeof s.bevel === 'number' && s.bevel >= 0 && s.bevel <= 0.5)) add(`${sp}.bevel`, 'bevel 须是 0～0.5 的数字')
   }
   if (s.drag !== undefined) {
     const ds = Array.isArray(s.drag) ? s.drag : [s.drag]

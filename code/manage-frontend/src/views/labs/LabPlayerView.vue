@@ -13,11 +13,12 @@
             <WbTag v-for="k in spec.suggested_kps ?? []" :key="k" color="var(--indigo)">{{ k }}</WbTag>
           </div>
         </div>
-        <span class="hd__tip">3D 实验在电脑上体验更好；手机建议横屏</span>
+        <span v-if="mine" class="hd__tip"><WbTag color="var(--indigo)">仅自己可见</WbTag> <button type="button" class="hd__back" @click="router.push(`/labs/mine/${route.params.id}/ai`)">继续修改 ›</button></span>
+        <span v-else class="hd__tip">3D 实验在电脑上体验更好；手机建议横屏</span>
       </div>
       <LabPlayer :spec="spec" />
     </template>
-    <el-empty v-else-if="!loading" description="实验不存在或已停用" class="surface" />
+    <el-empty v-else-if="!loading" description="实验不存在、已停用，或还没有可用的版本" class="surface" />
   </div>
 </template>
 
@@ -26,17 +27,18 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LabPlayer from '@/components/labs/LabPlayer.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
-import { labApi } from '@/api/lab'
+import { labApi, labMineApi } from '@/api/lab'
 import type { LabSpec } from '@/components/labs/engine'
 import { SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
 import '@/views/wrong-book/wrongBook.css'
 
 const route = useRoute()
 const router = useRouter()
+const mine = !!route.meta.mine          // 我的实验（自建）：规格走 /labs/mine/{id}/play
 const spec = ref<LabSpec | null>(null)
 const loading = ref(true)
 onMounted(async () => {
-  try { spec.value = (await labApi.spec(String(route.params.id))).spec } catch { /* 不存在或已停用：显示空状态 */ } finally { loading.value = false }
+  try { spec.value = (mine ? await labMineApi.play(Number(route.params.id)) : await labApi.spec(String(route.params.id))).spec } catch { /* 不存在或已停用：显示空状态 */ } finally { loading.value = false }
 })
 </script>
 

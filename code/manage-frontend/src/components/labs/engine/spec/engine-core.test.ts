@@ -1,3 +1,4 @@
+import { LIMITS } from './types'
 import { describe, expect, it } from 'vitest'
 import { compile } from '../solver/expr'
 import { Simulation } from '../solver/simulation'
@@ -99,7 +100,7 @@ describe('事件与分组的校验', () => {
     expect(validateSpec(spec(lesson({ scene: [g([{ part: 'ball', pos: [0, 0, 0] }]) as never] }))).some(i => i.path.includes('rot'))).toBe(true)
     const deep = { part: 'group', children: [{ part: 'group', children: [{ part: 'group', children: [{ part: 'group', children: [{ part: 'ball', pos: [0, 0, 0] }] }] }] }] }
     expect(validateSpec(spec(lesson({ scene: [deep as never] }))).some(i => i.message.includes('嵌套'))).toBe(true)
-    const many = { part: 'group', children: Array.from({ length: 41 }, () => ({ part: 'ball', pos: [0, 0, 0] })) }
+    const many = { part: 'group', children: Array.from({ length: LIMITS.MAX_PARTS + 1 }, () => ({ part: 'ball', pos: [0, 0, 0] })) }
     expect(validateSpec(spec(lesson({ scene: [many as never] }))).some(i => i.message.includes('部件过多'))).toBe(true)
   })
   it('公共外观字段：visible / opacity 是表达式，colorBy 需要颜色与范围', () => {
@@ -282,6 +283,19 @@ describe('拖动 / 点击声明', () => {
     expect(validateSpec(s).some(i => i.message.includes('material 只能是'))).toBe(true)
     ball.material = 'metal'; s.lessons[0].scene.find((p: any) => p.part === 'spring').material = 'metal'
     expect(validateSpec(s).some(i => i.message.includes('不支持 material'))).toBe(true)
+  })
+  it('新材质（大理石 / 水泥 / 瓷砖 / 草地 / 沙 / 纸）可用；bevel 只给 box，范围 0～0.5', () => {
+    const s = structuredClone(SPRING_SPEC) as any // eslint-disable-line @typescript-eslint/no-explicit-any
+    const ball = s.lessons[0].scene.find((p: any) => p.part === 'ball')
+    for (const m of ['marble', 'concrete', 'tile', 'grass', 'sand', 'paper']) { ball.material = m; expect(validateSpec(s)).toEqual([]) }
+    ball.material = 'plastic'
+    ball.bevel = 0.1
+    expect(validateSpec(s).some(i => i.message.includes('bevel（圆角）只有 box'))).toBe(true)
+    delete ball.bevel
+    s.lessons[0].scene.push({ part: 'box', pos: [0, 0, 0], size: [1, 1, 1], bevel: 0.08, material: 'tile' })
+    expect(validateSpec(s)).toEqual([])
+    s.lessons[0].scene.at(-1).bevel = 0.9
+    expect(validateSpec(s).some(i => i.message.includes('0～0.5'))).toBe(true)
   })
   it('滴定 pH 与教材数值一致（20 mL 0.1 mol/L HCl + 0.1 mol/L NaOH）', () => {
     const l = titrationSpec.lessons[0]

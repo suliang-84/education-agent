@@ -112,6 +112,19 @@ const router = createRouter({
           component: () => import('@/views/labs/LabManageDetailView.vue'),
           meta: { title: '实验详情' },
         },
+        // 我的实验（学生自建，仅本人可见）：mine 写在 labs/:id 之前
+        {
+          path: 'labs/mine/:id/ai',
+          name: 'LabMineStudio',
+          component: () => import('@/views/labs/LabMineStudioView.vue'),
+          meta: { title: '创建我的实验', forStudentParent: true, studentOnly: true },
+        },
+        {
+          path: 'labs/mine/:id',
+          name: 'LabMinePlayer',
+          component: () => import('@/views/labs/LabPlayerView.vue'),
+          meta: { title: '我的实验', forStudentParent: true, studentOnly: true, mine: true },
+        },
         {
           path: 'labs/:id',
           name: 'LabPlayer',

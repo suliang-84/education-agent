@@ -5,15 +5,16 @@
       <div class="ov__top">
         <div class="ov__who">
           <h1 class="ov__h1">3D 实验室</h1>
-          <p class="ov__p">动手调参数、看现象、记数据，把抽象的概念做出来。</p>
+          <p class="ov__p">动手调参数、看现象、记数据，把抽象的概念做出来。<template v-if="myGrade">公共实验已按你的年级（{{ myGrade }}）筛选。</template></p>
         </div>
         <div class="ov__stats">
-          <div class="ov__stat" style="--c: var(--indigo)"><b class="wb-mono">{{ labs.length }}</b><span>个实验</span></div>
+          <div class="ov__stat" style="--c: var(--indigo)"><b class="wb-mono">{{ all.length }}</b><span>个实验</span></div>
+          <div v-if="!isParent" class="ov__stat" style="--c: var(--green)"><b class="wb-mono">{{ mine.length }}</b><span>个我的实验</span></div>
           <div class="ov__stat" style="--c: var(--teal)"><b class="wb-mono">{{ lessonCount }}</b><span>个课时</span></div>
           <div class="ov__stat" style="--c: var(--amber)"><b class="wb-mono">{{ taskCount }}</b><span>个探究任务</span></div>
         </div>
         <div class="ov__actions">
-          <el-button type="primary" :disabled="!labs.length" @click="router.push(`/labs/${labs[0].code}`)">开始第一个实验</el-button>
+          <el-button v-if="!isParent" type="primary" @click="openCreate"><SvgIcon name="add" :size="14" style="margin-right: 4px" />新建实验</el-button>
         </div>
       </div>
       <div class="ov__road">
@@ -27,63 +28,105 @@
       </div>
     </div>
 
-    <!-- 筛选 -->
+    <!-- 筛选：学科、来源（公共 / 我的）、搜索 -->
     <div class="filters">
       <WbSeg v-model="subject" :options="[{ label: '全部学科', value: '' }, ...Object.entries(SUBJECT_LABEL).map(([value, label]) => ({ label, value }))]" />
+      <WbSeg v-if="!isParent" v-model="source" :options="[{ label: '全部', value: '' }, { label: '公共实验', value: 'public' }, { label: '我的实验', value: 'mine' }]" />
       <el-input v-model="kw" clearable placeholder="搜索实验或知识点" class="wb-sp" style="width: 200px" />
     </div>
 
-    <!-- 实验卡片 -->
+    <!-- 实验卡片：公共实验和自己创建的实验放在一起 -->
     <div v-loading="loading" class="cards">
-      <el-empty v-if="!loading && !list.length" :description="labs.length ? '没有找到匹配的实验' : '实验室还没有开放的实验'" class="surface" />
-      <article v-for="s in list" :key="s.code" class="surface lab" :style="{ '--c': SUBJECT_META[s.subject].color }" @click="router.push(`/labs/${s.code}`)">
+      <el-empty v-if="!loading && !list.length" :description="all.length ? '没有找到匹配的实验' : '实验室还没有开放的实验'" class="surface" />
+      <article v-for="e in list" :key="e.key" class="surface lab" :style="{ '--c': SUBJECT_META[e.subject].color }" @click="open(e)">
         <span class="wb-stripe" />
         <div class="lab__top">
-          <WbTag :color="SUBJECT_META[s.subject].color" dot>{{ SUBJECT_LABEL[s.subject] }}</WbTag>
-          <WbTag v-if="s.grade">{{ s.grade }}</WbTag>
-          <span class="lab__n wb-sp">{{ s.lessons }} 个课时</span>
+          <!-- 来源标识：实心椭圆标签（橙 = 我的，蓝 = 公共），颜色避开学科色，和其后的淡底学科 / 年级标签区分 -->
+          <span class="lab__src" :class="e.mine ? 'is-mine' : 'is-public'" :title="e.mine ? '自己创建的实验，仅自己可见' : '管理员提供的公共实验'">
+            <SvgIcon :name="e.mine ? 'edit' : 'wb_steps'" :size="11" />{{ e.mine ? '我的实验' : '公共实验' }}
+          </span>
+          <WbTag :color="SUBJECT_META[e.subject].color" dot>{{ SUBJECT_LABEL[e.subject] }}</WbTag>
+          <WbTag v-if="e.grade">{{ e.grade }}</WbTag>
+          <span class="lab__n wb-sp">{{ e.mine && !e.mine.playable ? '还没生成' : `${e.lessons} 个课时` }}</span>
         </div>
-        <h3 class="lab__name">{{ s.name }}</h3>
-        <p class="lab__desc">{{ s.explain || s.summary }}</p>
+        <h3 class="lab__name">{{ e.name }}</h3>
+        <p class="lab__desc">{{ e.desc || (e.mine ? '还没有内容，进去和 AI 描述一下想做什么' : '') }}</p>
         <div class="lab__kps">
-          <WbTag v-for="k in s.kps.slice(0, 3)" :key="k" color="var(--indigo)">{{ k }}</WbTag>
+          <WbTag v-for="k in e.kps.slice(0, 3)" :key="k" color="var(--indigo)">{{ k }}</WbTag>
         </div>
         <div class="lab__foot">
-          <span class="lab__goal" :title="s.goal ?? undefined">
+          <span class="lab__goal" :title="e.goal ?? undefined">
             <SvgIcon name="wb_check_list" :size="12" />
-            <span class="lab__goal-t">{{ s.goal ? `任务：${s.goal}` : '自由探索' }}</span>
+            <span class="lab__goal-t">{{ e.goal ? `任务：${e.goal}` : '自由探索' }}</span>
           </span>
-          <span class="lab__go">开始实验 ›</span>
+          <template v-if="e.mine">
+            <button type="button" class="wb-link" @click.stop="router.push(`/labs/mine/${e.mine.id}/ai`)">修改</button>
+            <button type="button" class="wb-link lab__del" @click.stop="removeMine(e.mine)">删除</button>
+          </template>
+          <span class="lab__go">{{ e.mine && !e.mine.playable ? '继续创建 ›' : '开始实验 ›' }}</span>
         </div>
       </article>
     </div>
+
+    <LabMineDrawer v-model="createVisible" @created="onCreated" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import WbSeg from '@/components/wrong-book/WbSeg.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
-import { labApi, type LabCard } from '@/api/lab'
+import LabMineDrawer from '@/components/labs/LabMineDrawer.vue'
+import { labApi, labMineApi, type LabCard, type MineLab } from '@/api/lab'
 import { SUBJECT_LABEL, SUBJECT_META } from '@/components/labs/registry'
+import { USER_KEY } from '@/utils/constants'
 import '@/views/wrong-book/wrongBook.css'
 
 const router = useRouter()
+const isParent = (() => { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null')?.role === 'PARENT' } catch { return false } })()
+const source = ref<'' | 'public' | 'mine'>('')
 const subject = ref('')
 const kw = ref('')
 const labs = ref<LabCard[]>([])
+const mine = ref<MineLab[]>([])
+const myGrade = ref<string | null>(null)
 const loading = ref(true)
+const createVisible = ref(false)
+
+async function loadMine() {
+  if (isParent) return
+  try { mine.value = (await labMineApi.list()).items } catch { /* 请求拦截器已提示 */ }
+}
 onMounted(async () => {
-  try { labs.value = (await labApi.list()).items } catch { /* 请求拦截器已提示 */ } finally { loading.value = false }
+  try { await Promise.all([labApi.list().then((r) => { labs.value = r.items; myGrade.value = r.grade }), loadMine()]) } catch { /* 请求拦截器已提示 */ } finally { loading.value = false }
 })
 
-const list = computed(() => labs.value.filter((s) =>
-  (!subject.value || s.subject === subject.value) &&
-  (!kw.value || s.name.includes(kw.value) || s.kps.some((k) => k.includes(kw.value)))))
-const lessonCount = computed(() => labs.value.reduce((n, s) => n + s.lessons, 0))
-const taskCount = computed(() => labs.value.reduce((n, s) => n + s.tasks, 0))
-const roadSegments = computed(() => Object.entries(SUBJECT_LABEL).map(([key, label]) => ({ key, label, color: SUBJECT_META[key].color, count: labs.value.filter((s) => s.subject === key).length })))
+/** 公共实验和自建实验统一成一种卡片数据 */
+interface Entry { key: string; subject: string; grade: string | null; name: string; desc: string; lessons: number; tasks: number; kps: string[]; goal: string | null; code?: string; mine?: MineLab }
+const all = computed<Entry[]>(() => [
+  ...mine.value.map((m): Entry => ({ key: `m${m.id}`, subject: m.subject, grade: m.grade, name: m.name, desc: m.explain || m.summary, lessons: m.lessons, tasks: m.tasks ?? 0, kps: m.kps, goal: m.goal ?? null, mine: m })),
+  ...labs.value.map((s): Entry => ({ key: `p${s.code}`, subject: s.subject, grade: s.grade, name: s.name, desc: s.explain || s.summary, lessons: s.lessons, tasks: s.tasks, kps: s.kps, goal: s.goal, code: s.code })),
+])
+const list = computed(() => all.value.filter((e) =>
+  (!source.value || (source.value === 'mine') === !!e.mine) &&
+  (!subject.value || e.subject === subject.value) &&
+  (!kw.value || e.name.includes(kw.value) || e.kps.some((k) => k.includes(kw.value)))))
+const lessonCount = computed(() => all.value.reduce((n, e) => n + e.lessons, 0))
+const taskCount = computed(() => all.value.reduce((n, e) => n + e.tasks, 0))
+const roadSegments = computed(() => Object.entries(SUBJECT_LABEL).map(([key, label]) => ({ key, label, color: SUBJECT_META[key].color, count: all.value.filter((e) => e.subject === key).length })))
+
+function open(e: Entry) {
+  if (e.mine) router.push(e.mine.playable ? `/labs/mine/${e.mine.id}` : `/labs/mine/${e.mine.id}/ai`)
+  else router.push(`/labs/${e.code}`)
+}
+function openCreate() { createVisible.value = true }
+function onCreated(id: number) { createVisible.value = false; router.push(`/labs/mine/${id}/ai`) }
+async function removeMine(m: MineLab) {
+  try { await ElMessageBox.confirm(`删除「${m.name}」后无法恢复，确定吗？`, '删除实验', { type: 'warning' }) } catch { return }
+  try { await labMineApi.remove(m.id); ElMessage.success('已删除'); await loadMine() } catch { /* 已提示 */ }
+}
 </script>
 
 <style scoped>
@@ -119,6 +162,9 @@ const roadSegments = computed(() => Object.entries(SUBJECT_LABEL).map(([key, lab
 .lab:hover { border-color: color-mix(in srgb, var(--c) 40%, var(--border-hover)) !important; }
 .lab__top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lab__n { font-size: 12px; color: var(--text-3); }
+.lab__src { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 600; line-height: 1; color: #fff; }
+.lab__src.is-mine { background: linear-gradient(135deg, #fb923c, #f97316); }       /* 橙：避开学科用的靛蓝 / 青 / 紫 */
+.lab__src.is-public { background: linear-gradient(135deg, #60a5fa, #3b82f6); }
 .lab__name { margin: 10px 0 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-1); }
 .lab__desc { margin: 6px 0 10px; font-size: 13px; line-height: 1.7; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .lab__kps { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -127,4 +173,6 @@ const roadSegments = computed(() => Object.entries(SUBJECT_LABEL).map(([key, lab
 .lab__goal :deep(.svg-icon) { flex-shrink: 0; opacity: 0.85; }
 .lab__goal-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab__go { flex-shrink: 0; font-weight: 600; color: var(--c); }
+.lab__del:hover { color: var(--red); }
 </style>
+

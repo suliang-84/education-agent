@@ -98,3 +98,11 @@ def test_quests_must_be_exactly_three_complete_questions():
     for bad in ([q, q], [q] * 4, [q, q, {"ask": "x"}], [q, q, {"check": "1"}], "x"):
         s = copy.deepcopy(SPEC); s["lessons"][0]["quests"] = bad
         assert any("quests" in e for e in ls.check_spec_basic(s)), bad
+
+
+def test_grade_filter_for_public_labs():
+    from app.services.lab_service import grade_matches as m
+    assert m("初二", "初二") and m(" 初二", "初二 ")
+    assert not m("高一", "初二")
+    assert m(None, "初二") and m("", "初二")        # 实验没写年级：通用
+    assert m("高一", None)                          # 学生没设置年级：不过滤

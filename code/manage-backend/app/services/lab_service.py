@@ -131,7 +131,7 @@ def _j(v) -> str | None:
     return json.dumps(v, ensure_ascii=False) if v is not None else None
 
 
-_LIST_SELECT = """
+_LIST_BASE = """
     SELECT e.id, e.code, e.name, lower(s.code) subject, e.grade, e.summary, e.status, e.sort_order, e.updated_at, e.created_at,
            cv.id cv_id, cv.version_no cv_no, cv.check_status cv_check, cv.review_status cv_review, pv.version_no pv_no,
            COALESCE(pv.spec, cv.spec) spec
@@ -139,6 +139,7 @@ _LIST_SELECT = """
     LEFT JOIN lab_experiment_versions cv ON cv.id = e.current_version_id
     LEFT JOIN lab_experiment_versions pv ON pv.id = e.published_version_id
     WHERE e.deleted_at IS NULL"""
+_LIST_SELECT = _LIST_BASE + " AND e.owner_student_id IS NULL"        # 管理端 / 公共目录：不含学生自建的实验
 
 
 def _item(r) -> dict:
@@ -157,28 +158,29 @@ async def list_experiments(db: AsyncSession, subject: str | None, status: str | 
         where += " AND e.status = :st"; p["st"] = status
     if keyword:
         where += " AND (e.name ILIKE :kw OR e.code ILIKE :kw)"; p["kw"] = f"%{keyword}%"
-    total = (await db.execute(text(f"SELECT count(*) FROM lab_experiments e JOIN subjects s ON s.id = e.subject_id WHERE e.deleted_at IS NULL{where}"), p)).scalar_one()
+    total = (await db.execute(text(f"SELECT count(*) FROM lab_experiments e JOIN subjects s ON s.id = e.subject_id WHERE e.deleted_at IS NULL AND e.owner_student_id IS NULL{where}"), p)).scalar_one()
     rows = (await db.execute(text(f"{_LIST_SELECT}{where} ORDER BY e.sort_order, e.id LIMIT :n OFFSET :o"), {**p, "n": size, "o": (page - 1) * size})).mappings().all()
     return {"total": total, "page": page, "size": size, "items": [_item(r) for r in rows]}
 
 
 async def stats(db: AsyncSession) -> dict:
-    rows = (await db.execute(text("SELECT status, count(*) FROM lab_experiments WHERE deleted_at IS NULL GROUP BY status"))).all()
+    rows = (await db.execute(text("SELECT status, count(*) FROM lab_experiments WHERE deleted_at IS NULL AND owner_student_id IS NULL GROUP BY status"))).all()
     by = {s: 0 for s in STATUSES}
     by.update({r[0]: r[1] for r in rows})
-    subj = (await db.execute(text("SELECT lower(s.code), count(*) FROM lab_experiments e JOIN subjects s ON s.id = e.subject_id WHERE e.deleted_at IS NULL GROUP BY 1"))).all()
+    subj = (await db.execute(text("SELECT lower(s.code), count(*) FROM lab_experiments e JOIN subjects s ON s.id = e.subject_id WHERE e.deleted_at IS NULL AND e.owner_student_id IS NULL GROUP BY 1"))).all()
     return {"total": sum(by.values()), "by_status": by, "by_subject": {r[0]: r[1] for r in subj}}
 
 
-async def _exp(db: AsyncSession, exp_id: int, lock: bool = False) -> dict:
-    r = (await db.execute(text(f"SELECT * FROM lab_experiments WHERE id = :i AND deleted_at IS NULL{' FOR UPDATE' if lock else ''}"), {"i": exp_id})).mappings().first()
+async def _exp(db: AsyncSession, exp_id: int, lock: bool = False, owner: int | None = None) -> dict:
+    """取实验。owner=None：只能取公共实验（管理端）；owner=学生 id：只能取这位学生自建的实验。别人的 / 不匹配的一律当作不存在"""
+    r = (await db.execute(text(f"SELECT * FROM lab_experiments WHERE id = :i AND deleted_at IS NULL AND owner_student_id IS NOT DISTINCT FROM :o{' FOR UPDATE' if lock else ''}"), {"i": exp_id, "o": owner})).mappings().first()
     if not r:
         raise AppException("实验不存在", 404)
     return dict(r)
 
 
-async def get_detail(db: AsyncSession, exp_id: int) -> dict:
-    r = (await db.execute(text(f"{_LIST_SELECT} AND e.id = :i"), {"i": exp_id})).mappings().first()
+async def get_detail(db: AsyncSession, exp_id: int, owner: int | None = None) -> dict:
+    r = (await db.execute(text(f"{_LIST_BASE} AND e.id = :i AND e.owner_student_id IS NOT DISTINCT FROM :o"), {"i": exp_id, "o": owner})).mappings().first()
     if not r:
         raise AppException("实验不存在", 404)
     vs = (await db.execute(text("""SELECT v.id, v.version_no, v.schema_version, v.change_note, v.check_status, v.review_status, v.review_note, v.reviewed_at, v.created_at,
@@ -189,12 +191,12 @@ async def get_detail(db: AsyncSession, exp_id: int) -> dict:
     return {**_item(r), "current_version_id": exp[0], "published_version_id": exp[1], "versions": [dict(v) for v in vs]}
 
 
-async def get_version(db: AsyncSession, exp_id: int, version_id: int) -> dict:
+async def get_version(db: AsyncSession, exp_id: int, version_id: int, owner: int | None = None) -> dict:
     r = (await db.execute(text("""SELECT id, experiment_id, version_no, schema_version, spec, change_note, check_status, check_report, review_status, review_note
         FROM lab_experiment_versions WHERE id = :v AND experiment_id = :e"""), {"v": version_id, "e": exp_id})).mappings().first()
     if not r:
         raise AppException("版本不存在", 404)
-    await _exp(db, exp_id)
+    await _exp(db, exp_id, owner=owner)
     return dict(r)
 
 
@@ -211,7 +213,7 @@ def new_code() -> str:
     return "lab-" + "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
 
 
-async def create(db: AsyncSession, admin_id: int | None, name: str, subject: str, grade: str | None, summary: str, sort_order: int | None, spec: dict | None, report) -> int:
+async def create(db: AsyncSession, admin_id: int | None, name: str, subject: str, grade: str | None, summary: str, sort_order: int | None, spec: dict | None, report, owner: int | None = None) -> int:
     """新增实验。带规格 = 直接写入初版；不带规格 = 只建基本信息，随后进入 AI 创建页生成"""
     if subject not in SUBJECTS:
         raise AppException("学科只能是 math / physics / chemistry")
@@ -226,19 +228,19 @@ async def create(db: AsyncSession, admin_id: int | None, name: str, subject: str
     if (await db.execute(text("SELECT 1 FROM lab_experiments WHERE code = :c AND deleted_at IS NULL"), {"c": code})).first():
         raise AppException(f"实验标识 {code} 已存在，请换一个（规格里的 meta.code）")
     if sort_order is None:       # 不指定排序：新实验放到最后
-        sort_order = (await db.execute(text("SELECT COALESCE(max(sort_order), 0) + 10 FROM lab_experiments WHERE deleted_at IS NULL"))).scalar_one()
-    exp_id = (await db.execute(text("""INSERT INTO lab_experiments (code, name, subject_id, grade, summary, sort_order, created_by, updated_by)
-        VALUES (:c, :n, :s, :g, :sum, :so, :by, :by) RETURNING id"""),
-                                {"c": code, "n": name, "s": await _subject_id(db, subject), "g": grade, "sum": summary, "so": sort_order, "by": admin_id})).scalar_one()
+        sort_order = (await db.execute(text("SELECT COALESCE(max(sort_order), 0) + 10 FROM lab_experiments WHERE deleted_at IS NULL AND owner_student_id IS NULL"))).scalar_one()
+    exp_id = (await db.execute(text("""INSERT INTO lab_experiments (code, name, subject_id, grade, summary, sort_order, created_by, updated_by, owner_student_id)
+        VALUES (:c, :n, :s, :g, :sum, :so, :by, :by, :o) RETURNING id"""),
+                                {"c": code, "n": name, "s": await _subject_id(db, subject), "g": grade, "sum": summary, "so": sort_order, "by": admin_id, "o": owner})).scalar_one()
     if spec is not None:
         vid = await _insert_version(db, exp_id, spec, report, "初版", admin_id)
         await db.execute(text("UPDATE lab_experiments SET current_version_id = :v WHERE id = :i"), {"v": vid, "i": exp_id})
     return exp_id
 
 
-async def record_check(db: AsyncSession, admin_id: int, exp_id: int, version_id: int, report) -> str:
+async def record_check(db: AsyncSession, admin_id: int | None, exp_id: int, version_id: int, report, owner: int | None = None) -> str:
     """回写前端框架自检的结果（AI 生成的版本在预览页里自检后调用）；已提交审核 / 已通过的版本不能改报告"""
-    await _exp(db, exp_id)
+    e = await _exp(db, exp_id, lock=owner is not None, owner=owner)
     v = await _version_row(db, exp_id, version_id)
     if v["review_status"] in ("pending", "approved"):
         raise AppException("这个版本已经提交审核，不能再改检查结果")
@@ -246,11 +248,16 @@ async def record_check(db: AsyncSession, admin_id: int, exp_id: int, version_id:
     if st == "none":
         raise AppException("检查报告格式不对")
     await db.execute(text("UPDATE lab_experiment_versions SET check_status = :s, check_report = CAST(:r AS jsonb) WHERE id = :v"), {"s": st, "r": _j(report), "v": version_id})
+    if owner is not None and e["current_version_id"] == version_id:        # 学生自建：免审核，最新版本自检通过就直接可用；没通过保持上一个可用版本不变
+        if st == "pass":
+            await db.execute(text("UPDATE lab_experiments SET published_version_id = :v, status = 'published', updated_at = now() WHERE id = :i"), {"v": version_id, "i": exp_id})
+        elif not e["published_version_id"]:
+            await db.execute(text("UPDATE lab_experiments SET status = 'draft', updated_at = now() WHERE id = :i"), {"i": exp_id})
     return st
 
 
-async def update_basic(db: AsyncSession, admin_id: int, exp_id: int, name: str | None, subject: str | None, grade: str | None, summary: str | None, sort_order: int | None, fields: set[str]) -> None:
-    e = await _exp(db, exp_id, lock=True)
+async def update_basic(db: AsyncSession, admin_id: int, exp_id: int, name: str | None, subject: str | None, grade: str | None, summary: str | None, sort_order: int | None, fields: set[str], owner: int | None = None) -> None:
+    e = await _exp(db, exp_id, lock=True, owner=owner)
     sets, p = ["updated_by = :by", "updated_at = now()"], {"i": exp_id, "by": admin_id}
     if "name" in fields and name:
         sets.append("name = :n"); p["n"] = name
@@ -268,8 +275,8 @@ async def update_basic(db: AsyncSession, admin_id: int, exp_id: int, name: str |
     return None
 
 
-async def new_version(db: AsyncSession, admin_id: int, exp_id: int, spec: dict, report, note: str | None) -> int:
-    e = await _exp(db, exp_id, lock=True)
+async def new_version(db: AsyncSession, admin_id: int | None, exp_id: int, spec: dict, report, note: str | None, owner: int | None = None) -> int:
+    e = await _exp(db, exp_id, lock=True, owner=owner)
     errs = check_spec_basic(spec)
     if errs:
         raise AppException("规格不合法：" + "；".join(errs[:5]))
@@ -341,18 +348,32 @@ async def set_offline(db: AsyncSession, admin_id: int, exp_id: int) -> None:
     await db.execute(text("UPDATE lab_experiments SET status = 'offline', updated_by = :by, updated_at = now() WHERE id = :i"), {"by": admin_id, "i": exp_id})
 
 
-async def delete(db: AsyncSession, admin_id: int, exp_id: int) -> None:
-    e = await _exp(db, exp_id, lock=True)
+async def delete(db: AsyncSession, admin_id: int | None, exp_id: int, owner: int | None = None) -> None:
+    e = await _exp(db, exp_id, lock=True, owner=owner)
     try:
-        can_delete(e["status"])
+        if owner is None:
+            can_delete(e["status"])             # 学生自建的实验随时可以删
     except ValueError as ex:
         raise AppException(str(ex))
     await db.execute(text("UPDATE lab_experiments SET deleted_at = :t, updated_by = :by WHERE id = :i"), {"t": datetime.now(UTC), "by": admin_id, "i": exp_id})
 
 
 # ── 学生端：只读已启用的版本 ──
-async def student_list(db: AsyncSession) -> list[dict]:
+def grade_matches(lab_grade: str | None, student_grade: str | None) -> bool:
+    """公共实验按学生年级过滤：实验没写年级（通用）→ 都能看；学生没设置年级 → 都能看；否则必须同一个年级"""
+    return not lab_grade or not student_grade or lab_grade.strip() == student_grade.strip()
+
+
+async def grade_name(db: AsyncSession, grade_code: str | None) -> str | None:
+    """学生档案里存的是年级代码（G8），实验里写的是年级名称（初二）"""
+    if not grade_code:
+        return None
+    return (await db.execute(text("SELECT name FROM grades WHERE code = :c LIMIT 1"), {"c": grade_code})).scalar()
+
+
+async def student_list(db: AsyncSession, student_grade: str | None = None) -> list[dict]:
     rows = (await db.execute(text(f"{_LIST_SELECT} AND e.status = 'published' AND pv.id IS NOT NULL ORDER BY e.sort_order, e.id"))).mappings().all()
+    rows = [r for r in rows if grade_matches(r["grade"], student_grade)]
     out = []
     for r in rows:
         it = _item(r)
@@ -367,4 +388,37 @@ async def student_spec(db: AsyncSession, code: str) -> dict:
         WHERE e.code = :c AND e.status = 'published' AND e.deleted_at IS NULL"""), {"c": code})).first()
     if not r:
         raise AppException("实验不存在或已停用", 404)
+    return r[0]
+
+
+# ── 学生自建实验：只有创建者本人能看到和使用 ──
+MINE_MAX = 20                   # 每位学生最多自建多少个实验（删除后可再建）
+
+
+async def mine_list(db: AsyncSession, student_id: int) -> list[dict]:
+    rows = (await db.execute(text(f"{_LIST_BASE} AND e.owner_student_id = :o ORDER BY e.updated_at DESC, e.id DESC"), {"o": student_id})).mappings().all()
+    out = []
+    for r in rows:
+        it = _item(r)
+        for k in ("sort_order", "created_at"):
+            it.pop(k, None)
+        it["playable"] = r["pv_no"] is not None              # 有自检通过的版本才能做实验
+        out.append(it)
+    return out
+
+
+async def mine_create(db: AsyncSession, student_id: int, name: str, subject: str, grade: str | None, summary: str) -> int:
+    n = (await db.execute(text("SELECT count(*) FROM lab_experiments WHERE owner_student_id = :o AND deleted_at IS NULL"), {"o": student_id})).scalar_one()
+    if n >= MINE_MAX:
+        raise AppException(f"最多自建 {MINE_MAX} 个实验，请先删除不用的")
+    return await create(db, None, name, subject, grade, summary, 0, None, None, owner=student_id)
+
+
+async def mine_play_spec(db: AsyncSession, student_id: int, exp_id: int) -> dict:
+    """自己的实验里「可用的版本」（最近一次自检通过的）；还没有可用版本时 404"""
+    await _exp(db, exp_id, owner=student_id)
+    r = (await db.execute(text("""SELECT pv.spec FROM lab_experiments e JOIN lab_experiment_versions pv ON pv.id = e.published_version_id
+        WHERE e.id = :i"""), {"i": exp_id})).first()
+    if not r:
+        raise AppException("这个实验还没有可用的版本，先去和 AI 描述一下想做什么", 404)
     return r[0]

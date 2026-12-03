@@ -33,7 +33,7 @@ export interface CheckReport { ok: boolean; issues: { path: string; message: str
 /** spec 不传 = 只建基本信息，随后进入 AI 创建页生成 */
 export interface LabCreateBody { name: string; subject: LabSubject; grade: string | null; summary: string; spec?: LabSpec; check_report?: CheckReport }
 
-export interface AiMessage { id: number; role: 'user' | 'assistant'; content: string; assumptions: string | null; version_id: number | null; version_no: number | null; failed: boolean; created_at: string }
+export interface AiMessage { id: number; role: 'user' | 'assistant'; content: string; assumptions: string | null; version_id: number | null; version_no: number | null; failed: boolean; is_fix?: boolean; created_at: string }
 export interface AiQuota { used: number; limit: number; left: number }
 export interface AiChatResult { reply: string; assumptions: string; change_note: string; version_id: number; version_no: number; mode: 'spec' | 'patch'; tokens: { input: number; output: number }; quota: AiQuota }
 export interface LabPatchBody { name?: string; subject?: LabSubject; grade?: string | null; summary?: string; sort_order?: number }
@@ -55,5 +55,5 @@ export const labManageApi = {
   saveCheck: (id: number, versionId: number, report: CheckReport): Promise<{ check_status: CheckStatus }> => request.post(`/labs/${id}/versions/${versionId}/check`, { report }),
   aiSession: (id: number): Promise<{ messages: AiMessage[]; quota: AiQuota }> => request.get(`/labs/${id}/ai`),
   /** 默认几秒到半分钟；deep（深度思考）可能要 1～3 分钟，所以单独放宽超时 */
-  aiChat: (id: number, message: string, deep = false): Promise<AiChatResult> => request.post(`/labs/${id}/ai/chat`, { message, deep }, { timeout: 300000 }),
+  aiChat: (id: number, message: string, deep = false, fix = false): Promise<AiChatResult> => request.post(`/labs/${id}/ai/chat`, { message, deep, fix }, { timeout: 300000 }),
 }
