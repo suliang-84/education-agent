@@ -26,7 +26,7 @@
       <el-button v-if="showSave" type="primary" :disabled="disabled || !isCauseFilled(modelValue)" :loading="loading" @click="commitCustom">保存</el-button>
     </div>
     <!-- 说明：悬停 / 选中的错因是什么意思，选之前就看得懂 -->
-    <div v-else-if="hintOption" class="pk__hint" :style="{ '--c': powerColor(hintOption.power) }">
+    <div v-else-if="hintOption" class="pk__hint" :title="hintOption.desc || undefined" :style="{ '--c': powerColor(hintOption.power) }">
       <b>{{ hintOption.name }}</b><template v-if="hintOption.power"> · 对应「{{ POWER_NAMES[hintOption.power] }}」</template><template v-if="hintOption.desc"> · {{ hintOption.desc }}</template>
     </div>
     <div v-else-if="modelValue.mode === 'unsure'" class="pk__hint">先不选也可以，之后复习做错时 AI 会帮你判断。</div>
@@ -68,20 +68,21 @@ function commitCustom() {
 </script>
 
 <style scoped>
-.pk { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card, transparent); }
+.pk { flex: 1 1 100%; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card, transparent); }
 .pk.is-disabled { opacity: .6; }
-.pk__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.pk__opt { --c: var(--text-3); position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; font: inherit; font-size: 13.5px; color: var(--text-1); text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
+.pk__grid { display: flex; flex-wrap: wrap; gap: 8px; }   /* 一行四个；最后一行不足四个时，剩下的标签拉伸铺满 */
+.pk__opt { --c: var(--text-3); position: relative; flex: 1 1 calc((100% - 24px) / 4); display: flex; align-items: center; gap: 6px; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; font: inherit; font-size: 13.5px; color: var(--text-1); text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
 .pk__opt:hover:not(:disabled) { border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 6%, transparent); }
 .pk__opt:disabled { cursor: not-allowed; }
 .pk__opt svg { flex-shrink: 0; color: var(--c); }
 .pk__opt.is-on { border-color: var(--c); background: color-mix(in srgb, var(--c) 11%, transparent); font-weight: 600; }
 .pk__opt.is-on::after { content: '✓'; margin-left: auto; font-size: 12px; font-weight: 700; color: var(--c); }
 .pk__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk__more { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.pk__more { display: contents; }
 .pk__opt--dash { border-style: dashed; color: var(--text-2); }
 .pk__opt--dash.is-on { border-style: solid; color: var(--text-1); }
-.pk__hint { --c: var(--text-3); margin-top: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); background: color-mix(in srgb, var(--c) 8%, transparent); }
+.pk__hint { --c: var(--text-3); margin-top: 12px; padding: 8px 12px; box-sizing: border-box; height: 36px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;   /* 固定一行高：悬停切换说明时不改变高度，否则下方内容和滚动条会跟着抖，鼠标下的按钮来回切换 */
+  border-radius: 8px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); background: color-mix(in srgb, var(--c) 8%, transparent); }
 .pk__hint b { font-weight: 600; color: var(--c); }
 .pk__hint--empty { color: var(--text-3); }
 .pk__custom { display: flex; gap: 8px; margin-top: 12px; }
