@@ -68,3 +68,8 @@ def test_build_messages_without_student_answer_asks_no_diagnosis():
 def test_build_messages_needs_stem():
     with pytest.raises(ValueError):
         ws.build_messages("数学", "初二", "  ", None, None, None)
+
+
+def test_prompt_demands_json_first():
+    sys = ws.build_messages("数学", "初一", "x+1=2", None, None, None)[0]["content"]
+    assert "第一个字符必须是 {" in sys

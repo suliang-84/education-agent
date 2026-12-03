@@ -223,7 +223,17 @@ async def run_recognition(item_id: str, call=None) -> None:
             has_image = bool(item.image_path)
             do_call = call or (lambda m: llm.chat_messages(m, max_tokens=2500, temperature=0.2, vision=has_image))
             res = await asyncio.wait_for(do_call(messages), timeout=120)
-            parsed = wrong_recognition.parse_result(res["text"], kps, {c for c, _ in causes})
+            try:
+                parsed = wrong_recognition.parse_result(res["text"], kps, {c for c, _ in causes})
+            except ValueError as e:
+                # 难题上模型常把题解成长篇推理、token 用尽也没写到 JSON：换精简版（只抄题 + 分类，答案解析交给第二阶段）再试一次
+                logger.info("错题识别整版未拿到有效 JSON，改用精简版重试 item={} err={}", item_id, e)
+                lean = wrong_recognition.build_messages(row["subject"] if row else "", (row or {}).get("grade") or "", kps, causes,
+                                                        item.stem_text or None, _data_url(item.image_path), lean=True)
+                # 这类模型会把推理也写进正文，2500 token 不够用：重试给足 6000
+                retry_call = call or (lambda m: llm.chat_messages(m, max_tokens=6000, temperature=0.2, vision=has_image))
+                res = await asyncio.wait_for(retry_call(lean), timeout=180)
+                parsed = wrong_recognition.parse_result(res["text"], kps, {c for c, _ in causes})
             item.stem_text = parsed["stem"]
             for attr, key in (("question_type", "question_type"), ("difficulty", "difficulty"), ("knowledge_point_ids", "knowledge_point_ids"),
                               ("unmapped_kps", "unmapped_knowledge_points"), ("answer_text", "answer"), ("solution", "solution"),
@@ -269,7 +279,14 @@ async def generate_solution(db: AsyncSession, item: WbExternalItem, power_view: 
         messages = wrong_solution.build_messages(subject, grade or "", item.stem_text, item.student_answer, item.student_note, view)
         do_call = call or (lambda m: llm.chat_messages(m, max_tokens=2500, temperature=0.4))
         res = await asyncio.wait_for(do_call(messages), timeout=120)
-        sol = wrong_solution.parse_solution(res["text"], view)
+        try:
+            sol = wrong_solution.parse_solution(res["text"], view)
+        except ValueError as e:
+            # 难题上模型常把推理写进正文、token 用尽也没写到 JSON：放宽 token 重试一次
+            logger.info("AI 解答没拿到有效 JSON，放宽 token 重试 item={} err={}", item.id, e)
+            retry_call = call or (lambda m: llm.chat_messages(m, max_tokens=6000, temperature=0.4))
+            res = await asyncio.wait_for(retry_call(messages), timeout=180)
+            sol = wrong_solution.parse_solution(res["text"], view)
     except Exception as e:      # noqa: BLE001
         logger.warning("AI 解答生成失败 item={} err={!r}", item.id, e)
         if swallow:

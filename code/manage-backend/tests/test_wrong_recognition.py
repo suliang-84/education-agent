@@ -75,3 +75,18 @@ def test_messages_carry_candidates_and_image():
 def test_messages_need_some_input():
     with pytest.raises(ValueError):
         wr.build_messages("数学", "初一", KPS, [], text=None, image_data_url=None)
+
+
+@pytest.mark.parametrize("lean", [False, True])
+def test_prompt_forbids_reasoning_and_formats_cleanly(lean):
+    """难题上模型会把推理写进正文、用尽 token 也没写到 JSON：提示词必须明令直接输出 JSON；精简版不要答案 / 解析"""
+    sys = wr.build_messages("数学", "初一", KPS, [("misread", "审题遗漏")], text="x", image_data_url=None, lean=lean)[0]["content"]
+    assert "第一个字符必须是 {" in sys and "不要" in sys
+    assert ("\n- answer：" in sys) is (not lean) and ("\n- solution：" in sys) is (not lean)
+
+
+def test_prose_reply_has_no_json_and_lean_reply_parses():
+    with pytest.raises(ValueError):
+        wr.parse_result("让我分析一下规律。第 n 项 = (-2)^{n}，所以……", KPS, CAUSES)
+    lean = json.dumps({"stem": "观察三行数……", "question_type": "APPLICATION", "difficulty": "challenge", "knowledge_points": [], "confidence": 0.9}, ensure_ascii=False)
+    assert wr.parse_result(lean, KPS, CAUSES)["answer"] is None

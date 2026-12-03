@@ -27,14 +27,27 @@ SYSTEM = """你是一名{grade}{subject}老师，负责把学生的错题整理�
 - error_cause：学生错在哪，只能从这些代码里选一个（看不出就留空）：{causes}
 - primary_power：这题主要考查五力中的哪一力，只能是 INSIGHT / CONSTRUCT / DEDUCE / ADAPT / MIGRATE 之一（拿不准就留空）
 - confidence：你对整体识别是否准确的把握，0 到 1 的小数
-看不清的地方不要编造，宁可降低 confidence。"""
+看不清的地方不要编造，宁可降低 confidence。
+**直接输出 JSON，第一个字符必须是 {{。不要先分析、推理或解题**：题目再难也只是整理，answer / solution 写不全就留空（之后会单独生成详细解答）。"""
+
+# 精简版：整版识别没拿到 JSON（模型把题解成了长篇推理、token 用尽）时重试。只要题干和分类，不要答案 / 解析
+SYSTEM_LEAN = """你是一名{grade}{subject}老师，负责把学生的错题整理进错题本。**不要解题、不要写任何推理**，只把题目抄下来并分类。只输出一个 JSON 对象，第一个字符必须是 {{。
+字段：
+- stem：完整题干（去掉开头的题号；小问序号「（1）（2）」要保留；填空的横线写成「____」；数学符号一律用普通文字，不要用 LaTeX、不要出现 $ 符号；选择题把选项也写进题干）
+- question_type：只能是 {types} 之一
+- difficulty：只能是 basic / advanced / challenge 之一
+- knowledge_points：只能从下面的候选里选（写名称），最多 3 个：{kps}
+- student_answer：图片里能看出学生的作答就写，否则留空
+- error_cause：只能从这些代码里选一个（看不出就留空）：{causes}
+- primary_power：INSIGHT / CONSTRUCT / DEDUCE / ADAPT / MIGRATE 之一（拿不准就留空）
+- confidence：对识别是否准确的把握，0 到 1 的小数"""
 
 
 def build_messages(subject: str, grade: str, kps: list[tuple[int, str]], causes: list[tuple[str, str]],
-                   text: str | None, image_data_url: str | None) -> list[dict]:
+                   text: str | None, image_data_url: str | None, lean: bool = False) -> list[dict]:
     if not (text and text.strip()) and not image_data_url:
         raise ValueError("需要图片或文字题干")
-    system = SYSTEM.format(
+    system = (SYSTEM_LEAN if lean else SYSTEM).format(
         subject=subject, grade=grade, types=" / ".join(QUESTION_TYPES),
         kps="、".join(n for _, n in kps) or "（无候选，留空）",
         causes="；".join(f"{c}={label}" for c, label in causes) or "（无）",
