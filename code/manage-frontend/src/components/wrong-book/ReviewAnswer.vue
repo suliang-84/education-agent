@@ -1,7 +1,7 @@
 <template>
   <div class="ra">
     <!-- 单选 / 多选 -->
-    <div v-if="item.answer_mode === 'single' || item.answer_mode === 'multiple'" class="ra__opts">
+    <div v-if="item.answer_mode === 'single' || item.answer_mode === 'multiple'" class="ra__opts" :class="`ra__opts--${item.answer_mode}`">
       <button v-for="o in item.options ?? []" :key="o.key" type="button" class="ra__opt" :class="{ on: picked.includes(o.key) }" :disabled="disabled" @click="pick(o.key)">
         <span class="ra__k">{{ o.key }}</span><span class="ra__t">{{ o.text }}</span>
       </button>
@@ -56,16 +56,19 @@ function emitValue() {
 </script>
 
 <style scoped>
-.ra { margin-top: 14px; }
-.ra__opts { display: flex; flex-direction: column; gap: 8px; }
-.ra__judge { display: flex; gap: 10px; }
-.ra__opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 4px; font: inherit; font-size: 14.5px; line-height: 1.6; text-align: left; cursor: pointer;
-  color: var(--text-1); background: transparent; border: 1px solid var(--border-hover); transition: background 0.15s, border-color 0.15s; }
+.ra { margin-top: 14px; --line: color-mix(in srgb, var(--text-3) 45%, transparent); }
+.ra__opts { display: flex; flex-direction: column; gap: 10px; }
+.ra__judge { display: flex; gap: 12px; }
+/* 选项：独立的一块——有底色、可见的边框、足够的间距；底色由外层用 --opt-bg 指定（放在深色卡片里时用更亮的底，让选项浮起来） */
+.ra__opt { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border-radius: 6px; font: inherit; font-size: 14.5px; line-height: 1.6; text-align: left; cursor: pointer;
+  color: var(--text-1); background: var(--opt-bg, color-mix(in srgb, var(--text-3) 8%, transparent)); border: 1px solid var(--line); transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
 .ra__opt--c { align-items: center; flex: 1; justify-content: center; padding: 12px; font-weight: 600; }
-.ra__opt:hover:not(:disabled) { border-color: var(--indigo); }
-.ra__opt.on { border-color: var(--indigo); background: color-mix(in srgb, var(--indigo) 10%, transparent); }
+.ra__opt:hover:not(:disabled) { border-color: var(--indigo); background: color-mix(in srgb, var(--indigo) 7%, var(--opt-bg, transparent)); }
+.ra__opt:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+.ra__opt.on { border-color: var(--indigo); box-shadow: 0 0 0 1px var(--indigo); background: color-mix(in srgb, var(--indigo) 14%, var(--opt-bg, transparent)); }
 .ra__opt:disabled { cursor: not-allowed; opacity: 0.7; }
-.ra__k { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--text-2); border: 1.5px solid var(--border-hover); }
+.ra__k { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; font-size: 12.5px; font-weight: 700; color: var(--text-2); border: 1.5px solid var(--line); background: transparent; }
+.ra__opts--multiple .ra__k { border-radius: 4px; }      /* 多选用方块、单选用圆，一眼分清 */
 .ra__opt.on .ra__k { color: #fff; background: var(--indigo); border-color: var(--indigo); }
 .ra__t { min-width: 0; word-break: break-word; white-space: pre-wrap; }
 .ra__hint { font-size: 12px; }

@@ -2,12 +2,6 @@
   <div class="page-root wb-stack">
     <div class="wb-row wb-wrap res-top form-topbar">
       <el-button @click="router.push('/wrong-book/entry')">← 返回录入</el-button>
-      <div class="flow">
-        <template v-for="(st, i) in steps" :key="st.label">
-          <span v-if="i" class="flow__line" />
-          <span class="flow__item" :class="'is-' + st.state"><b>{{ st.state === 'done' ? '✓' : i + 1 }}</b>{{ st.label }}</span>
-        </template>
-      </div>
 
       <!-- 操作按钮在右上角（核对完直接点，不用滚到页面底部） -->
       <div v-if="view && !readonly && (view.status === 'to_confirm' || view.status === 'failed')" class="wb-row wb-sp res-actions">
@@ -55,7 +49,7 @@
               </div>
               <div class="res-row3">
                 <div class="wb-field" :class="{ 'is-warn': kpWarn }"><label>知识点<i v-if="kpWarn">没映射上，请选择</i></label>
-                  <el-select v-model="draft.kps" multiple filterable :multiple-limit="5" placeholder="选择知识点" :disabled="readonly" style="width: 100%">
+                  <el-select v-model="draft.kps" multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="2" filterable :multiple-limit="5" placeholder="选择知识点" :disabled="readonly" style="width: 100%">
                     <el-option v-for="k in view.kp_candidates" :key="k.id" :label="k.name" :value="k.id" />
                   </el-select>
                 </div>
@@ -120,16 +114,6 @@ let timer: ReturnType<typeof setInterval> | undefined
 let started = Date.now()
 
 const readonly = computed(() => view.value?.status === 'confirmed')
-// 三步进度：识别题干 → 分析与解答 → 核对确认；done 绿、now 琥珀（正在做 / 等你核对）、failed 橙
-type StepState = 'done' | 'now' | 'wait' | 'bad'
-const STEP_STATES: Record<string, StepState[]> = {
-  parsing: ['now', 'wait', 'wait'], analyzing: ['done', 'now', 'wait'], to_confirm: ['done', 'done', 'now'],
-  failed: ['bad', 'wait', 'wait'], confirmed: ['done', 'done', 'done'],
-}
-const steps = computed(() => {
-  const st = STEP_STATES[view.value?.status ?? 'parsing']
-  return ['识别题干', '分析与解答', '核对确认'].map((label, i) => ({ label, state: st[i] }))
-})
 const kpWarn = computed(() => view.value?.status === 'to_confirm' && !draft.kps.length)
 const causePower = computed(() => {
   const c = view.value?.error_cause
@@ -210,18 +194,6 @@ onBeforeUnmount(() => timer && clearInterval(timer))
 <style scoped>
 .res-top { flex-shrink: 0; }
 .res-actions { flex-shrink: 0; }
-/* 三步进度：done 绿 / now 琥珀 / bad 橙 */
-.flow { display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; margin-left: 6px; }
-.flow__line { flex: 0 0 28px; height: 1px; background: var(--border-strong); }
-.flow__item { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 4px; font-size: 13px; color: var(--text-2);
-  border: 1px solid var(--border-hover); background: color-mix(in srgb, var(--bg-surface) 40%, transparent); }
-.flow__item b { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; font-size: 9px; line-height: 1; font-weight: 700; color: #0b0d18; background: var(--text-3); }
-.flow__item.is-done { color: var(--text-1); border-color: color-mix(in srgb, var(--green) 35%, transparent); background: color-mix(in srgb, var(--green) 9%, transparent); }
-.flow__item.is-done b { background: var(--green); }
-.flow__item.is-now { color: var(--text-1); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 10%, transparent); }
-.flow__item.is-now b { background: var(--amber); }
-.flow__item.is-bad { color: var(--text-1); border-color: color-mix(in srgb, var(--red) 40%, transparent); background: color-mix(in srgb, var(--red) 10%, transparent); }
-.flow__item.is-bad b { background: var(--red); }
 
 .res-wait { text-align: center; padding-top: 40px; padding-bottom: 40px; }
 .res-wait__t { margin-top: 16px; font-size: 15px; font-weight: 600; color: var(--text-1); }

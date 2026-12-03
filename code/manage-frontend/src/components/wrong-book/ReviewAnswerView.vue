@@ -18,10 +18,10 @@ defineProps<{ view: ReviewAnswerView }>()
 </script>
 
 <style scoped>
-.ra-ans { padding: 10px 12px; border-radius: 4px; font-size: 14px; color: var(--text-1); white-space: pre-wrap; background: var(--bg-muted); }
+.ra-ans { padding: 10px 12px; border-radius: 4px; font-size: 14px; color: var(--text-1); white-space: pre-wrap; background: var(--ans-bg, var(--bg-muted)); border: 1px solid color-mix(in srgb, var(--text-3) 30%, transparent); }
 .ra-ans span { margin-right: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .ra-ans + .ra-ans { margin-top: 8px; }
-.ra-sol { line-height: 1.75; background: color-mix(in srgb, var(--indigo) 7%, transparent); border-left: 3px solid var(--indigo); }
+.ra-sol { line-height: 1.75; background: color-mix(in srgb, var(--indigo) 9%, var(--ans-bg, transparent)); border-left: 3px solid var(--indigo); }
 .ra-sol span { display: block; margin: 0 0 4px; }
 .ra-ans--muted { color: var(--text-3); font-size: 13px; }
 </style>

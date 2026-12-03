@@ -2,15 +2,13 @@
   <div class="page-root wb-stack">
     <StudentPickerBar @change="load" />
 
-    <div class="wb-row wb-wrap rv-head">
-      <div>
-        <WbTitle icon="slot_review" page>今日复习</WbTitle>
-        <div class="wb-page-sub">先自己想一想，写下答案再提交；直接看答案，这道题会回到第 1 轮。</div>
+    <!-- 答题卡：每题一格，点哪题跳哪题 -->
+    <div v-if="queue.length && !done" class="surface rv-sheet">
+      <div class="rv-sheet__top">
+        <b class="wb-mono">第 {{ idx + 1 }} / {{ totalCount }} 题</b>
+        <span class="wb-muted">已复习 <b class="wb-mono">{{ reviewed }}</b> 道 · 点题号可以跳到那一题</span>
       </div>
-      <template v-if="queue.length && !done">
-        <div class="rv-seg wb-sp"><i v-for="k in totalCount" :key="k" :class="{ d: k <= reviewed, c: k === reviewed + 1 }" /></div>
-        <span class="wb-mono wb-muted">第 {{ Math.min(reviewed + 1, totalCount) }} / {{ totalCount }} 题</span>
-      </template>
+      <ReviewSheet :statuses="sheetStatuses" :current="idx" @jump="goto" />
     </div>
 
     <!-- 答题卡在剩余空间里水平 + 垂直居中；卡片比空间高时撑开，页面内部滚动 -->
@@ -109,7 +107,7 @@
           <span v-if="!answer" class="wb-muted rv-act__tip">现在查看答案，不会影响这次的结果</span>
           <el-button v-if="!answer" :loading="revealing" @click="reveal"><template #icon><SvgIcon name="view_answer" :size="14" /></template>查看答案</el-button>
           <el-button v-if="!practiceOpen" @click="practiceOpen = true"><template #icon><SvgIcon name="sparkle" :size="14" /></template>举一反三</el-button>
-          <el-button type="primary" @click="next"><template #icon><SvgIcon :name="queue.length > 1 ? 'next_question' : 'check_circle'" :size="14" /></template>{{ queue.length > 1 ? '下一题' : '完成' }}</el-button>
+          <el-button type="primary" @click="next"><template #icon><SvgIcon :name="hasMore ? 'next_question' : 'check_circle'" :size="14" /></template>{{ hasMore ? '下一题' : '完成' }}</el-button>
         </div>
       </template>
     </article>
@@ -121,12 +119,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import StudentPickerBar from '@/components/StudentPickerBar.vue'
-import WbTitle from '@/components/wrong-book/WbTitle.vue'
+import ReviewSheet, { type SheetStatus } from '@/components/wrong-book/ReviewSheet.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
 import MasteryBar from '@/components/wrong-book/MasteryBar.vue'
 import ReviewLadder from '@/components/wrong-book/ReviewLadder.vue'
@@ -167,10 +165,22 @@ const aiReason = ref<string | null>(null)
 const answer = ref<AnswerData | null>(null)
 const shownMastery = ref(0)     // 掌握度条从「复习前」长到「复习后」
 
-const cur = computed(() => queue.value[0])
+/** 答题卡：当前第几题（下标）、每题的结果、离开时保存的现场（回看做完的题要能还原结果和答案） */
+const idx = ref(0)
+const results = reactive<Record<string, Outcome | 'skipped'>>({})
+interface Saved { phase: Phase; outcome: Outcome; change: ReviewChange | null; aiReason: string | null; answer: AnswerData | null; shownMastery: number }
+const saved = reactive<Record<string, Saved>>({})
+
+const cur = computed(() => queue.value[idx.value])
+const sheetStatuses = computed<SheetStatus[]>(() => queue.value.map((q) => {
+  const r = results[q.id]
+  return !r ? 'pending' : r === 'correct' ? 'correct' : r === 'skipped' ? 'skipped' : 'wrong'
+}))
+/** 除当前题外还有没做的题：决定按钮是「下一题」还是「完成」 */
+const hasMore = computed(() => queue.value.some((q, i) => i !== idx.value && !results[q.id]))
 const busy = computed(() => submitting.value || revealing.value || judging.value)
 const needsAi = computed(() => cur.value?.answer_mode === 'text')
-const totalCount = computed(() => Math.min(reviewed.value + queue.value.length, 30))
+const totalCount = computed(() => queue.value.length)
 const tone = computed(() => (outcome.value === 'correct' ? 'ok' : 'warn'))
 const feedbackTitle = computed(() => {
   if (outcome.value === 'correct') return '答对了，这道题往前走了一步'
@@ -184,6 +194,9 @@ async function load() {
   loading.value = true
   done.value = false
   reviewed.value = correct.value = advanced.value = reset.value = 0
+  idx.value = 0
+  for (const k of Object.keys(results)) delete results[k]
+  for (const k of Object.keys(saved)) delete saved[k]
   try {
     queue.value = (await wrongBookApi.reviewToday({ student_id: acting.studentParam })).items
     resetCard()
@@ -202,6 +215,7 @@ function resetCard() {
 /** 记下一次「结果事件」（提交 / 作答前查看 / 自评），更新进度和小结的数字，并让掌握度条动起来 */
 async function record(result: Outcome, c: ReviewChange) {
   outcome.value = result
+  results[cur.value.id] = result
   change.value = c
   shownMastery.value = c.mastery_before
   reviewed.value++
@@ -251,27 +265,40 @@ async function selfJudge(result: 'correct' | 'wrong') {
   } catch (e) { await handleError(e) } finally { judging.value = false }
 }
 
-/** 这道题今天已经复习过了（比如另一个窗口先做了）：直接跳到下一题，其余错误由拦截器提示 */
+/** 这道题今天已经复习过了（比如另一个窗口先做了）：标记为已处理并跳到下一题，其余错误由拦截器提示 */
 async function handleError(e: unknown) {
-  if ((e as { response?: { status?: number } })?.response?.status === 409) next()
+  if ((e as { response?: { status?: number } })?.response?.status === 409) { results[cur.value.id] = 'skipped'; await next() }
 }
 
-async function next() {
-  await practiceRef.value?.finish()   // 举一反三没收起就换题：先把这组练习结束掉，不留进行中的
-  queue.value = queue.value.slice(1)
+/** 跳到第 i 题：先结束举一反三（不留进行中的练习），保存当前题的现场，再还原目标题（做过的显示结果，没做的是空白答题区） */
+async function goto(i: number) {
+  if (i === idx.value || i < 0 || i >= queue.value.length) return
+  await practiceRef.value?.finish()
+  saved[cur.value.id] = { phase: phase.value, outcome: outcome.value, change: change.value, aiReason: aiReason.value, answer: answer.value, shownMastery: shownMastery.value }
+  idx.value = i
   resetCard()
-  if (!queue.value.length) done.value = true
+  const s = saved[cur.value.id]
+  if (s) { phase.value = s.phase; outcome.value = s.outcome; change.value = s.change; aiReason.value = s.aiReason; answer.value = s.answer; shownMastery.value = s.shownMastery }
+}
+
+/** 下一题：从当前往后找第一道没做的（找到末尾再从头找）；都做完了就进入小结 */
+async function next() {
+  const n = queue.value.length
+  for (let k = 1; k <= n; k++) {
+    const i = (idx.value + k) % n
+    if (i !== idx.value && !results[queue.value[i].id]) return goto(i)
+  }
+  await practiceRef.value?.finish()   // 举一反三没收起就结束：先把这组练习结束掉，不留进行中的
+  done.value = true
 }
 
 onMounted(load)
 </script>
 
 <style scoped>
-.rv-head { flex-shrink: 0; }
-.rv-seg { display: flex; gap: 4px; flex: 1; max-width: 480px; }
-.rv-seg i { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-3) 28%, transparent); }
-.rv-seg i.d { background: var(--indigo); }
-.rv-seg i.c { background: var(--amber); }
+.rv-sheet { flex-shrink: 0; padding: 12px 16px 14px; }
+.rv-sheet__top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 13px; }
+.rv-sheet__top > b { font-size: 15px; color: var(--text-1); }
 
 /* 剩余空间上 35% / 下 65% 分配，相当于比正中间再往上偏 15%；卡片撑满空间时两端留白为 0，不会顶出去 */
 .rv-stage { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; padding: 4px 0; }
