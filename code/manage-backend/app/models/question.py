@@ -13,6 +13,8 @@ class Question(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     stem: Mapped[str] = mapped_column(Text, nullable=False)
     image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    figure_path: Mapped[str | None] = mapped_column(String(255), nullable=True)       # 上传图片识别时重画的配图（私有存储 key）
+    figure_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
     subject_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     grade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     semester_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

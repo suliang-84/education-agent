@@ -8,7 +8,7 @@ import json
 import re
 
 from app.services.plain_math import to_plain
-from app.services.question_no import strip_question_no
+from app.services.question_no import break_subquestions, strip_question_no
 from app.services.wrong_power import POWERS
 
 QUESTION_TYPES = ("SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "FILL_BLANK", "APPLICATION")
@@ -26,6 +26,7 @@ SYSTEM = """你是一名{grade}{subject}老师，负责把学生的错题整理�
 - student_answer：如果图片里能看出学生的作答 / 错误解法，写在这里，否则留空
 - error_cause：学生错在哪，只能从这些代码里选一个（看不出就留空）：{causes}
 - primary_power：这题主要考查五力中的哪一力，只能是 INSIGHT / CONSTRUCT / DEDUCE / ADAPT / MIGRATE 之一（拿不准就留空）
+- has_figure：题目是否依赖图形（几何图、坐标系 / 函数图象、电路图、统计图等，文字无法完整表达）为 true，纯文字题为 false
 - confidence：你对整体识别是否准确的把握，0 到 1 的小数
 看不清的地方不要编造，宁可降低 confidence。
 **直接输出 JSON，第一个字符必须是 {{。不要先分析、推理或解题**：题目再难也只是整理，answer / solution 写不全就留空（之后会单独生成详细解答）。"""
@@ -40,6 +41,7 @@ SYSTEM_LEAN = """你是一名{grade}{subject}老师，负责把学生的错题�
 - student_answer：图片里能看出学生的作答就写，否则留空
 - error_cause：只能从这些代码里选一个（看不出就留空）：{causes}
 - primary_power：INSIGHT / CONSTRUCT / DEDUCE / ADAPT / MIGRATE 之一（拿不准就留空）
+- has_figure：题目是否依赖图形（几何图、函数图象、电路图、统计图等）为 true，纯文字题为 false
 - confidence：对识别是否准确的把握，0 到 1 的小数"""
 
 
@@ -101,7 +103,7 @@ def parse_result(raw: str, kps: list[tuple[int, str]], cause_codes: set[str]) ->
     conf = 0.5 if isinstance(conf, bool) or not isinstance(conf, (int, float)) else min(1.0, max(0.0, float(conf)))
     text = lambda k: (to_plain(d.get(k).strip()) if isinstance(d.get(k), str) and d.get(k).strip() else None)   # noqa: E731   # 模型仍输出 LaTeX 时兜底转成普通符号
     return {
-        "stem": strip_question_no(to_plain(stem.strip())),   # 题号不属于题目内容；模型没去掉时兜底
+        "stem": break_subquestions(strip_question_no(to_plain(stem.strip()))),   # 题号不属于题目内容；模型没去掉时兜底
         "question_type": d.get("question_type") if d.get("question_type") in QUESTION_TYPES else None,
         "difficulty": d.get("difficulty") if d.get("difficulty") in DIFFICULTIES else None,
         "knowledge_point_ids": ids,
@@ -110,6 +112,7 @@ def parse_result(raw: str, kps: list[tuple[int, str]], cause_codes: set[str]) ->
         "error_cause": d.get("error_cause") if d.get("error_cause") in cause_codes else None,
         "primary_power": d.get("primary_power") if d.get("primary_power") in POWERS else None,
         "confidence": conf,
+        "has_figure": d.get("has_figure") is True,
     }
 
 

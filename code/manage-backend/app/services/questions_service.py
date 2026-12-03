@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.exceptions import AppException
+from app.services import wrong_files
 from app.models.question import Question, QuestionAnalysis
 from app.models.knowledge import Subject, Grade, Semester, Chapter, KnowledgePoint
 
@@ -197,6 +198,8 @@ async def create(db: AsyncSession, data, operator_id: int) -> Question:
     q = Question(
         stem=data.stem,
         image_url=data.image_url,
+        figure_path=wrong_files.normalize_key(getattr(data, 'figure_path', None)),      # 只认私有存储里合规的 key
+        figure_kind=getattr(data, 'figure_kind', None) if wrong_files.normalize_key(getattr(data, 'figure_path', None)) else None,
         status='draft',
         analysis_round=0,
         created_by=operator_id,

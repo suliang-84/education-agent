@@ -14,6 +14,7 @@
         <ol v-if="detail.options?.length" class="wd__opts">
           <li v-for="o in detail.options" :key="o.key"><b class="wb-mono">{{ o.key }}</b><span>{{ o.text }}</span></li>
         </ol>
+        <QuestionFigure :figure="detail.figure" hide-failed />
         <el-image v-if="detail.image" :src="detail.image" :preview-src-list="[detail.image]" fit="contain" class="wd__img" />
 
         <div class="wb-row wb-wrap wd__tags">
@@ -112,6 +113,7 @@ import MasteryBar from './MasteryBar.vue'
 import ReviewLadder from './ReviewLadder.vue'
 import DifficultyBadge from './DifficultyBadge.vue'
 import type { WrongItemDetail } from '@/api/wrongBook'
+import QuestionFigure from '@/components/wrong-book/QuestionFigure.vue'
 import { QUESTION_TYPES, SOURCE_TYPES, masteryColor, reviewState, sourceText } from '@/views/wrong-book/constants'
 import '@/views/wrong-book/wrongBook.css'
 

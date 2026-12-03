@@ -135,8 +135,23 @@ export const questionApi = {
    * POST /api/v1/admin/questions
    * 接口文档：§9.1.2
    */
-  create: (data: { stem: string; image_url?: string | null }) =>
+  create: (data: { stem: string; image_url?: string | null; figure_path?: string | null; figure_kind?: string | null }) =>
     request.post<unknown, { question_id: number; status: string }>('/questions', data),
+
+  /**
+   * 识别图片里的配图并重画成系统风格（同试卷批改）；保存题目时带上 figure_path
+   * POST /api/v1/admin/questions/recognize-figure
+   */
+  recognizeFigure: (file: File, stem = '') => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('stem', stem)
+    return request.post<unknown, { status: 'ok' | 'none' | 'failed' | 'disabled'; figure_path: string | null; url: string | null; kind?: string }>(
+      '/questions/recognize-figure',
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 240000 }       // 重画要多次调用视觉模型，几十秒到两分钟
+    )
+  },
 
   /**
    * 识别图片中的题目文字（大模型视觉）

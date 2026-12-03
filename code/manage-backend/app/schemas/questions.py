@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 class QuestionCreateReq(BaseModel):
     stem: str = Field(..., min_length=1, max_length=1000)
     image_url: str | None = None
+    figure_path: str | None = Field(None, max_length=255)      # 上传图片识别时生成的配图（recognize-figure 返回的 figure_path）
+    figure_kind: str | None = Field(None, max_length=20)
 
 
 class RejectReq(BaseModel):

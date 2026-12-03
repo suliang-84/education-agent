@@ -57,7 +57,9 @@ async def _insert(db: AsyncSession, student: Student, paper: EgPaper, q: EgQuest
         question_type=q.question_type, knowledge_point_ids=list(q.knowledge_point_ids or []), unmapped_kps=list(q.unmapped_kps or []),
         answer_text=q.reference_answer, solution=q.analysis, ai_solution=to_ai_solution(q.reference_answer, q.analysis, q.wrong_reason),
         error_cause_mode="unsure", confidence=q.judge_confidence, needs_attention=False, status="to_confirm",
-        created_by=student.id, created_by_role="STUDENT", eg_question_id=q.id, created_at=now, updated_at=now)
+        created_by=student.id, created_by_role="STUDENT", eg_question_id=q.id, created_at=now, updated_at=now,
+        has_figure=bool(q.has_figure), figure_status="ok" if q.figure_status == "ok" else "none",      # 试卷里已重画好的题图直接带过来（共用同一个文件，不复制）
+        figure_path=q.figure_path if q.figure_status == "ok" else None, figure_kind=q.figure_kind if q.figure_status == "ok" else None, figure_score=q.figure_score if q.figure_status == "ok" else None)
     db.add(item)
     await db.flush()
     rec = await wrong_external.confirm(db, item.id, student.id)

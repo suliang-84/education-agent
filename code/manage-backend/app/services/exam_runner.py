@@ -455,6 +455,8 @@ async def sweep_stuck(session_factory=None, now: datetime | None = None, call=No
     """处理中超过 10 分钟的试卷（服务重启、任务中断）置为失败，学生可重试；排队中的不算。返回置失败的份数"""
     sf = session_factory or AsyncSessionLocal
     await exam_figure.sweep_pending(sf, now)
+    from app.services import wrong_figure          # 延迟导入：避免循环引用
+    await wrong_figure.sweep_pending(sf, now)
     cutoff = (now or datetime.now(UTC)) - timedelta(minutes=STUCK_MINUTES)
     async with sf() as db:
         rows = (await db.execute(text("""

@@ -126,12 +126,22 @@ def mastery_text(mastery: float, threshold: float, stage: int, status: str) -> s
     return f"掌握概率 {pct}%，再做对 {more} 次左右就能掌握"
 
 
+def _figure(r) -> dict | None:
+    """错题的题图：外部录入 / 试卷入本的看 wb_external_items，题库题目看 questions.figure_path（上传图片识别时一并重画的配图）"""
+    if r.get("q_figure_path"):
+        return {"status": "ok", "url": wrong_files.url(r["q_figure_path"])}
+    if not r.get("has_figure"):
+        return None
+    st = r.get("figure_status") or "none"
+    return {"status": st, "url": wrong_files.url(r.get("figure_path")) if st == "ok" else None}
+
+
 async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict:
     cfg = await wrong_book_config.load(db)
     r = (await db.execute(text(f"""{SELECT_COLS}, r.student_answer, r.correct_answer, r.note, r.question_id, r.external_item_id::text external_item_id,
         r.error_cause, r.error_cause_source, r.error_cause_reason, r.error_cause_text, r.ai_suggest_cause, r.ai_suggest_reason, ec.power ec_power,
         r.correct_streak, r.last_review_at, COALESCE(q.question_type, x.question_type) question_type, r.external_item_id IS NOT NULL is_external,
-        x.image_path, x.ai_solution, x.student_note, q.answer q_answer, q.solution q_solution
+        x.image_path, x.has_figure, x.figure_status, x.figure_path, q.figure_path q_figure_path, x.ai_solution, x.student_note, q.answer q_answer, q.solution q_solution
         {BASE_FROM} AND r.id = CAST(:rid AS uuid)"""), {"sid": student_id, "rid": record_id})).mappings().first()
     if not r:
         raise AppException("错题不存在", 404)
@@ -154,7 +164,7 @@ async def item_detail(db: AsyncSession, student_id: int, record_id: str) -> dict
         nm = (await db.execute(text("SELECT label FROM wb_error_causes WHERE code = :c AND is_active"), {"c": r["ai_suggest_cause"]})).scalar()
         if nm:
             suggestion = {"code": r["ai_suggest_cause"], "name": nm, "reason": r["ai_suggest_reason"]}
-    d.update({"stem": spec["stem"], "options": spec["options"], "question_type": r["question_type"], "image": wrong_files.url(r["image_path"]), "student_answer": r["student_answer"],
+    d.update({"stem": spec["stem"], "options": spec["options"], "question_type": r["question_type"], "image": wrong_files.url(r["image_path"]), "figure": _figure(r), "student_answer": r["student_answer"],
               "correct_answer": ref["correct_answer"], "note": r["note"], "correct_streak": r["correct_streak"], "last_review_at": r["last_review_at"],
               "review_total": stat["total"], "review_correct": stat["correct"], "mastery_threshold": cfg["threshold"],
               "source_note": r["source_note"], "student_note": r["student_note"], "ai_solution": ref["ai_solution"], "solution_text": ref["solution_text"],   # 题库来源的错题：解析在 questions.solution，没有 AI 解答时用它
@@ -235,11 +245,11 @@ async def review_today(db: AsyncSession, student_id: int, subject_code: str | No
     sf, sp = await _subject_filter(db, subject_code)
     p = {"sid": student_id, "now": datetime.now(UTC), **sp}
     total = (await db.execute(text(f"SELECT count(*) {BASE_FROM} AND {DUE}{sf}"), p)).scalar_one()
-    rows = (await db.execute(text(f"""{SELECT_COLS}, x.image_path, COALESCE(q.question_type, x.question_type) question_type, q.answer q_answer, r.external_item_id IS NOT NULL is_external
+    rows = (await db.execute(text(f"""{SELECT_COLS}, x.image_path, x.has_figure, x.figure_status, x.figure_path, q.figure_path q_figure_path, COALESCE(q.question_type, x.question_type) question_type, q.answer q_answer, r.external_item_id IS NOT NULL is_external
         {BASE_FROM} AND {DUE}{sf} ORDER BY r.next_review_at ASC, r.mastery_prob ASC LIMIT :cap"""), {**p, "cap": cfg["daily_review_cap"]})).mappings().all()
     names = await _kp_names(db, {i for r in rows for i in (r["kps"] or []) if isinstance(i, int)})
     now = datetime.now(UTC)
-    items = [{**_row(dict(r), names, now), **input_spec(r["stem"] or "", r["question_type"], r["q_answer"], r["is_external"]), "image": wrong_files.url(r["image_path"])} for r in rows]
+    items = [{**_row(dict(r), names, now), **input_spec(r["stem"] or "", r["question_type"], r["q_answer"], r["is_external"]), "image": wrong_files.url(r["image_path"]), "figure": _figure(r)} for r in rows]
     return {"total": min(total, cfg["daily_review_cap"]), "items": items}
 
 

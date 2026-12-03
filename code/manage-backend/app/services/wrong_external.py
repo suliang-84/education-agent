@@ -21,8 +21,9 @@ from app.core import llm
 from app.core.database import AsyncSessionLocal
 from app.core.exceptions import AppException
 from app.models.student import Student, WbExternalItem, WbRecognitionTask, WrongAnswerRecord
-from app.services import wrong_book_config, wrong_cause_entry, wrong_files, wrong_mastery, wrong_recognition, wrong_solution
+from app.services import exam_grading_config, wrong_book_config, wrong_cause_entry, wrong_files, wrong_mastery, wrong_recognition, wrong_solution
 from app.services.assistant import core as asst_core
+from app.services.exam_grading_config import NO_THINKING
 from app.services.wrong_power import POWERS
 
 IMAGE_MAX = 6 * 1024 * 1024
@@ -221,7 +222,7 @@ async def run_recognition(item_id: str, call=None) -> None:
             messages = wrong_recognition.build_messages(row["subject"] if row else "", (row or {}).get("grade") or "", kps, causes,
                                                         item.stem_text or None, _data_url(item.image_path))
             has_image = bool(item.image_path)
-            do_call = call or (lambda m: llm.chat_messages(m, max_tokens=2500, temperature=0.2, vision=has_image))
+            do_call = call or (lambda m: llm.chat_messages(m, max_tokens=3000, temperature=0.2, vision=has_image, extra=NO_THINKING))      # 关长思考：整理题目不需要推理，开着常把输出上限吃光、只剩思考没有 JSON
             res = await asyncio.wait_for(do_call(messages), timeout=120)
             try:
                 parsed = wrong_recognition.parse_result(res["text"], kps, {c for c, _ in causes})
@@ -230,8 +231,8 @@ async def run_recognition(item_id: str, call=None) -> None:
                 logger.info("错题识别整版未拿到有效 JSON，改用精简版重试 item={} err={}", item_id, e)
                 lean = wrong_recognition.build_messages(row["subject"] if row else "", (row or {}).get("grade") or "", kps, causes,
                                                         item.stem_text or None, _data_url(item.image_path), lean=True)
-                # 这类模型会把推理也写进正文，2500 token 不够用：重试给足 6000
-                retry_call = call or (lambda m: llm.chat_messages(m, max_tokens=6000, temperature=0.2, vision=has_image))
+                # 重试给足 6000 token，仍然关长思考
+                retry_call = call or (lambda m: llm.chat_messages(m, max_tokens=6000, temperature=0.2, vision=has_image, extra=NO_THINKING))
                 res = await asyncio.wait_for(retry_call(lean), timeout=180)
                 parsed = wrong_recognition.parse_result(res["text"], kps, {c for c, _ in causes})
             item.stem_text = parsed["stem"]
@@ -241,6 +242,11 @@ async def run_recognition(item_id: str, call=None) -> None:
                 setattr(item, attr, parsed[key])
             item.student_answer = merge_student_answer(item.student_answer, parsed["student_answer"])
             item.confidence = round(parsed["confidence"], 2)
+            from app.services import wrong_figure          # 延迟导入：wrong_figure → exam_runner → 本模块，顶层导入会循环
+            figure_job = bool(parsed.get("has_figure") and item.image_path and wrong_figure.AUTO and (await exam_grading_config.load(db)).get("figure_redraw", True))
+            item.has_figure = bool(parsed.get("has_figure"))
+            if figure_job:
+                await wrong_figure.mark_pending(db, item)       # 题图在后台重画，和后面的 AI 解答互不阻塞
             item.needs_attention = wrong_recognition.needs_attention(parsed, cfg["confidence_threshold"])
             u = res.get("usage") or {}
             task.model = res.get("model")
@@ -248,6 +254,8 @@ async def run_recognition(item_id: str, call=None) -> None:
             # 第二阶段：生成 AI 解答。失败不影响入本（学生可点「重新生成」），所以单独 try
             item.status, task.stage = "analyzing", "analyze"
             await db.commit()
+            if figure_job:
+                wrong_figure.spawn(item_id)
             await generate_solution(db, item, None, call=call, subject=row["subject"] if row else "", grade=(row or {}).get("grade") or "", swallow=True)
             item.status, item.fail_reason = "to_confirm", None
             task.status = "done"
@@ -277,14 +285,14 @@ async def generate_solution(db: AsyncSession, item: WbExternalItem, power_view: 
             subject, grade = (row["subject"], row["grade"] or "") if row else ("", "")
         view = pick_power_view(power_view, await strongest_power(db, item.student_id))
         messages = wrong_solution.build_messages(subject, grade or "", item.stem_text, item.student_answer, item.student_note, view)
-        do_call = call or (lambda m: llm.chat_messages(m, max_tokens=2500, temperature=0.4))
+        do_call = call or (lambda m: llm.chat_messages(m, max_tokens=5000, temperature=0.4, extra=NO_THINKING))      # 先关长思考：几秒出结果；难题没出 JSON 再开思考重试
         res = await asyncio.wait_for(do_call(messages), timeout=120)
         try:
             sol = wrong_solution.parse_solution(res["text"], view)
         except ValueError as e:
             # 难题上模型常把推理写进正文、token 用尽也没写到 JSON：放宽 token 重试一次
             logger.info("AI 解答没拿到有效 JSON，放宽 token 重试 item={} err={}", item.id, e)
-            retry_call = call or (lambda m: llm.chat_messages(m, max_tokens=6000, temperature=0.4))
+            retry_call = call or (lambda m: llm.chat_messages(m, max_tokens=9000, temperature=0.4))            # 开长思考、给足输出上限（实测难题思考要用约 5000 token）
             res = await asyncio.wait_for(retry_call(messages), timeout=180)
             sol = wrong_solution.parse_solution(res["text"], view)
     except Exception as e:      # noqa: BLE001

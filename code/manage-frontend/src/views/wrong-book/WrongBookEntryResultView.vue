@@ -47,6 +47,7 @@
               <div class="wb-field"><label>题干（可修改）</label>
                 <el-input v-model="draft.stem" type="textarea" :autosize="{ minRows: 3 }" maxlength="5000" resize="none" :disabled="readonly" />
               </div>
+              <QuestionFigure :figure="view.figure" :redrawable="!readonly && !!view.image" @redraw="redrawFigure" />
               <div class="res-row3">
                 <div class="wb-field" :class="{ 'is-warn': kpWarn }"><label>知识点<i v-if="kpWarn">没映射上，请选择</i></label>
                   <el-select v-model="draft.kps" multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="2" filterable :multiple-limit="5" placeholder="选择知识点" :disabled="readonly" style="width: 100%">
@@ -91,6 +92,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AiSolutionCard from '@/components/AiSolutionCard.vue'
 import WbTag from '@/components/wrong-book/WbTag.vue'
+import QuestionFigure from '@/components/wrong-book/QuestionFigure.vue'
 import CauseSelect from '@/components/wrong-book/CauseSelect.vue'
 import { causeBody, choiceFrom, emptyChoice, isCauseFilled, type CauseChoice } from '@/components/wrong-book/causeChoice'
 import { wrongBookApi, type ExternalView } from '@/api/wrongBook'
@@ -134,7 +136,9 @@ async function load(first = false) {
   const busyNow = view.value.status === 'parsing' || view.value.status === 'analyzing'
   if (first || (prev && (prev === 'parsing' || prev === 'analyzing') && !busyNow)) fillDraft(view.value)
   waitedLong.value = busyNow && Date.now() - started > 60000
-  if (!busyNow && timer) { clearInterval(timer); timer = undefined }
+  const figureBusy = view.value.figure?.status === 'pending'          // 题图在后台重画，识别完成后还会再变一次
+  if (!busyNow && !figureBusy && timer) { clearInterval(timer); timer = undefined }
+  if (figureBusy && !timer) startPolling()
 }
 
 function startPolling() {
@@ -176,6 +180,14 @@ async function retry() {
   } catch { /* */ } finally { busy.value = false }
 }
 
+async function redrawFigure() {
+  try {
+    await wrongBookApi.redrawExternalFigure(id, acting.studentParam)
+    await load()
+    startPolling()
+  } catch { /* 拦截器已提示 */ }
+}
+
 async function regenerate(power: string | null) {
   regenerating.value = true
   try {
@@ -187,7 +199,7 @@ async function regenerate(power: string | null) {
 onMounted(async () => {
   await load(true)
   const s = view.value?.status
-  if (s === 'parsing' || s === 'analyzing') startPolling()
+  if (s === 'parsing' || s === 'analyzing' || view.value?.figure?.status === 'pending') startPolling()
 })
 onBeforeUnmount(() => timer && clearInterval(timer))
 </script>

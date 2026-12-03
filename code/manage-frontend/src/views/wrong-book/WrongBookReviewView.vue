@@ -51,6 +51,7 @@
       <div v-if="cur.teacher_note" class="wb-callout" style="--c: var(--amber); margin-top: 12px"><b>★ 老师说</b><span>{{ cur.teacher_note }}</span></div>
 
       <div class="rv-stem">{{ cur.stem }}</div>
+      <QuestionFigure :figure="cur.figure" hide-failed />
       <el-image v-if="cur.image" :src="cur.image" :preview-src-list="[cur.image]" fit="contain" class="rv-img" />
 
       <div class="q__m">
@@ -134,6 +135,7 @@ import ReviewAnswerView from '@/components/wrong-book/ReviewAnswerView.vue'
 import ReviewPractice from '@/components/wrong-book/ReviewPractice.vue'
 import { wrongBookApi, type ReviewAnswerView as AnswerData, type ReviewChange, type ReviewItem, type ReviewSubmitBody } from '@/api/wrongBook'
 import { useActingStudentStore } from '@/stores/actingStudent'
+import QuestionFigure from '@/components/wrong-book/QuestionFigure.vue'
 import { POWER_ICONS, POWER_NAMES, SOURCE_TYPES, powerColor, sourceText } from './constants'
 import './wrongBook.css'
 

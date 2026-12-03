@@ -67,6 +67,7 @@
                 </ul>
               </div>
               <el-input v-else v-model="question.stem" class="stem-input q-stem-input" type="textarea" :autosize="{ minRows: 6, maxRows: 16 }" />
+              <QuestionFigure v-if="question.figure_url" :figure="{ status: 'ok', url: question.figure_url }" />
             </div>
             <footer v-if="isEditable" class="qattr">
               <div class="qattr__g">
@@ -298,6 +299,8 @@ import { ElMessage } from 'element-plus'
 import { questionApi, knowledgeTreeApi, type KnowledgeTreeNode } from '@/api/questions'
 import type { QuestionStatus, QuestionType, FivePower, Difficulty } from '@/types'
 import { QuestionStatusLabels, FivePowerLabels } from '@/types'
+import QuestionFigure from '@/components/wrong-book/QuestionFigure.vue'
+import '@/views/wrong-book/wrongBook.css'
 import '@/styles/docPage.scss'
 
 const route  = useRoute()

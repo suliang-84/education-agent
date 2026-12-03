@@ -48,6 +48,10 @@
                 maxlength="1000"
               />
             </el-form-item>
+            <div v-if="figure" class="qfigure">
+              <QuestionFigure :figure="figure" />
+              <button v-if="figure.status === 'ok' && !isEdit" type="button" class="qcard__link" @click="removeFigure">去掉配图</button>
+            </div>
           </section>
 
           <!-- ── 大模型将自动分析 ── -->
@@ -78,6 +82,9 @@ import type { FormInstance, FormRules } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { questionApi } from '@/api'
+import QuestionFigure from '@/components/wrong-book/QuestionFigure.vue'
+import type { QuestionFigure as QuestionFigureT } from '@/api/wrongBook'
+import '@/views/wrong-book/wrongBook.css'
 import '@/styles/docPage.scss'
 
 const router = useRouter()
@@ -86,10 +93,20 @@ const formRef = ref<FormInstance>()
 const loading = ref(false)
 const recognizing = ref(false)
 
+const figure = ref<QuestionFigureT | null>(null)
+const figurePath = ref<{ path: string; kind: string | null } | null>(null)
+
 async function handleImageChange(uploadFile: UploadFile) {
   const file = uploadFile.raw
   if (!file) return
   recognizing.value = true
+  const withFigure = !isEdit.value                    // 编辑接口不带配图，只有新增时才生成
+  if (withFigure) { figure.value = { status: 'pending', url: null }; figurePath.value = null }
+  // 文字识别和配图重画并行：文字先填进去，配图稍后补上
+  const figureTask = withFigure ? questionApi.recognizeFigure(file, form.stem).then((r) => {
+    if (r.status === 'ok' && r.figure_path) { figure.value = { status: 'ok', url: r.url }; figurePath.value = { path: r.figure_path, kind: r.kind ?? null } }
+    else figure.value = r.status === 'failed' ? { status: 'failed', url: null } : null          // 没有配图 / 后台关闭：不占位
+  }).catch(() => { figure.value = { status: 'failed', url: null } }) : Promise.resolve()
   try {
     const res = await questionApi.recognizeImage(file)
     form.stem = res.stem
@@ -99,7 +116,10 @@ async function handleImageChange(uploadFile: UploadFile) {
   } finally {
     recognizing.value = false
   }
+  await figureTask
 }
+
+function removeFigure() { figure.value = null; figurePath.value = null }
 
 function handleImageRemove() {
   // 移除图片时不清空题目（已识别的内容保留）
@@ -120,6 +140,7 @@ onMounted(async () => {
   try {
     const data = await questionApi.getOne(questionId.value!)
     form.stem = data.stem
+    if (data.figure_url) figure.value = { status: 'ok', url: data.figure_url }
   } catch {
     ElMessage.error('题目信息加载失败')
   } finally {
@@ -137,7 +158,7 @@ async function handleSave(mode: 'draft' | 'analyze') {
       id = questionId.value!
       ElMessage.success(mode === 'analyze' ? '题目已更新，大模型分析任务已提交，约 10~30 秒完成' : '草稿已更新')
     } else {
-      const created = await questionApi.create({ stem: form.stem })
+      const created = await questionApi.create({ stem: form.stem, figure_path: figurePath.value?.path ?? null, figure_kind: figurePath.value?.kind ?? null })
       id = created.question_id
       ElMessage.success(mode === 'analyze' ? '题目已保存，大模型分析任务已提交，约 10~30 秒完成' : '草稿已保存')
     }
@@ -150,6 +171,7 @@ async function handleSave(mode: 'draft' | 'analyze') {
 </script>
 
 <style lang="scss" scoped>
+.qfigure { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; > :first-child { flex: 0 1 auto; } .qcard__link { margin-top: 10px; flex-shrink: 0; } }
 // ── 隐藏页面滚动条 ────────────────────────────────────────────
 .page-root {
   scrollbar-width: none;

@@ -71,6 +71,7 @@ export interface Question {
   id: number
   stem: string                        // 管理员录入的题目（唯一必填字段）
   image_url?: string                  // 配图（可选）
+  figure_url?: string | null          // AI 重画的配图（临时地址）
   status: QuestionStatus
   analysis_round: number              // 分析轮次（驳回后 +1）
   // ── 以下字段由大模型填充，pending_review 后可修改 ──

@@ -9,7 +9,7 @@
 import re
 
 from app.services.plain_math import to_plain
-from app.services.question_no import strip_question_no
+from app.services.question_no import break_subquestions, strip_question_no
 from app.services.wrong_recognition import extract_json
 
 QUESTION_TYPES = ("SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "FILL_BLANK", "APPLICATION")
@@ -82,7 +82,7 @@ def parse_page(raw: str, attention_threshold: float = 0.7) -> dict:
         stem = _text(it.get("stem"))
         if not stem:
             continue
-        stem = strip_question_no(stem) or stem
+        stem = break_subquestions(strip_question_no(stem) or stem)
         answer = _text(it.get("student_answer"))
         conf = it.get("confidence")
         conf = 0.5 if isinstance(conf, bool) or not isinstance(conf, (int, float)) else min(1.0, max(0.0, float(conf)))

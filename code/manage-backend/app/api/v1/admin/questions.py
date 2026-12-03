@@ -1,7 +1,9 @@
 """题库管理路由 — §9.1"""
 import asyncio
 import base64
-from fastapi import APIRouter, Depends, Query, UploadFile, File, HTTPException
+import io
+from fastapi import APIRouter, Depends, Query, UploadFile, File, Form, HTTPException
+from PIL import Image, ImageOps
 from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.question import Question
@@ -11,7 +13,8 @@ from app.core.llm import chat_vision
 from app.dependencies import get_current_admin, get_db
 from app.models.admin import AdminUser
 from app.schemas.questions import QuestionCreateReq, PublishPayload, RejectReq, SetActiveReq, ContentUpdateReq, ReviewSaveReq, BatchIdsReq
-from app.services import audit_service, questions_service
+from app.services.question_no import break_subquestions
+from app.services import audit_service, exam_figure, exam_grading_config, exam_runner, questions_service, wrong_files
 
 router = APIRouter()
 
@@ -37,7 +40,36 @@ async def recognize_image(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"图片识别失败：{str(e)}")
 
-    return ok_response({"stem": text}, "识别成功")
+    return ok_response({"stem": break_subquestions(text)}, "识别成功")
+
+
+@router.post("/questions/recognize-figure", summary="识别图片中的配图并重画成系统风格（和试卷批改同一套），同步返回；没有配图 / 画不出来时返回 status=none / failed")
+async def recognize_figure(
+    file: UploadFile = File(...),
+    stem: str = Form(""),
+    db: AsyncSession = Depends(get_db),
+    _: AdminUser = Depends(get_current_admin),
+):
+    """校验通过的图保存在私有存储，返回 figure_path（保存题目时带上）和临时预览地址。费时较长（几十秒到两分钟）。"""
+    cfg = await exam_grading_config.load(db)
+    if not cfg.get("figure_redraw", True):
+        return ok_response({"status": "disabled", "figure_path": None, "url": None})
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片大小不能超过 10MB")
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception:       # noqa: BLE001
+        raise HTTPException(status_code=400, detail="无法读取这张图片")
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    im.thumbnail((exam_figure.MAX_SIDE, exam_figure.MAX_SIDE))
+    do_call = exam_runner.make_call("grade_figure", cfg)
+    res = await exam_figure.redraw(do_call, [im], "1", (stem or "")[:40].replace("\n", " "))
+    if res.status != "ok" or not res.png:
+        return ok_response({"status": "failed" if res.reason != "not_found" else "none", "figure_path": None, "url": None})
+    path = exam_figure._save_png(res.png)
+    return ok_response({"status": "ok", "figure_path": path, "url": wrong_files.url(path), "kind": res.kind})
 
 
 @router.get("/knowledge-tree", summary="五级知识体系树")
@@ -336,6 +368,7 @@ def _question_to_dict(q) -> dict:
         "id": q.id,
         "stem": q.stem,
         "image_url": q.image_url,
+        "figure_url": wrong_files.url(q.figure_path),        # AI 重画的配图（临时地址，30 分钟有效）
         "subject_id": q.subject_id,
         "grade_id": q.grade_id,
         "semester_id": q.semester_id,

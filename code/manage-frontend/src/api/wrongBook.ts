@@ -49,12 +49,14 @@ export interface Overview {
   parsing_count: number; to_confirm_count: number; failed_count: number
   external_enabled: boolean; daily_recognition_limit: number; daily_recognition_left: number
 }
+/** 题目配图（AI 重画的示意图）：没有图的题为 null；url 只在 ok 时有，是 30 分钟的临时地址 */
+export interface QuestionFigure { status: 'none' | 'pending' | 'ok' | 'failed'; url: string | null }
 export interface KnowledgePoint { id: number; name: string }
 export interface AiSolution { answer: string | null; steps: string[]; pitfalls: string[]; diagnosis: string | null; power_view: string | null }
 export type ExternalStatus = 'parsing' | 'analyzing' | 'to_confirm' | 'confirmed' | 'failed'
 export interface ExternalView {
   id: string; status: ExternalStatus; fail_reason: string | null; subject: string; source_note: string | null
-  stem_text: string; image: string | null; student_answer: string | null; student_note: string | null
+  stem_text: string; image: string | null; figure?: QuestionFigure | null; student_answer: string | null; student_note: string | null
   knowledge_points: KnowledgePoint[]; unmapped_knowledge_points: (string | number)[]
   question_type: string | null; difficulty: string | null
   error_cause: { code: string; name: string; power: string | null } | null; power_tip: string | null
@@ -75,7 +77,7 @@ export interface WrongItem {
   error_cause_name: string | null; power: string | null; power_tip: string | null; created_at: string
 }
 export interface WrongItemDetail extends WrongItem {
-  stem: string; image: string | null; student_answer: string | null; correct_answer: string | null; note: string | null
+  stem: string; image: string | null; figure?: QuestionFigure | null; student_answer: string | null; correct_answer: string | null; note: string | null
   source_note: string | null; student_note: string | null; ai_solution: AiSolution | null; mastery_text: string
   review_logs: { method: string; result: string; stage_before: number; stage_after: number; mastery_before: number; mastery_after: number; created_at: string }[]
   /** 选择题从题干拆出来的选项（stem 已是纯题干）；拆不出来为 null */
@@ -104,7 +106,7 @@ export interface WrongItemDetail extends WrongItem {
 export type AnswerMode = 'single' | 'multiple' | 'judge' | 'blank' | 'text'
 /** 今日复习的题：不含标准答案 / AI 解答，要看答案走 revealReview */
 export interface ReviewItem extends WrongItem {
-  stem: string; image: string | null
+  stem: string; image: string | null; figure?: QuestionFigure | null
   answer_mode: AnswerMode; options: { key: string; text: string }[] | null; blank_count: number | null
 }
 export interface ReviewChange {
@@ -173,6 +175,7 @@ export const wrongBookApi = {
   confirmExternal: (id: string, body: Record<string, unknown>, student_id?: number): Promise<{ record_id: string }> =>
     http.post(`/wrong-book/external/${id}/confirm`, body, { params: { student_id } }),
   discardExternal: (id: string, student_id?: number) => http.post(`/wrong-book/external/${id}/discard`, null, { params: { student_id } }),
+  redrawExternalFigure: (id: string, student_id?: number) => http.post(`/wrong-book/external/${id}/figure/redraw`, null, { params: { student_id } }),
   retryExternal: (id: string, student_id?: number) => http.post(`/wrong-book/external/${id}/retry`, null, { params: { student_id } }),
   regenerateSolution: (id: string, power_view: string | null, student_id?: number): Promise<{ ai_solution: AiSolution }> =>
     http.post(`/wrong-book/external/${id}/solution/regenerate`, { power_view }, { params: { student_id } }),

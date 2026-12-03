@@ -12,7 +12,7 @@ from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_student_or_parent
 from app.models.student import Student
-from app.services import wrong_cause_review, wrong_external, wrong_files, wrong_access, wrong_actions, wrong_book_query, wrong_practice, wrong_review
+from app.services import exam_grading_config, wrong_cause_review, wrong_external, wrong_figure, wrong_files, wrong_access, wrong_actions, wrong_book_query, wrong_practice, wrong_review
 
 router = APIRouter()
 IMAGE_READ_LIMIT = wrong_external.IMAGE_MAX + 1
@@ -230,7 +230,7 @@ async def _item_view(db: AsyncSession, student_id: int, item_id: str) -> dict:
     causes = [{"code": c["code"], "name": c["label"], "power": c["power"], "desc": c["description"]} for c in await wrong_external._causes(db) if c["is_active"]]
     return {
         "id": d["id"], "status": d["status"], "fail_reason": d["fail_reason"], "subject": d["subject"], "source_note": d["source_note"],
-        "stem_text": d["stem_text"], "image": wrong_files.url(d["image_path"]), "student_answer": d["student_answer"], "student_note": d["student_note"],
+        "stem_text": d["stem_text"], "image": wrong_files.url(d["image_path"]), "figure": wrong_figure.figure_view(d["figure_status"], d["figure_path"], d["has_figure"]), "student_answer": d["student_answer"], "student_note": d["student_note"],
         "knowledge_points": d["knowledge_points"], "unmapped_knowledge_points": d["unmapped_kps"], "question_type": d["question_type"], "difficulty": d["difficulty"],
         "error_cause": cause, "error_cause_mode": d.get("error_cause_mode"), "error_cause_text": d.get("error_cause_text"),
         "power_tip": wrong_book_query.power_tip(cause["power"] if cause else None), "primary_power": d["primary_power"],
@@ -252,6 +252,22 @@ async def list_external(student_id: int | None = None, who=Depends(get_current_s
 async def get_external(item_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
     stu = await target_student(who, student_id, db)
     return ok_response(await _item_view(db, stu.id, item_id))
+
+
+@router.post("/external/{item_id}/figure/redraw", summary="重画这道题的配图（没生成 / 失败时用）；后台异步，前端轮询查看")
+async def redraw_external_figure(item_id: str, student_id: int | None = None, who=Depends(get_current_student_or_parent), db: AsyncSession = Depends(get_db)):
+    stu = await target_student(who, student_id, db)
+    item = await wrong_external.owned_item(db, item_id, stu.id, for_update=True)
+    if not (await exam_grading_config.load(db)).get("figure_redraw", True):
+        raise AppException("题图重画暂未开放", 403)
+    if not item.image_path:
+        raise AppException("这道题没有图片，无法生成配图")
+    if item.figure_status == "pending":
+        return ok_response({"figure_status": "pending"})
+    await wrong_figure.mark_pending(db, item)
+    await db.commit()
+    wrong_figure.spawn(item_id)
+    return ok_response({"figure_status": "pending"})
 
 
 @router.patch("/external/{item_id}", summary="核对时修改识别结果")

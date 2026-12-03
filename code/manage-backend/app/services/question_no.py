@@ -31,3 +31,23 @@ def strip_question_no(text: str | None) -> str | None:
         if rest.strip() and not _ANY_MARK.search(rest):
             return rest
     return text
+
+
+# ── 小问换行 ──
+# 小问序号：（1）(1) 或 ①②…。前面必须是句末标点 / 逗号 / 空白（「由(1)得」「f(1)」里的序号不是小问）
+_SUB_PAREN = re.compile(r"(?<=[。！？；：，、,;:!?）)\s])\s*([（(]\s*\d{1,2}\s*[）)])")
+_SUB_CIRCLE = re.compile(r"(?<=[。！？；：;:!?])\s*([①-⑩])")
+
+
+def break_subquestions(text: str | None) -> str | None:
+    """题干里有两个及以上带编号的小问时，每个小问另起一行（纯函数，可单测）。
+    只有一个序号的不动（可能是正文里的引用）；已经单独成行的不重复加；选项（A. B.）不动"""
+    if not text:
+        return text
+    out = text
+    for pat in (_SUB_PAREN, _SUB_CIRCLE):
+        marks = list(re.finditer(r"[（(]\s*\d{1,2}\s*[）)]" if pat is _SUB_PAREN else r"[①-⑩]", out))
+        if len(marks) < 2:
+            continue
+        out = pat.sub(lambda m: "\n" + m.group(1), out)
+    return re.sub(r"\n{2,}", "\n", out).strip("\n") if out != text else text

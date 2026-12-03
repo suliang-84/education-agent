@@ -238,6 +238,12 @@ class WbExternalItem(Base):
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)            # 录入者的 students.id（学生本人或家长）
     created_by_role: Mapped[str] = mapped_column(String(10), nullable=False, default="STUDENT")
     student_note: Mapped[str | None] = mapped_column(String(200), nullable=True)         # 「我卡在哪一步」
+    has_figure: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    figure_status: Mapped[str] = mapped_column(String(10), nullable=False, default="none")     # 题图重画：none / pending / ok / failed
+    figure_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    figure_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    figure_score: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    figure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ai_solution: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=datetime.now)
