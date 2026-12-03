@@ -9,7 +9,7 @@
     </div>
 
     <div class="qcard__stem">{{ q.stem_text }}</div>
-    <div v-if="q.figure" class="qcard__fig" :class="`is-${q.figure.status}`">
+    <div v-if="showFigure" class="qcard__fig" :class="`is-${q.figure.status}`">
       <template v-if="q.figure.status === 'ok' && q.figure.url">
         <el-image class="qcard__figimg" :src="q.figure.url" :preview-src-list="[q.figure.url]" preview-teleported fit="contain" alt="题图（示意）" />
         <div class="wb-muted qcard__figcap">示意图，以试卷原图为准<template v-if="q.page_no"> · <button type="button" class="wb-link" @click="emit('view-page', q)">查看原图</button></template></div>
@@ -18,7 +18,7 @@
       <div v-else class="wb-row wb-wrap qcard__figfail">
         <span class="wb-muted">这张图暂未能还原，请查看试卷原图</span>
         <button v-if="q.page_no" type="button" class="wb-link" @click="emit('view-page', q)">查看第 {{ q.page_no }} 页原图</button>
-        <button type="button" class="wb-link" @click="emit('redraw-figure', q)">{{ q.figure.status === 'none' ? '生成示意图' : '重新生成' }}</button>
+        <button v-if="figureRedraw" type="button" class="wb-link" @click="emit('redraw-figure', q)">{{ q.figure.status === 'none' ? '生成示意图' : '重新生成' }}</button>
       </div>
     </div>
     <div class="qcard__ans"><span class="wb-muted">我的作答：</span>{{ q.is_blank || !q.student_answer ? '未作答' : q.student_answer }}</div>
@@ -95,7 +95,8 @@ import '@/views/wrong-book/wrongBook.css'
  * 结果页单题卡片。判分前（result 为 null）只显示题干和作答；判分后显示判定、判错说明、折叠的参考答案与解析、知识点和操作。
  * 参考答案默认折叠；「无法判定」的题默认展开（要对照答案自评）。所有操作都只 emit，接口调用和状态更新由父页面做。
  */
-const props = defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'correct' | 'book' | null; figureGrading?: boolean; label?: string }>()
+// 布尔 prop 没传时 Vue 会当成 false，这两个开关的含义是「默认开」，必须显式给默认值
+const props = withDefaults(defineProps<{ q: ExamQuestion; active?: boolean; busy?: 'override' | 'rejudge' | 'correct' | 'book' | null; figureGrading?: boolean; figureRedraw?: boolean; label?: string }>(), { figureGrading: true, figureRedraw: true })
 const emit = defineEmits<{
   (e: 'override', q: ExamQuestion, result: OverrideResult): void
   (e: 'rejudge', q: ExamQuestion): void
@@ -108,7 +109,9 @@ const emit = defineEmits<{
 
 const open = ref(props.q.result === 'unjudged')
 /** 未作答的题 AI 没法重判；含图题要后台开着「带图判题」才能重判（连同页图），否则不显示按钮 */
-const canRejudge = computed(() => canRejudgeQuestion(props.q, props.figureGrading ?? true))
+/** 后台关了题图重画：没做过的题（none）不再提示，已有结果（成功 / 失败）照常显示 */
+const showFigure = computed(() => !!props.q.figure && !(props.q.figure.status === 'none' && props.figureRedraw === false))
+const canRejudge = computed(() => canRejudgeQuestion(props.q, props.figureGrading))
 </script>
 
 <style scoped>

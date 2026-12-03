@@ -24,6 +24,7 @@ def test_defaults_are_valid():
     {"attention_threshold": 0.49}, {"attention_threshold": 0.96}, {"attention_threshold": True},
     {"recognize_thinking": "yes"}, {"recognize_thinking": 1}, {"recognize_thinking": None},
     {"figure_grading": "yes"}, {"figure_grading": 0}, {"figure_grading": None},
+    {"figure_redraw": "yes"}, {"figure_redraw": 0}, {"figure_redraw": None},
 ])
 def test_validate_rejects_out_of_range(patch):
     with pytest.raises(ValueError):
@@ -45,3 +46,8 @@ def test_recognize_thinking_defaults_to_on_and_maps_to_model_params():
 def test_figure_grading_defaults_to_on():
     assert cfg.DEFAULTS["figure_grading"] is True
     assert cfg.merge({"figure_grading": False})["figure_grading"] is False
+
+
+def test_figure_redraw_defaults_to_on():
+    assert cfg.DEFAULTS["figure_redraw"] is True
+    assert cfg.merge({"figure_redraw": False})["figure_redraw"] is False

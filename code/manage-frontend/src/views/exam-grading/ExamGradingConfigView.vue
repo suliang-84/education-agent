@@ -60,6 +60,10 @@
             <el-switch v-model="form.figure_grading" :disabled="!canEdit" />
             <span class="cfg__hint">开启后，含「如图」的题会连同该页原图一起交给视觉模型判分；关闭则这类题标「无法判定」，由学生对照参考答案自评。几何卷里含图题可能占一半以上。开启会让判分更慢（含图的页约 20~60 秒）、更费 token；画图 / 作图题模型看不到学生画的内容，不会判对</span>
           </el-form-item>
+          <el-form-item label="题图重画">
+            <el-switch v-model="form.figure_redraw" :disabled="!canEdit" />
+            <span class="cfg__hint">开启后，识别完成会在后台把含图题的图（几何图、简单电路图）重画成系统统一风格，AI 对比原图校验通过才展示，否则显示「暂未能还原」并提供原图入口；判分仍用原图。每张图最多约 8 次模型调用、1~4 分钟，较费 token，放行率约 3~4 成（几何卷实测，放行不了的显示「暂未能还原」）。关闭后新试卷不再生成，已生成的图照常显示</span>
+          </el-form-item>
           <el-form-item label="识别时启用长思考">
             <el-switch v-model="form.recognize_thinking" :disabled="!canEdit" />
             <span class="cfg__hint">建议保持开启。真实试卷实测：关闭后识别快约 4 倍、更省 token，但会把手写的「&lt;」读成「&gt;」、把缺损的「÷」读成「-」，导致误判对错。只影响识别，不影响判分</span>

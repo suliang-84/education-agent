@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageOps, ImageStat
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +33,10 @@ STUCK_MINUTES = 15             # pending 超过这个时间视为中断，置为
 SUPPORTED = {"geometry": "geometry", "function": "geometry", "circuit": "circuit"}      # 定位出的类型 → 规格提示词 / 渲染器
 EXPAND = 120                   # 精修前把粗框向四周外扩（0~1000 归一化）
 PAD = 45                       # 精修后的框再外扩一点，防止边缘字母被切掉
+CHECKS = 2                     # 每个候选图做几次独立的对比校验（都要通过）
+TRIES = 2                      # 每张图最多独立识别 + 渲染 + 校验的次数
+EDGE_RETRIES = 2              # 裁图边缘有笔迹时最多再外扩几次
+EDGE_GROW = 40                 # 每次外扩（0~1000 归一化）
 MAX_SIDE = 1600                # 送模型的页图 / 裁图最长边
 _tasks: set[asyncio.Task] = set()
 _running: set[str] = set()
@@ -109,6 +113,20 @@ def crop(im: Image.Image, bb: list[float]) -> Image.Image:
     return im.crop((int(bb[0] * w / 1000), int(bb[1] * h / 1000), int(bb[2] * w / 1000), int(bb[3] * h / 1000)))
 
 
+def touches_edge(im: Image.Image, width: int = 3, min_ink: int = 4) -> bool:
+    """裁出的图四条边上有没有笔迹穿过：有说明图可能被切掉了一部分（框偏紧）。笔迹 = 明显比整图平均更暗的像素；
+    只看贴边的几像素宽的条带，条带里暗像素够多才算（排除零星噪点）"""
+    g = im.convert("L")
+    w, h = g.size
+    if w <= 2 * width or h <= 2 * width:
+        return False
+    thr = ImageStat.Stat(g).mean[0] * 0.55
+    for strip in ((0, 0, w, width), (0, h - width, w, h), (0, 0, width, h), (w - width, 0, w, h)):
+        if sum(g.crop(strip).histogram()[: int(thr)]) >= min_ink:
+            return True
+    return False
+
+
 def to_page_bbox(inner: list[float], region: list[float]) -> list[float]:
     """区域内的框（0~1000，相对区域）→ 页上的框"""
     rw, rh = region[2] - region[0], region[3] - region[1]
@@ -164,7 +182,42 @@ async def locate(call, images: list[Image.Image], no: str, stem: str) -> tuple[s
     refined = await _ask(call, [_img(data_url(with_grid(reg_im))), {"type": "text", "text": prompts.REFINE.format(no=no, kind=kind, stem=stem)}])
     inner = clean_bbox((refined or {}).get("bbox"))
     final = to_page_bbox(inner, region) if inner else coarse             # 精修失败退回粗框，由后面的对比校验兜底
-    return kind, crop(images[idx], grow(final, PAD))
+    out = crop(images[idx], grow(final, PAD))
+    for _ in range(EDGE_RETRIES):                                         # 框偏紧会把图的边缘切掉（如字母 C 被切一半）：边上有笔迹就再外扩重裁
+        if not touches_edge(out):
+            break
+        final = grow(final, EDGE_GROW)
+        out = crop(images[idx], grow(final, PAD))
+    return kind, out
+
+
+async def _attempt(call, orig: str, kind: str, attempt: int) -> Result:
+    """一次「识别规格 → 渲染 → 对比校验」"""
+    prompt = prompts.CIRCUIT if SUPPORTED[kind] == "circuit" else prompts.GEOMETRY
+    spec = await _ask(call, [_img(orig), {"type": "text", "text": prompt}], attempt)
+    if spec is None:
+        return Result("failed", kind=kind, reason="spec_format")
+    try:
+        png = await asyncio.to_thread(figure.render, SUPPORTED[kind], spec)
+    except figure.SpecError as e:
+        logger.info("题图规格画不出来 kind={} err={}", kind, e)
+        return Result("failed", kind=kind, reason="render")
+    content = [_img(orig), _img(png_url(png)), {"type": "text", "text": prompts.CHECK}]
+    checks = await asyncio.gather(*(_ask(call, content) for _ in range(CHECKS)))      # 多次独立校验都通过才放行：单次校验实测会误放行（漏画线、点不在线上也打 10 分）
+    scores = []
+    for chk in checks:
+        try:
+            scores.append(int((chk or {})["score"]))
+        except (KeyError, TypeError, ValueError):
+            return Result("failed", kind=kind, reason="check_format")
+    score = min(scores)
+    for chk in checks:
+        if int(chk["score"]) < PASS_SCORE or chk.get("ok") is False:
+            return Result("failed", kind=kind, score=score, reason="check_rejected: " + json.dumps(chk.get("diffs") or [], ensure_ascii=False)[:300])
+        lost = missing_labels(chk)
+        if lost:                                                          # 模型打分偏宽松：漏画点 / 元件（如被裁掉的 M、N 点）要靠确定性的标签对比拦下
+            return Result("failed", kind=kind, score=score, reason="missing_labels: " + ",".join(lost))
+    return Result("ok", kind=kind, png=png, score=score)
 
 
 async def redraw(call, images: list[Image.Image], no: str, stem: str) -> Result:
@@ -179,30 +232,15 @@ async def redraw(call, images: list[Image.Image], no: str, stem: str) -> Result:
         buf = io.BytesIO()
         im.save(buf, "PNG")
         orig = png_url(buf.getvalue())
-        prompt = prompts.CIRCUIT if SUPPORTED[kind] == "circuit" else prompts.GEOMETRY
-        png = None
-        for attempt in range(2):                                          # 规格不合法 / 画不出来：关长思考重新识别一次
-            spec = await _ask(call, [_img(orig), {"type": "text", "text": prompt}], attempt)
-            if spec is None:
-                continue
-            try:
-                png = await asyncio.to_thread(figure.render, SUPPORTED[kind], spec)
-                break
-            except figure.SpecError as e:
-                logger.info("题图规格画不出来 kind={} err={}", kind, e)
-        if png is None:
-            return Result("failed", kind=kind, reason="render")
-        chk = await _ask(call, [_img(orig), _img(png_url(png)), {"type": "text", "text": prompts.CHECK}])
-        try:
-            score = int((chk or {})["score"])
-        except (KeyError, TypeError, ValueError):
-            return Result("failed", kind=kind, reason="check_format")
-        if score < PASS_SCORE or (chk or {}).get("ok") is False:
-            return Result("failed", kind=kind, score=score, reason="check_rejected: " + json.dumps((chk or {}).get("diffs") or [], ensure_ascii=False)[:300])
-        lost = missing_labels(chk or {})
-        if lost:                                                          # 模型打分偏宽松：漏画点 / 元件（如被裁掉的 M、N 点）要靠确定性的标签对比拦下
-            return Result("failed", kind=kind, score=score, reason="missing_labels: " + ",".join(lost))
-        return Result("ok", kind=kind, png=png, score=score)
+        best: Result | None = None
+        for attempt in range(TRIES):                                      # 同一道题两次独立识别结果会翻转（实测），多采样一次提高放行率；第二次关长思考（更快，也换个角度）
+            res = await _attempt(call, orig, kind, attempt)
+            if res.status == "ok":
+                return res
+            if best is None or (res.score or -1) > (best.score or -1):
+                best = res
+        assert best is not None
+        return best
     except Exception as e:      # noqa: BLE001
         logger.warning("题图重画失败 no={} err={!r}", no, e)
         return Result("failed", reason=f"error: {type(e).__name__}")

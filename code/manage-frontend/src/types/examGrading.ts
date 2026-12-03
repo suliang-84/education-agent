@@ -85,6 +85,8 @@ export interface PaperDetail {
   queued: boolean
   /** 后台是否开着「带图判题」：关闭时含图题不能 AI 重判 */
   figure_grading: boolean
+  /** 后台是否开着「题图重画」：关闭时还没做过的含图题不显示生成入口 */
+  figure_redraw: boolean
   progress: { done: number; total: number }
   summary: PaperSummary
   pages: PaperPage[]

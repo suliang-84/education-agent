@@ -15,8 +15,11 @@ def _seg(ax, a, b):
     ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, lw=LW, solid_capstyle="round", zorder=2)
 
 
+ALIASES = {"lamp": "bulb", "light": "bulb", "lightbulb": "bulb", "cell": "battery", "sliding_rheostat": "rheostat", "slide_rheostat": "rheostat"}
+
+
 def _part(ax, p: dict, nodes: dict) -> None:
-    kind = p.get("kind")
+    kind = ALIASES.get(p.get("kind"), p.get("kind"))
     if kind not in PARTS:
         raise SpecError(f"不支持的元件：{kind}")
     try:

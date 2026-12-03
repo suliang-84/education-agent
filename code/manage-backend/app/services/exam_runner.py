@@ -317,7 +317,7 @@ async def run_recognition(paper_id: str, call=None, session_factory=None) -> Non
             _fail(paper, task, "recognize", *fail_reason_of(e))
         _finish_task(task, started, usage, meta["model"])
         figures = False
-        if paper.status == "grading" and exam_figure.AUTO:          # 识别成功：含图题的图在后台重画（和判分互不阻塞）；新识别的题才会被标记，已经做过的不重做
+        if paper.status == "grading" and exam_figure.AUTO and cfg.get("figure_redraw", True):          # 识别成功：含图题的图在后台重画（和判分互不阻塞）；新识别的题才会被标记，已经做过的不重做
             figures = await exam_figure.mark_pending(db, paper_id) > 0
         await db.commit()
         if figures:

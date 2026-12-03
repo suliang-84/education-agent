@@ -239,6 +239,7 @@ async def paper_detail(db: AsyncSession, paper: EgPaper) -> dict:
     queued = bool((await db.execute(text("SELECT EXISTS (SELECT 1 FROM eg_tasks WHERE paper_id = :p AND status = 'queued')"), {"p": paper.id})).scalar_one())
     return {
         "id": paper.id, "title": paper.title, "subject": dict(sub) if sub else None, "grade_code": paper.grade_code, "status": paper.status,
+        "figure_redraw": bool(cfg.get("figure_redraw", True)),         # 后台是否开着「题图重画」：关闭时没做过的含图题不显示生成入口
         "figure_grading": bool(cfg.get("figure_grading", True)),      # 后台是否开着「带图判题」：前端据此决定含图题要不要显示「AI 重判」
         "fail_stage": paper.fail_stage, "fail_reason": paper.fail_reason, "fail_detail": paper.fail_detail, "queued": queued,
         "progress": {"done": sum(1 for q in questions if q.result is not None), "total": len(questions)},

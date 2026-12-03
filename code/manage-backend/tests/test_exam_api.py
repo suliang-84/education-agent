@@ -80,6 +80,23 @@ async def test_cannot_touch_other_students_paper(client, use_rollback_db, rollba
     assert (await client.get(f"{API}/papers/not-a-uuid", headers=auth(student))).status_code == 404
 
 
+async def test_redraw_figures_endpoint_queues_and_respects_switch(client, use_rollback_db, rollback_db, student, monkeypatch):
+    from app.services import exam_figure, exam_grading_config
+    from tests.exam_factory import cfg
+    ran = []
+
+    async def fake_run(pid, call=None, session_factory=None):
+        ran.append(pid)
+    monkeypatch.setattr(exam_figure, "run_paper", fake_run)
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    await add_questions(rollback_db, p, [(1, {"has_figure": True}), (2, {"has_figure": False})])
+    r = await client.post(f"{API}/papers/{p.id}/figures/redraw", headers=auth(student), json={"question_ids": None})
+    assert r.status_code == 200 and data(r) == {"pending": 1} and ran == [p.id]
+    monkeypatch.setattr(exam_grading_config, "load", cfg(figure_redraw=False))
+    r = await client.post(f"{API}/papers/{p.id}/figures/redraw", headers=auth(student))
+    assert r.status_code == 400 and "暂未开放" in r.json()["msg"]
+
+
 # ── 完整链路 ──
 async def test_full_flow_upload_auto_grade_override_and_add_to_wrong_book(client, use_rollback_db, rollback_db, student, fake_runner):
     h = auth(student)

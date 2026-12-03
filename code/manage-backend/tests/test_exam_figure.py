@@ -38,6 +38,32 @@ def test_grow_union_and_region_mapping():
     assert exam_figure.to_page_bbox([500, 500, 1000, 1000], region) == [400, 600, 600, 800]
 
 
+def _ink_image(draw_fn):
+    from PIL import ImageDraw
+    im = Image.new("RGB", (200, 150), "white")
+    draw_fn(ImageDraw.Draw(im))
+    return im
+
+
+def test_touches_edge_detects_ink_crossing_the_border():
+    assert not exam_figure.touches_edge(Image.new("RGB", (200, 150), "white"))                       # 空白
+    assert not exam_figure.touches_edge(_ink_image(lambda d: d.line([(40, 40), (150, 100)], fill="black", width=3)))   # 笔迹都在里面
+    assert exam_figure.touches_edge(_ink_image(lambda d: d.line([(100, 50), (199, 50)], fill="black", width=3)))      # 右边被切
+    assert exam_figure.touches_edge(_ink_image(lambda d: d.line([(60, 0), (60, 80)], fill="black", width=3)))         # 上边被切
+    assert not exam_figure.touches_edge(_ink_image(lambda d: d.point((0, 0), fill="black")))                          # 零星噪点不算
+
+
+async def test_locate_expands_the_box_when_the_crop_touches_the_edge(monkeypatch):
+    sizes = []
+
+    def fake_touches(im, *a, **k):
+        sizes.append(im.size)
+        return len(sizes) == 1                                       # 第一次裁出来贴边，扩一次后就好了
+    monkeypatch.setattr(exam_figure, "touches_edge", fake_touches)
+    out = await exam_figure.locate(lambda m, a: FakeModel()(m), imgs(), "5", "如图")
+    assert out is not None and len(sizes) == 2 and sizes[1][0] > sizes[0][0]
+
+
 def test_crop_and_grid_keep_expected_sizes():
     im = Image.new("RGB", (1000, 500), "white")
     assert exam_figure.crop(im, [100, 200, 600, 800]).size == (500, 300)
@@ -76,10 +102,11 @@ def test_render_rejects_bad_specs(kind, spec):
 class FakeModel:
     """按提示词里的特征词识别是哪一步，返回预设；记录每步被调用的次数"""
 
-    def __init__(self, figures=None, refine=None, spec=TRI, check=None, spec_seq=None):
+    def __init__(self, figures=None, refine=None, spec=TRI, check=None, spec_seq=None, check_seq=None):
         self.figures = figures if figures is not None else [{"image": 1, "bbox": [100, 100, 500, 500], "kind": "geometry"}]
         self.refine, self.spec, self.spec_seq = refine if refine is not None else {"bbox": [50, 50, 950, 950]}, spec, spec_seq
         self.check = check if check is not None else {"score": 9, "ok": True, "diffs": []}
+        self.check_seq = check_seq
         self.calls: list[str] = []
 
     async def __call__(self, messages):
@@ -92,7 +119,7 @@ class FakeModel:
             step = "spec"
             out = self.spec_seq.pop(0) if self.spec_seq else self.spec
         else:
-            step, out = "check", self.check
+            step, out = "check", self.check_seq.pop(0) if self.check_seq else self.check
         self.calls.append(step)
         if isinstance(out, BaseException):
             raise out
@@ -112,7 +139,7 @@ async def test_redraw_ok_runs_all_steps_and_returns_png():
     res = await run(fake)
     assert (res.status, res.kind, res.score) == ("ok", "geometry", 9)
     assert res.png[:4] == b"\x89PNG"
-    assert fake.calls == ["locate", "refine", "spec", "check"]
+    assert fake.calls == ["locate", "refine", "spec", "check", "check"]          # 校验做两次，都要通过
 
 
 async def test_redraw_circuit_uses_circuit_spec():
@@ -137,6 +164,22 @@ async def test_redraw_falls_back_to_coarse_box_when_refine_fails():
     assert res.status == "ok"
 
 
+async def test_redraw_resamples_once_and_passes_on_second_try():
+    """同一道题两次独立识别结果会翻转：第一次校验不过，第二次过了就放行"""
+    bad, good = {"score": 3, "ok": False, "diffs": ["x"]}, {"score": 9, "ok": True, "diffs": []}
+    fake = FakeModel(check_seq=[bad, bad, good, good])
+    res = await run(fake)
+    assert (res.status, res.score) == ("ok", 9)
+    assert fake.calls.count("spec") == 2 and fake.calls.count("locate") == 1          # 定位只做一次
+
+
+async def test_redraw_stops_after_two_tries_and_keeps_the_best_failure():
+    a, b = {"score": 5, "ok": False, "diffs": ["a"]}, {"score": 2, "ok": False, "diffs": ["b"]}
+    fake = FakeModel(check_seq=[a, a, b, b])
+    res = await run(fake)
+    assert (res.status, res.score) == ("failed", 5) and fake.calls.count("spec") == exam_figure.TRIES
+
+
 async def test_redraw_low_score_is_rejected_with_reason():
     res = await run(FakeModel(check={"score": 3, "ok": False, "diffs": ["缺了一条线"]}))
     assert (res.status, res.score) == ("failed", 3)
@@ -145,6 +188,13 @@ async def test_redraw_low_score_is_rejected_with_reason():
 
 async def test_redraw_check_says_not_ok_even_with_high_score():
     assert (await run(FakeModel(check={"score": 9, "ok": False, "diffs": []}))).status == "failed"
+
+
+async def test_redraw_needs_every_independent_check_to_pass():
+    """单次校验会误放行：两次校验里只要有一次不过（哪怕另一次给 10 分）就不放行"""
+    fake = FakeModel(check_seq=[{"score": 10, "ok": True, "diffs": []}, {"score": 4, "ok": False, "diffs": ["缺了 DF 线"]}] * 2)
+    res = await run(fake)
+    assert (res.status, res.score) == ("failed", 4) and "缺了 DF 线" in res.reason
 
 
 async def test_redraw_rejects_when_original_labels_are_missing_from_redraw():
@@ -301,3 +351,26 @@ async def test_recognition_marks_figure_questions_pending_and_spawns(rollback_db
     rows = {q.stem_text: q.figure_status for q in (await rollback_db.execute(select(EgQuestion).where(EgQuestion.paper_id == p.id).execution_options(populate_existing=True))).scalars()}
     assert rows == {"如图，求角": "pending", "普通题": "none"}
     assert spawned == [p.id]
+
+
+async def test_recognition_does_not_start_figures_when_switch_is_off(rollback_db, student, session_factory, monkeypatch):
+    from app.services import exam_grading_config, exam_runner
+    from tests.exam_factory import Fake, cfg
+    from tests.test_exam_runner import rq
+    monkeypatch.setattr(exam_figure, "AUTO", True)
+    monkeypatch.setattr(exam_grading_config, "load", cfg(figure_redraw=False))
+    spawned = []
+    monkeypatch.setattr(exam_figure, "spawn", lambda pid, call=None, session_factory=None: spawned.append(pid))
+    p = await make_paper(rollback_db, student, 1)
+    await exam_runner.run_recognition(p.id, call=Fake(pages={1: [rq("如图，求角", has_figure=True)]}), session_factory=session_factory)
+    q = (await rollback_db.execute(select(EgQuestion).where(EgQuestion.paper_id == p.id).execution_options(populate_existing=True))).scalar_one()
+    assert q.figure_status == "none" and spawned == []
+
+
+async def test_detail_tells_the_page_whether_figure_redraw_is_on(rollback_db, student, monkeypatch):
+    from app.services import exam_grading_config
+    from tests.exam_factory import cfg
+    p = await make_paper(rollback_db, student, 1, status="graded")
+    assert (await exam_paper.paper_detail(rollback_db, p))["figure_redraw"] is True
+    monkeypatch.setattr(exam_grading_config, "load", cfg(figure_redraw=False))
+    assert (await exam_paper.paper_detail(rollback_db, p))["figure_redraw"] is False

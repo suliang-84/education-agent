@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.exceptions import AppException
 from app.core.response import ok_response
 from app.dependencies import get_current_web_student
 from app.models.student import Student
@@ -156,6 +157,8 @@ async def regrade(paper_id: str, bg: BackgroundTasks, body: RegradeReq | None = 
 async def redraw_figures(paper_id: str, bg: BackgroundTasks, body: FigureRedrawReq | None = None, student: Student = Depends(get_current_web_student),
                          db: AsyncSession = Depends(get_db)):
     paper = await exam_paper.owned_paper(db, paper_id, student.id)
+    if not (await exam_grading_config.load(db)).get("figure_redraw", True):
+        raise AppException("题图重画功能暂未开放", 400, "EXAM-013")
     n = await exam_figure.mark_pending(db, paper.id, body.question_ids if body else None, retry=True)
     pid = paper.id
     await db.commit()

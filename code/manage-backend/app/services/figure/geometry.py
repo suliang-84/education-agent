@@ -63,6 +63,16 @@ def solve_points(points: list[dict]) -> dict[str, np.ndarray]:
     return pts
 
 
+def _ticks(v) -> list[tuple[float, str]]:
+    out = []
+    for t in v if isinstance(v, list) else []:
+        try:
+            out.append((float(t[0]), str(t[1])))
+        except (TypeError, ValueError, IndexError):
+            pass
+    return out
+
+
 def _unit(v):
     n = np.linalg.norm(v)
     return v / n if n > 1e-9 else np.array([1.0, 0.0])
@@ -85,7 +95,15 @@ def render(spec: dict) -> bytes:
     axes = spec.get("axes")
     if isinstance(axes, dict) and axes.get("origin") in P:
         o = P[axes["origin"]]
-        x0, x1, y0, y1 = min(xs + [o[0]]) - 8, max(xs) + 12, min(ys + [o[1]]) - 8, max(ys) + 12
+        xt, yt = _ticks(axes.get("x_ticks")), _ticks(axes.get("y_ticks"))
+        x0, x1 = min(xs + [o[0]] + [t[0] for t in xt]) - 8, max(xs + [t[0] for t in xt]) + 12
+        y0, y1 = min(ys + [o[1]] + [t[0] for t in yt]) - 8, max(ys + [t[0] for t in yt]) + 12
+        for pos, label in xt:                                 # 坐标轴刻度：短线 + 数字
+            ax.plot([pos, pos], [o[1] - 1, o[1] + 1], color=INK, lw=1, zorder=2)
+            text(ax, pos, o[1] - 4, label, 8, ha="center", va="center")
+        for pos, label in yt:
+            ax.plot([o[0] - 1, o[0] + 1], [pos, pos], color=INK, lw=1, zorder=2)
+            text(ax, o[0] - 4.5, pos, label, 8, ha="right", va="center")
         ax.annotate("", xy=(x1, o[1]), xytext=(x0, o[1]), arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.3), annotation_clip=False)
         ax.annotate("", xy=(o[0], y1), xytext=(o[0], y0), arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.3), annotation_clip=False)
         text(ax, x1, o[1] - 5, str(axes.get("x_label", "x")), 9, italic=True)
@@ -124,6 +142,20 @@ def render(spec: dict) -> bytes:
         if isinstance(pair, list) and len(pair) == 2:
             seg(*pair, ls=(0, (4, 3)), color=ACC)
 
+    lo = np.array([min(xs) - 12, min(ys) - 12])
+    hi = np.array([max(xs) + 12, max(ys) + 12])
+    for ln in spec.get("lines") or []:                      # 整条直线（如 y=1、直线 l）：过两点，延伸到画布边缘
+        try:
+            a, b = P[ln["through"][0]], P[ln["through"][1]]
+            d = _unit(b - a)
+            ts = [t for k in (0, 1) if abs(d[k]) > 1e-9 for t in ((lo[k] - a[k]) / d[k], (hi[k] - a[k]) / d[k])]
+            t0, t1 = min(ts), max(ts)
+            e0, e1 = a + d * t0, a + d * t1
+            ax.plot([e0[0], e1[0]], [e0[1], e1[1]], color=INK, lw=1.4, ls=(0, (4, 3)) if ln.get("dashed") else "-", zorder=2)
+            if ln.get("label"):
+                text(ax, e1[0] + 2, e1[1] + 2, str(ln["label"]), 9.5, italic=True, ha="left", va="bottom")
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass
     for c in spec.get("circles") or []:
         try:
             r = float(np.linalg.norm(P[c["through"]] - P[c["center"]])) if "through" in c else float(c.get("r", 10))

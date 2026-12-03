@@ -82,7 +82,7 @@
           <el-empty v-if="!shown.length" description="没有符合条件的题" :image-size="48" />
           <template v-for="g in groups" :key="g.title ?? '_none'">
             <div v-if="g.title" class="sec"><b>{{ g.title }}</b><span class="wb-muted">共 {{ g.items.length }} 题</span></div>
-            <ExamQuestionCard v-for="q in g.items" :key="q.id" :q="q" :label="labels[q.id]" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
+            <ExamQuestionCard v-for="q in g.items" :key="q.id" :q="q" :label="labels[q.id]" :figure-redraw="detail?.figure_redraw" :active="q.id === activeId" :busy="busy[q.id] ?? null" :figure-grading="detail.figure_grading"
                               @override="onOverride" @rejudge="onRejudge" @correct="openCorrect" @add-book="onAddBook" @open-book="openBook" @view-page="(x) => openPage(x.page_no)" @redraw-figure="onRedrawFigure" />
           </template>
         </div>
@@ -338,7 +338,8 @@ async function retry() {
 .state h3 { margin: 0 0 8px; font-size: 16px; }
 .state p { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); }
 .state__bad { color: var(--red); }
-.grading { flex-shrink: 0; }
+.grading { flex-shrink: 0; color: var(--text-1); }       /* b 标签没有继承文字色，暗色主题下会是黑色 */
+.grading b { color: var(--text-1); }
 
 .sum { flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px 20px; }
 .sum__acc { flex: none; display: flex; align-items: baseline; gap: 8px; padding-right: 16px; border-right: 1px solid var(--border); }
