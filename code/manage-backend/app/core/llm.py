@@ -188,3 +188,67 @@ async def chat_json(system_prompt: str, user_content: str) -> dict:
         return json.loads(match.group())
 
     raise ValueError(f"无法从 LLM 返回内容中解析 JSON，内容长度: {len(text)}")
+
+
+async def chat_stream(messages: list[dict], max_tokens: int | None = None, temperature: float | None = None, vision: bool = False, extra: dict | None = None):
+    """流式对话（SSE）：边生成边 yield 事件，调用方可随时 aclose() 中断。
+    事件：{"type": "reasoning" | "content", "text": 增量文字}；最后一个 {"type": "end", "finish_reason", "usage", "model"}。
+    只在「拿到第一个字节之前」重试（上游繁忙 / 网络抖动）；一旦开始输出就不再重试，避免内容重复。"""
+    settings = get_settings()
+    key = (vision and settings.LLM_VISION_API_KEY) or settings.LLM_API_KEY
+    base = (vision and settings.LLM_VISION_BASE_URL) or settings.LLM_BASE_URL
+    model = (vision and settings.LLM_VISION_MODEL) or settings.LLM_MODEL
+    if not key:
+        raise RuntimeError("LLM_API_KEY 未配置")
+    payload: dict = {"model": model, "max_tokens": max_tokens or settings.LLM_MAX_TOKENS, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+    if temperature is not None:
+        payload["temperature"] = temperature
+    if extra:
+        payload.update(extra)
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    last: Exception | None = None
+    for i in range(len(RETRY_DELAYS) + 1):
+        started = False
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15)) as client:
+                async with client.stream("POST", f"{base}/chat/completions", headers=headers, json=payload) as resp:
+                    if resp.status_code in RETRY_STATUS and i < len(RETRY_DELAYS):
+                        last = httpx.HTTPStatusError(f"{resp.status_code}", request=resp.request, response=resp)
+                        await resp.aread()
+                    else:
+                        if resp.status_code >= 400:
+                            await resp.aread()
+                        resp.raise_for_status()
+                        finish, usage = None, {}
+                        async for line in resp.aiter_lines():
+                            if not line.startswith("data:"):
+                                continue
+                            data = line[5:].strip()
+                            if data == "[DONE]":
+                                break
+                            try:
+                                j = json.loads(data)
+                            except ValueError:
+                                continue
+                            if j.get("usage"):
+                                usage = j["usage"]
+                            ch = (j.get("choices") or [{}])[0]
+                            if ch.get("finish_reason"):
+                                finish = ch["finish_reason"]
+                            delta = ch.get("delta") or {}
+                            if delta.get("reasoning_content"):
+                                started = True
+                                yield {"type": "reasoning", "text": delta["reasoning_content"]}
+                            if delta.get("content"):
+                                started = True
+                                yield {"type": "content", "text": delta["content"]}
+                        yield {"type": "end", "finish_reason": finish, "model": model,
+                               "usage": {"prompt_tokens": int(usage.get("prompt_tokens") or 0), "completion_tokens": int(usage.get("completion_tokens") or 0),
+                                         "total_tokens": int(usage.get("total_tokens") or 0)}}
+                        return
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError) as e:
+            last = e
+            if started or i >= len(RETRY_DELAYS):
+                raise
+        await asyncio.sleep(RETRY_DELAYS[i])
+    raise last  # type: ignore[misc]

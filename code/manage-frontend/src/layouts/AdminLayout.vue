@@ -21,6 +21,22 @@
 
         <!-- 学习者端（学生 / 家长）：只有录入错题、我的错题本、今日复习 -->
         <div v-if="authStore.isStudentOrParent" class="nav-section">
+          <!-- 智能学习：仅学生（家长暂不支持） -->
+          <template v-if="authStore.user?.role === 'STUDENT'">
+            <div class="nav-section__label">智能学习</div>
+            <router-link to="/training" class="nav-item" :class="{ active: route.path.startsWith('/training') }">
+              <span class="nav-item__icon"><SvgIcon name="target" :size="16" /></span>
+              <span class="nav-item__label">个性化训练</span>
+            </router-link>
+            <router-link to="/favorites" class="nav-item" :class="{ active: route.path === '/favorites' }">
+              <span class="nav-item__icon"><SvgIcon name="star" :size="16" /></span>
+              <span class="nav-item__label">我的收藏夹</span>
+            </router-link>
+            <router-link to="/assistant" class="nav-item" :class="{ active: route.path === '/assistant' }">
+              <span class="nav-item__icon"><SvgIcon name="sparkle" :size="16" /></span>
+              <span class="nav-item__label">AI 助教</span>
+            </router-link>
+          </template>
           <div class="nav-section__label">错题本</div>
           <router-link to="/wrong-book/entry" class="nav-item" :class="{ active: route.path.startsWith('/wrong-book/entry') }">
             <span class="nav-item__icon"><SvgIcon name="camera" :size="16" /></span>
@@ -127,9 +143,6 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/>
           </svg>
         </button>
-        <button v-if="isDark" class="theme-btn particles-btn" :class="{ 'is-off': !particlesOn }" @click="toggleParticles" :title="particlesOn ? '关闭粒子特效' : '开启粒子特效'">
-          <SvgIcon name="sparkle" :size="15" />
-        </button>
         <button class="collapse-btn" @click="isCollapsed = !isCollapsed">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path stroke-linecap="round" stroke-linejoin="round" :d="isCollapsed ? 'M13 5l7 7-7 7' : 'M11 5l-7 7 7 7'"/>
@@ -215,18 +228,12 @@ function onSidebarLeave(e: MouseEvent) {
   ;(e.currentTarget as HTMLElement).style.setProperty('--sa', '0')
 }
 
-// ── 粒子特效（仅暗色）：侧栏光点 + 背景光尘；开关记在 localStorage，默认开 ──
+// ── 粒子特效（仅暗色）：侧栏光点 + 背景光尘；没有开关，暗色下始终开启 ──
 const sparksRef = ref<InstanceType<typeof SidebarSparks>>()
-const particlesOn = ref(true)
-try { particlesOn.value = localStorage.getItem('mesh-particles') !== 'off' } catch { /* 隐私模式等：保持默认 */ }
-function toggleParticles() {
-  particlesOn.value = !particlesOn.value
-  try { localStorage.setItem('mesh-particles', particlesOn.value ? 'on' : 'off') } catch { /* ignore */ }
-}
 
 // ── 主题切换 ─────────────────────────────────────────────────
 const isDark = ref(false)
-const particlesActive = computed(() => isDark.value && particlesOn.value)
+const particlesActive = computed(() => isDark.value)
 
 function applyTheme(dark: boolean) {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
@@ -272,9 +279,9 @@ async function handleCommand(cmd: string) {
   &.collapsed {
     .sidebar            { width: var(--sidebar-w-collapsed); }
     .sidebar-logo__name { opacity: 0; pointer-events: none; }
-    .nav-section__label { opacity: 0; }
+    .nav-section__label { display: none !important; }     // 收起时不显示目录分类标题（题库 / 运营 …）
     .nav-item__label    { opacity: 0; pointer-events: none; }
-    // 折叠时 theme-btn 依然完整显示（只有图标，本就无文字）
+    .theme-btn          { display: none !important; }     // 收起时不显示切换主题按钮，只留展开按钮
     .sidebar-controls   { padding: 6px 8px; gap: 2px; }
   }
 }
@@ -425,8 +432,6 @@ html[data-theme="dark"] .nav-item.active::before {
   padding: 6px 10px;
   flex-shrink: 0;
 }
-
-.particles-btn.is-off { opacity: 0.45; }
 
 .theme-btn,
 .collapse-btn {

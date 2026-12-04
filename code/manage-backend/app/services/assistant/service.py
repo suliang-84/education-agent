@@ -576,3 +576,174 @@ async def suggestions(db: AsyncSession, student: Student) -> list[str]:
             break
         out.append(d)
     return out[:4]
+
+
+# ── 流式回复（网页端：边生成边显示，含真实的思考过程）────────────────────────────
+
+def sse(event: str, data: dict) -> str:
+    """一条 SSE 事件"""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def _stream_llm(messages: list[dict], has_image: bool, state: dict):
+    """调大模型的流式接口：yield SSE 事件（thinking / delta），把完整文本、思考、用量写进 state"""
+    from app.core import llm
+    state.update(text="", reasoning="", usage={}, truncated=False, model=None)
+    try:
+        async for ev in llm.chat_stream(messages, max_tokens=LLM_MAX_TOKENS, temperature=0.7, vision=False):
+            if ev["type"] == "reasoning":
+                state["reasoning"] += ev["text"]
+                yield sse("thinking", {"text": ev["text"]})
+            elif ev["type"] == "content":
+                state["text"] += ev["text"]
+                yield sse("delta", {"text": ev["text"]})
+            else:
+                state.update(usage=ev["usage"], truncated=ev["finish_reason"] == "length", model=ev["model"])
+    except Exception as e:      # noqa: BLE001
+        logger.warning(f"AI 助教流式调用失败: {type(e).__name__}: {e}")
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if has_image and status in (400, 415, 422):
+            raise AppException("当前 AI 模型暂不支持看图，请把题目文字输入后再问我", 503, "ASST-008")
+        if status in (429, 502, 503, 504):
+            raise AppException("AI 服务现在比较繁忙，请过一会儿再试", 503, "ASST-005")
+        raise AppException("AI 暂时无法回复，请稍后重试", 503, "ASST-005")
+
+
+async def stream_message(student_id: int, session_id: str, content: str, image_url: str | None = None):
+    """流式发送消息：yield SSE 事件。start → thinking* → delta* → done（done 里是和普通接口一样的消息结构）；出错 yield error。
+    沉默模式确认 / 理解突破这两类「不走普通回复」的消息仍用原来的整段生成，直接 yield done。
+    学生中途点「停止」（连接断开）：已生成的部分作为回复保存，对话历史保持完整。"""
+    content = (content or "").strip()
+    saved = {"done": False}
+    state: dict = {"text": "", "reasoning": "", "usage": {}, "truncated": False, "model": None}
+    ctx: dict = {}
+    try:
+        async with AsyncSessionLocal() as db:
+            student = (await db.execute(select(Student).where(Student.id == student_id))).scalar_one()
+            session = await get_session_of(db, student, session_id)
+            # 和 send_message 同样的校验
+            if image_url and not (core.valid_image_path(image_url) and (UPLOAD_ROOT / image_url.removeprefix("/uploads/")).is_file()):
+                raise AppException("图片已失效，请重新上传", 400, "ASST-006")
+            if not content and not image_url:
+                raise AppException("请输入想问的问题", 400, "ASST-004")
+            if len(content) > core.MAX_INPUT_CHARS:
+                raise AppException(f"消息不能超过 {core.MAX_INPUT_CHARS} 字", 400, "ASST-003")
+            if core.is_blocked(content):
+                raise AppException("该内容无法回复，换个方式试试？", 400, "ASST-002")
+
+            yield sse("start", {})
+            if core.wants_silence(content) or (not image_url and core.aha_prefilter(content)):
+                res = await send_message(db, student, session, content, image_url)
+                saved["done"] = True
+                yield sse("done", res)
+                return
+
+            now = datetime.now(UTC)
+            silent = _silence(session, now, await _timeout_min(db))
+            if silent and core.wants_resume(content):
+                session.silence_mode = False
+                silent = False
+            strategies = await _strategies(db)
+            st_text, insight_txt, weak = await _state_text(db, student)
+            recent = await _recent_strategies(db, session.id)
+            sid, switched = core.pick_strategy(strategies, await _scores(db, student.id), recent, weak)
+            strat = next((s for s in strategies if s["id"] == sid), None)
+            hist = await _history(db, session.id)
+            messages = ([{"role": "system", "content": core.build_system_prompt(strat, st_text, insight_txt, silent, student.nickname)}]
+                        + _history_messages(hist) + [{"role": "user", "content": _user_content(content, image_url)}])
+            ctx.update(sid=sid, recent=recent, switched=switched, now=now, silent=silent)
+        # 流式生成期间不占着数据库连接
+        async for chunk in _stream_llm(messages, bool(image_url), state):
+            yield chunk
+        async with AsyncSessionLocal() as db:
+            session = (await db.execute(select(AiChatSession).where(AiChatSession.id == session_id))).scalar_one()
+            reply = core.finalize_reply(state["text"], state["truncated"])
+            if not reply:
+                raise AppException("AI 暂时无法回复，请稍后重试", 503, "ASST-005")
+            result = await _save_streamed(db, student_id, session, content, image_url, reply, state, ctx)
+            saved["done"] = True
+            yield sse("done", result)
+    except AppException as e:
+        yield sse("error", {"message": e.msg})
+    except (asyncio.CancelledError, GeneratorExit):
+        # 学生点了「停止」：把已经生成的部分存下来（屏蔽取消，保证写库完成）
+        if not saved["done"] and state.get("text", "").strip():
+            try:
+                await asyncio.shield(_save_partial(student_id, session_id, content, image_url, state, ctx))
+            except Exception as e:      # noqa: BLE001
+                logger.warning(f"保存中断的助教回复失败: {e}")
+        raise
+    except Exception as e:      # noqa: BLE001
+        logger.warning(f"AI 助教流式回复失败: {type(e).__name__}: {e}")
+        yield sse("error", {"message": "AI 暂时无法回复，请稍后重试"})
+
+
+async def _save_streamed(db: AsyncSession, student_id: int, session: AiChatSession, content: str, image_url: str | None, reply: str, state: dict, ctx: dict) -> dict:
+    """流式回复完整结束：和 send_message 的普通路径一样落库（学生消息 + 助教消息 + 策略记录 + 用量 + 摘要）"""
+    sm = AiChatMessage(session_id=session.id, role="student", content=content, image_url=image_url, created_at=ctx["now"])
+    db.add(sm)
+    await db.flush()
+    am = AiChatMessage(session_id=session.id, role="assistant", content=reply, strategy_id=ctx.get("sid"),
+                       tokens_used=(state.get("usage") or {}).get("total_tokens"), created_at=datetime.now(UTC))
+    db.add(am)
+    await db.flush()
+    await _after_reply(db, student_id, session.id, ctx.get("sid"), ctx["recent"][-1] if ctx.get("recent") else None, ctx.get("switched", False), am.id)
+    await _log_tokens(db, student_id, session.id, {"usage": state.get("usage") or {}, "model": state.get("model")})
+    await db.commit()
+    await _maybe_summarize(session.id, student_id)
+    return {**message_dict(am), "student_message_id": sm.id, "silence": ctx.get("silent", False), "reasoning": state.get("reasoning") or None}
+
+
+async def _save_partial(student_id: int, session_id: str, content: str, image_url: str | None, state: dict, ctx: dict) -> None:
+    async with AsyncSessionLocal() as db:
+        session = (await db.execute(select(AiChatSession).where(AiChatSession.id == session_id))).scalar_one()
+        reply = core.finalize_reply(state["text"], True) or state["text"].strip()
+        if reply:
+            await _save_streamed(db, student_id, session, content, image_url, reply, state, ctx)
+
+
+async def stream_regenerate(student_id: int, session_id: str, message_id: int):
+    """流式重新生成：原消息被新回复替换。事件同 stream_message；中途停止则保留原回复不变"""
+    state: dict = {"text": "", "reasoning": "", "usage": {}, "truncated": False, "model": None}
+    try:
+        async with AsyncSessionLocal() as db:
+            student = (await db.execute(select(Student).where(Student.id == student_id))).scalar_one()
+            session = await get_session_of(db, student, session_id)
+            m = (await db.execute(select(AiChatMessage).where(AiChatMessage.id == message_id, AiChatMessage.session_id == session.id,
+                                                              AiChatMessage.role == "assistant"))).scalar_one_or_none()
+            if not m or m.is_aha_trigger or not m.strategy_id:
+                raise AppException("这条消息不能重新生成", 400, "ASST-007")
+            prev_student = (await db.execute(select(AiChatMessage).where(AiChatMessage.session_id == session.id, AiChatMessage.role == "student",
+                                                                         AiChatMessage.id < m.id).order_by(AiChatMessage.id.desc()).limit(1))).scalar_one_or_none()
+            if not prev_student:
+                raise AppException("这条消息不能重新生成", 400, "ASST-007")
+            strategies = await _strategies(db)
+            st_text, insight_txt, weak = await _state_text(db, student)
+            sid, _ = core.pick_strategy(strategies, await _scores(db, student.id), [m.strategy_id], weak, exclude=m.strategy_id)
+            strat = next((x for x in strategies if x["id"] == sid), None)
+            silent = _silence(session, datetime.now(UTC), await _timeout_min(db))
+            hist = list(await _history(db, session.id, prev_student.id))
+            messages = [{"role": "system", "content": core.build_system_prompt(strat, st_text, insight_txt, silent, student.nickname)
+                         + "\n\n学生对上一次回答不满意，请换一种方式重新讲解。"}] + _history_messages(hist, vision_last=True)
+            old_sid, has_image = m.strategy_id, bool(prev_student.image_url)
+            yield sse("start", {})
+        async for chunk in _stream_llm(messages, has_image, state):
+            yield chunk
+        async with AsyncSessionLocal() as db:
+            m = (await db.execute(select(AiChatMessage).where(AiChatMessage.id == message_id))).scalar_one()
+            reply = core.finalize_reply(state["text"], state["truncated"])
+            if not reply:
+                raise AppException("AI 暂时无法回复，请稍后重试", 503, "ASST-005")
+            m.content, m.strategy_id, m.student_rating, m.tokens_used = reply, sid, None, (state.get("usage") or {}).get("total_tokens")
+            await db.flush()
+            await _after_reply(db, student_id, session_id, sid, old_sid, sid != old_sid, m.id)
+            await _log_tokens(db, student_id, session_id, {"usage": state.get("usage") or {}, "model": state.get("model")})
+            await db.commit()
+            yield sse("done", {**message_dict(m), "reasoning": state.get("reasoning") or None})
+    except AppException as e:
+        yield sse("error", {"message": e.msg})
+    except (asyncio.CancelledError, GeneratorExit):
+        raise
+    except Exception as e:      # noqa: BLE001
+        logger.warning(f"AI 助教流式重新生成失败: {type(e).__name__}: {e}")
+        yield sse("error", {"message": "AI 暂时无法回复，请稍后重试"})

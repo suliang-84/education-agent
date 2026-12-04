@@ -89,6 +89,7 @@ export const trainingApi = {
       proactive_trigger: boolean
       already_answered?: boolean         // true：该题此前已提交过，本次没有新增记录（重复提交 / 恢复了过期的中断快照）
       student_answer?: string | null     // already_answered 时为此前提交的作答
+      in_wrong_book?: boolean            // 这道题现在是否已在错题本里（答错后没有则显示「加入错题本」按钮）
     }>('/training/answer', data),
 
   /**
@@ -103,6 +104,10 @@ export const trainingApi = {
       static_solution: string | null
       cached: boolean
     }>('/training/analysis', data, { timeout: 90000, silent: true } as never),
+
+  /** 答错后点「加入错题本」：答错不再自动入本，学生点了才入（已在本里不重复建） */
+  addWrongBook: (data: { session_id: string; question_id: number }) =>
+    http.post<{ record_id: string; created: boolean }>('/training/wrong-book', data),
 
   /** 退出训练：放弃本次题卷（不保存进度）；失败不影响退出，所以静默 */
   abandonSession: (session_id: string) =>

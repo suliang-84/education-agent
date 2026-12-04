@@ -130,6 +130,7 @@ async function submitAnswer() {
       uni.showToast({ title: '这道题已经提交过了', icon: 'none' })
     }
     trainingStore.recordAnswer(question.value.question_index, answerText(mode.value, answerState.value), resp.is_correct)
+    if (resp.in_wrong_book) inBookMap.value = { ...inBookMap.value, [currentIndex.value]: true }
 
     // 注意：答错后不会自动生成解析，也不会弹出任何提示；学生点击「智能解答」才调用大模型（见 askAi）
   } catch {
@@ -138,6 +139,22 @@ async function submitAnswer() {
   } finally {
     submitting.value = false
   }
+}
+
+// ── 加入错题本（答错后手动）──────────────────────────────────────────────
+// 答错不再自动写入错题本：学生点「加入错题本」才加入；已在错题本里的题（以前加入过）直接显示「已在错题本里」
+const inBookMap = ref<Record<number, boolean>>({})
+const inWrongBook = computed(() => !!inBookMap.value[currentIndex.value])
+const addingWrong = ref(false)
+async function addWrongBook() {
+  const q = question.value
+  if (!q || addingWrong.value) return
+  addingWrong.value = true
+  try {
+    const r = await trainingApi.addWrongBook({ session_id: trainingStore.sessionId!, question_id: q.question_id })
+    inBookMap.value = { ...inBookMap.value, [currentIndex.value]: true }
+    uni.showToast({ title: r.created ? '已加入错题本' : '已经在错题本里', icon: 'none' })
+  } catch { /* 失败原因已由请求层弹出 */ } finally { addingWrong.value = false }
 }
 
 // ── 智能解答 ──────────────────────────────────────────────────────────────
@@ -401,6 +418,15 @@ onUnmounted(() => {
             :limit-bottom="limitBottom"
           />
         </view>
+      </view>
+
+      <!-- ── 答错：不再自动入错题本，点了才加入 ── -->
+      <view v-if="submitted && isCorrect === false" class="wb-add">
+        <text v-if="inWrongBook" class="wb-add__done">✓ 已在错题本里，会按遗忘曲线安排复习</text>
+        <template v-else>
+          <text class="wb-add__tip">想以后再练一练？</text>
+          <button class="wb-add__btn" :disabled="addingWrong" @tap="addWrongBook"><text class="wb-add__btn-t">{{ addingWrong ? '加入中...' : '＋ 加入错题本' }}</text></button>
+        </template>
       </view>
 
       <!-- ── 智能解答：参考解析卡（点击「智能解答」后出现，答对答错都可以看） ── -->
@@ -851,6 +877,32 @@ onUnmounted(() => {
 
 .rag-icon {
   font-size: 36rpx;
+}
+
+.wb-add {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  margin: $space-3 $space-4 0;
+  padding: $space-3 $space-4;
+  border-radius: $r-md;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1rpx solid rgba(239, 68, 68, 0.25);
+
+  &__tip { flex: 1; font-size: $font-size-sm; color: $text-2; }
+  &__done { flex: 1; font-size: $font-size-sm; color: #10B981; }
+  &__btn {
+    height: 64rpx;
+    padding: 0 $space-4;
+    display: flex;
+    align-items: center;
+    background: $primary-light;
+    border: 1rpx solid $primary-border;
+    border-radius: $r-pill;
+    &::after { border: none; }
+    &[disabled] { opacity: 0.6; }
+  }
+  &__btn-t { font-size: $font-size-sm; font-weight: 600; color: $primary; }
 }
 
 .retry-btn {

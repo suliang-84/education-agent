@@ -9,18 +9,19 @@
     </div>
     <div class="rs__legend">
       <span class="rs__lg is-correct">答对</span>
-      <span class="rs__lg is-wrong">需再练</span>
+      <span class="rs__lg is-wrong">{{ wrongLabel }}</span>
       <span class="rs__lg is-pending">未做</span>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-/** 今日复习的答题卡：每题一格，颜色表示状态，当前题加描边，点任意一格跳到那道题（做完的可以回看结果） */
+import { computed } from 'vue'
+/** 今日复习的答题卡（训练答题页也用：wrongLabel / wrongTip 可改「答错」）：每题一格，颜色表示状态，当前题加描边，点任意一格跳到那道题（做完的可以回看结果） */
 export type SheetStatus = 'pending' | 'correct' | 'wrong' | 'skipped'
-defineProps<{ statuses: SheetStatus[]; current: number }>()
+const props = withDefaults(defineProps<{ statuses: SheetStatus[]; current: number; wrongLabel?: string; wrongTip?: string }>(), { wrongLabel: '需再练', wrongTip: '需要再练（回到第 1 轮）' })
 const emit = defineEmits<{ (e: 'jump', index: number): void }>()
-const STATUS_TEXT: Record<SheetStatus, string> = { pending: '还没做', correct: '答对了', wrong: '需要再练（回到第 1 轮）', skipped: '已在别处复习过' }
+const STATUS_TEXT = computed<Record<SheetStatus, string>>(() => ({ pending: '还没做', correct: '答对了', wrong: props.wrongTip, skipped: '已在别处复习过' }))
 </script>
 
 <style scoped>

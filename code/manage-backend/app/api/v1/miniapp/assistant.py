@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,6 +86,30 @@ async def send_message(
 ):
     session = await service.get_session_of(db, student, body.session_id)
     return ok_response(await service.send_message(db, student, session, body.content, body.image_url))
+
+
+_SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"}
+
+
+@router.post("/message/stream", summary="发送消息（流式，SSE）：网页端用，边生成边显示，含思考过程；连接断开 = 停止生成，已生成部分会保存")
+async def send_message_stream(
+    body: SendMessageReq,
+    student: Student = Depends(get_current_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.get_session_of(db, student, body.session_id)       # 先校验会话归属（失败走普通错误响应）
+    return StreamingResponse(service.stream_message(student.id, body.session_id, body.content, body.image_url), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+@router.post("/message/{message_id}/regenerate/stream", summary="重新生成这条 AI 回复（流式，SSE）")
+async def regenerate_message_stream(
+    message_id: int = Path(...),
+    session_id: str = Query(...),
+    student: Student = Depends(get_current_student),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.get_session_of(db, student, session_id)
+    return StreamingResponse(service.stream_regenerate(student.id, session_id, message_id), media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
 @router.post("/message/{message_id}/regenerate", summary="重新生成这条 AI 回复（换一种启发策略）")

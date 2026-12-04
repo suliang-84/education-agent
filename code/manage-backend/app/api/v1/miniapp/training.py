@@ -407,7 +407,7 @@ async def submit_answer(
     # 重复提交（恢复了一个过期的中断快照、网络重试、连点）不能报 500，而是直接返回已有的判题结果，让前端显示之前的作答。
     existing = await _find_answer_record(db, body.session_id, body.question_index)
     if existing:
-        return ok_response(_answer_result(existing, already_answered=True))
+        return ok_response(_answer_result(existing, already_answered=True, in_wrong_book=body.question_id in await wrong_training.in_book(db, student.id, [body.question_id])))
 
     # 判题：按题型比对答案
     is_correct = judge_answer(
@@ -433,7 +433,7 @@ async def submit_answer(
     db.add(record)
 
     # 错题本：答错新建 / 下降，答对已在错题本里的题上升（规则见 services/wrong_training.py）
-    wrong = await wrong_training.apply_training_result(db, student.id, body.question_id, body.session_id, body.student_answer, is_correct)
+    wrong = await wrong_training.apply_training_result(db, student.id, body.question_id, body.session_id, body.student_answer, is_correct, create_if_missing=False)   # 答错不再自动入本：学生点「加入错题本」才入（POST /training/wrong-book）
 
     try:
         await db.commit()
@@ -442,12 +442,12 @@ async def submit_answer(
         await db.rollback()
         existing = await _find_answer_record(db, body.session_id, body.question_index)
         if existing:
-            return ok_response(_answer_result(existing, already_answered=True))
+            return ok_response(_answer_result(existing, already_answered=True, in_wrong_book=body.question_id in await wrong_training.in_book(db, student.id, [body.question_id])))
         raise
     # 答错入本后，后台异步让 AI 判断错因（失败不影响答题；学生改过的不覆盖）
     if not is_correct and wrong is not None and wrong_cause.needs_diagnosis(wrong.error_cause, wrong.error_cause_source):
         background.add_task(wrong_cause.diagnose_record, wrong.id)
-    return ok_response(_answer_result(record, already_answered=False))
+    return ok_response(_answer_result(record, already_answered=False, in_wrong_book=wrong is not None))
 
 
 async def _find_answer_record(db: AsyncSession, session_id: str, question_index: int) -> TrainingAnswerRecord | None:
@@ -461,7 +461,7 @@ async def _find_answer_record(db: AsyncSession, session_id: str, question_index:
     ).scalar_one_or_none()
 
 
-def _answer_result(record: TrainingAnswerRecord, already_answered: bool) -> dict:
+def _answer_result(record: TrainingAnswerRecord, already_answered: bool, in_wrong_book: bool = False) -> dict:
     return {
         "answer_record_id": record.id,
         "is_correct": bool(record.is_correct),
@@ -469,6 +469,7 @@ def _answer_result(record: TrainingAnswerRecord, already_answered: bool) -> dict
         "proactive_trigger": False,
         "already_answered": already_answered,          # True：该题此前已提交过，本次没有新增记录
         "student_answer": record.student_answer,        # 已提交过时，前端按它显示之前的作答
+        "in_wrong_book": in_wrong_book,                 # 这道题现在是否已在错题本里（答错后没有则显示「加入错题本」按钮）
     }
 
 
@@ -476,6 +477,32 @@ class AnalysisReq(BaseModel):
     session_id: str
     question_id: int
     regenerate: bool = False   # True：忽略已生成的解析，重新调用大模型
+
+
+class AddWrongReq(BaseModel):
+    session_id: str
+    question_id: int
+
+
+@router.post("/wrong-book", summary="把这道题加入错题本（答错后点「加入错题本」）；已在本里不重复建，幂等")
+async def add_to_wrong_book(
+    body: AddWrongReq,
+    background: BackgroundTasks,
+    student: Student = Depends(get_current_student),
+    db: AsyncSession = Depends(get_db),
+):
+    session = (await db.execute(select(TrainingSession).where(TrainingSession.id == body.session_id, TrainingSession.student_id == student.id))).scalar_one_or_none()
+    if not session:
+        raise AppException("训练会话不存在", 404)
+    rec = (await db.execute(select(TrainingAnswerRecord).where(TrainingAnswerRecord.session_id == body.session_id, TrainingAnswerRecord.question_id == body.question_id)
+                            .order_by(TrainingAnswerRecord.id.desc()).limit(1))).scalar_one_or_none()
+    if rec is None:
+        raise AppException("这道题还没有作答", 400)
+    wrong, created = await wrong_training.add_to_book(db, student.id, body.question_id, body.session_id, rec.student_answer)
+    await db.commit()
+    if created and wrong_cause.needs_diagnosis(wrong.error_cause, wrong.error_cause_source):
+        background.add_task(wrong_cause.diagnose_record, wrong.id)       # 入本后后台让 AI 判断错因（失败不影响）
+    return ok_response({"record_id": wrong.id, "created": created})
 
 
 @router.post("/analysis", summary="智能解答：按需生成参考解析（调用大模型）")

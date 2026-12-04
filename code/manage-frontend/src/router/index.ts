@@ -57,6 +57,13 @@ const router = createRouter({
           component: () => import('@/views/wrong-book/WrongBookReviewView.vue'),
           meta: { title: '今日复习', forStudentParent: true },
         },
+        // ── 智能学习（仅学生）：个性化训练（6 种方式）、收藏夹、AI 助教；与小程序共用同一批后端接口 ──
+        { path: 'training', name: 'TrainingHome', component: () => import('@/views/training/TrainingHomeView.vue'), meta: { title: '个性化训练', forStudentParent: true, studentOnly: true } },
+        { path: 'training/scope', name: 'TrainingScope', component: () => import('@/views/training/TrainingScopeView.vue'), meta: { title: '选择训练范围', forStudentParent: true, studentOnly: true } },
+        { path: 'training/favorites', name: 'TrainingFavorites', component: () => import('@/views/training/FavoritesView.vue'), meta: { title: '收藏夹', forStudentParent: true, studentOnly: true } },
+        { path: 'training/session', name: 'TrainingSession', component: () => import('@/views/training/TrainingSessionView.vue'), meta: { title: '训练中', forStudentParent: true, studentOnly: true } },
+        { path: 'favorites', name: 'FavoritesMine', component: () => import('@/views/favorites/FavoritesMineView.vue'), meta: { title: '我的收藏夹', forStudentParent: true, studentOnly: true } },
+        { path: 'assistant', name: 'Assistant', component: () => import('@/views/assistant/AssistantView.vue'), meta: { title: 'AI 助教', forStudentParent: true, studentOnly: true } },
         // ── 试卷批改（仅学生，家长看不到）：上传整卷 → AI 识别 → 学生校对 → AI 判分 → 逐题入错题本 ──
         {
           path: 'exam-grading',
